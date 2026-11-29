@@ -2,7 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {decodeVault,encodeVault,finalizeKnowledge,parseRule,ruleOf,emptyState} from '../codec.js';
 import {VaultEngine} from '../engine.js';
 import {validateBackup,comparison,freezePlan,period,getPlan} from '../../dist/model.js';
-import {setTaskParent,setTaskStatus,compareTaskListOrder,rememberTaskListOrder,reorderTaskList} from '../../dist/domain.js';
+import {setTaskParent,setTaskStatus,compareTaskListOrder,rememberTaskListOrder,reorderTaskList,reorderAreas} from '../../dist/domain.js';
 const document=(path,text)=>({path,text,hash:'hash-'+path});
 const fixture=()=>[
  document('Areas/Work.md','---\nsloy_type: area\nsloy_id: work\nname: Работа\ncustom: keep-me\n---\n# Работа\n\nСвободный текст.\n'),
@@ -12,6 +12,18 @@ const apply=(docs,changes)=>{const map=new Map(docs.map(d=>[d.path,d]));for(cons
 test('hierarchy and own Tasks checkboxes decode; fenced examples stay prose',()=>{const d=decodeVault(fixture());assert.equal(d.state.tasks.length,1);assert.equal(d.state.projects[1].parentId,'root');assert.equal(d.state.projects[1].areaId,'work');assert.equal(d.state.tasks[0].projectId,'child');});
 test('editing a task preserves prose, arbitrary YAML, scheduled date and stable identity',()=>{const docs=fixture(),d=decodeVault(docs),s=structuredClone(d.state);s.tasks[0].done=true;s.tasks[0].completedAt='2026-11-01';const c=encodeVault(s,d),next=apply(docs,c),t=decodeVault(next).state.tasks[0];assert.equal(t.id,s.tasks[0].id);assert.equal(t.done,true);const body=next.find(n=>n.path==='Projects/Child.md').text;assert.match(body,/Свободный текст перед/);assert.match(body,/Свободный текст после/);assert.match(body,/⏳ 2026-10-28/);assert.match(next.find(n=>n.path==='Areas/Work.md').text,/custom: keep-me/);});
 test('writing twice stabilizes and does not duplicate tasks',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state),first=apply(fixture(),encodeVault(s,d)),next=decodeVault(first);assert.equal(encodeVault(next.state,next).writes.length,0);assert.equal(next.state.tasks.length,1);});
+test('sidebar area order survives out-of-order Markdown scans and can be undone',()=>{
+ const docs=[...fixture(),document('Areas/Home.md','---\nsloy_type: area\nsloy_id: home\nname: Дом\n---\n# Дом\n')];
+ const initial=decodeVault(docs),draft=structuredClone(initial.state);
+ assert.equal(reorderAreas(draft,'home','work',false),true);
+ assert.equal(reorderAreas(draft,'home','work',false),false);
+ assert.equal(reorderAreas(draft,'home','__inbox',false),false);
+ const files=apply(docs,encodeVault(draft,initial)),reopened=decodeVault(files);
+ assert.deepEqual(reopened.state.areas.map(area=>area.id),['home','work']);
+ assert.match(files.find(file=>file.path==='Areas/Work.md').text,/custom: keep-me[\s\S]*Свободный текст/);
+ const reverted=decodeVault(apply(files,encodeVault(initial.state,reopened)));
+ assert.deepEqual(reverted.state.areas,initial.state.areas);
+});
 test('frozen plan is readable and never duplicates actionable checkboxes',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state),t=s.tasks[0];s.plans['day:2026-11-01']={selected:[t.id],goal:'Фокус',capacity:8,reflection:'Мои выводы',snapshot:{at:'2026-11-01T08:00:00Z',goal:'Фокус',capacity:8,items:[{...t}]}};const c=encodeVault(s,d),journal=c.writes.find(w=>w.path.startsWith('Journals/'));assert.match(journal.text,/Сделать шаг/);assert.match(journal.text,/#\^step/);assert.doesNotMatch(journal.text,/^- \[[ x]\]/m);assert.deepEqual(decodeVault(apply(fixture(),c)).state.plans,s.plans);});
 test('deleting a project moves tasks to its area and trashes only deleted note',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state);s.projects=s.projects.filter(p=>p.id!=='child');s.tasks[0].projectId=null;s.tasks[0].areaId='work';s.tasks[0].project='Входящие';const c=encodeVault(s,d);assert.equal(c.deletes[0].path,'Projects/Child.md');assert.match(c.writes.find(w=>w.path==='Areas/Work.md').text,/Сделать шаг/);assert.equal(decodeVault(apply(fixture(),c)).state.tasks[0].areaId,'work');});
 test('habit definitions and one shared counter note per date round trip',()=>{const d=decodeVault([]),s=emptyState();s.habits=[{id:'water',name:'Вода',unit:'мл',step:250,target:2000,createdOn:'2026-10-01',archivedOn:null,icon:''},{id:'walk',name:'Прогулка',unit:'мин',step:10,target:30,createdOn:'2026-10-01',archivedOn:null,icon:''}];s.habitEntries={'2026-11-01':{water:{value:750,target:2000,unit:'мл'},walk:{value:30,target:30,unit:'мин'}}};const c=encodeVault(s,d);assert.equal(c.writes.filter(w=>w.path.startsWith('Habits/Records')).length,1);assert.deepEqual(decodeVault(apply([],c)).state.habitEntries,s.habitEntries);});

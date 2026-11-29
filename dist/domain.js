@@ -16,6 +16,8 @@ export function isProjectCompleted(state,id){const p=typeof id==='object'?id:sta
 export const isProjectAvailable=(state,p)=>!isProjectArchived(state,p)&&!isProjectCompleted(state,p);
 export const isTaskActive=(state,t)=>!t.archived&&!isProjectArchived(state,t.projectId)&&!isProjectCompleted(state,t.projectId);
 export const isTaskPlannable=(state,t)=>isTaskActive(state,t)&&!t.someday&&!t.cancelled&&!t.skipped;
+export const isStandalonePendingTask=(state,t)=>t?.recurrence==='none'&&!t.done&&isTaskPlannable(state,t);
+export const canDeferStandaloneTask=(state,t)=>!t?.parentTaskId&&isStandalonePendingTask(state,t);
 export function setProjectCompleted(state,id,completed,date){
  const project=state.projects.find(p=>p.id===id);if(!project||!validDate(date))throw new Error('Проект или дата не найдены.');
  if(isProjectArchived(state,project))throw new Error('Сначала восстановите проект из архива.');
@@ -58,13 +60,14 @@ export function normalizeState(state){
   }
   for(const t of state.tasks){t.projectId??=null;t.areaId??=null;t.cancelled??=false;t.cancelledAt??='';t.recurrence??='none';t.seriesId??=null;t.nextOccurrenceId??=null;t.previousOccurrenceId??=null;t.archived??=false;if(t.projectId){const p=state.projects.find(p=>p.id===t.projectId);if(p){t.project=p.name;t.areaId=projectArea(state,p);}}}
   for(const p of state.projects)if(p.parentId)p.areaId=projectArea(state,p);
+  state.areas.sort(compareListOrder);
   return state;
 }
 export function validateStructure(state){
   if(state.structureVersion!==undefined&&state.structureVersion!==1)throw new Error('Неизвестная версия структуры.');
   for(const key of ['areas','projects'])if(state[key]!==undefined&&(!Array.isArray(state[key])||state[key].length>2000))throw new Error('Некорректная структура пространства.');
   const areas=state.areas||[],projects=state.projects||[],ids=new Set();
-  for(const a of areas){if(!a||!isString(a.id,250)||!a.id||ids.has(a.id)||!isString(a.name,100)||!a.name.trim()||!isString(a.description,3000)||!validEntityIcon(a.icon))throw new Error('Некорректная зона ответственности.');ids.add(a.id);}
+  for(const a of areas){if(!a||!isString(a.id,250)||!a.id||ids.has(a.id)||!isString(a.name,100)||!a.name.trim()||!isString(a.description,3000)||!validEntityIcon(a.icon)||a.listOrder!==undefined&&(!Number.isSafeInteger(a.listOrder)||a.listOrder<0))throw new Error('Некорректная зона ответственности.');ids.add(a.id);}
   const pids=new Set();for(const p of projects){if(!p||!isString(p.id,250)||!p.id||pids.has(p.id)||!isString(p.name,100)||!p.name.trim()||!isString(p.description,3000)||!validEntityIcon(p.icon)||p.archived!==undefined&&typeof p.archived!=='boolean'||p.completedAt!==undefined&&!(p.completedAt===''||validDate(p.completedAt))||!(p.parentId===null||typeof p.parentId==='string')||!(p.areaId===null||ids.has(p.areaId)))throw new Error('Некорректный проект.');pids.add(p.id);}
   for(const p of projects)if(p.parentId){const parent=projects.find(x=>x.id===p.parentId);if(!parent||parent.id===p.id||parent.parentId||p.areaId!==parent.areaId)throw new Error('Допустимы только проект и один уровень подпроектов с общей зоной.');}
   for(const t of state.tasks){validateRepeat(t);if(t.someday!==undefined&&typeof t.someday!=='boolean'||t.someday&&(t.done||t.cancelled))throw new Error('Некорректное состояние «Когда-нибудь».');if(t.skipped!==undefined&&typeof t.skipped!=='boolean'||t.skippedAt&&!validDate(t.skippedAt)||t.skipped&&(t.done||t.cancelled||!t.archived))throw new Error('Некорректная пропущенная задача.');if(t.projectId!=null&&!pids.has(t.projectId)||t.areaId!=null&&!ids.has(t.areaId)||t.cancelled!==undefined&&typeof t.cancelled!=='boolean'||t.recurrence!==undefined&&!Object.hasOwn(repeatLabels,t.recurrence)||t.cancelled&&t.done||t.cancelledAt&&!validDate(t.cancelledAt))throw new Error('Некорректные связи или статус задачи.');for(const k of ['seriesId','nextOccurrenceId','previousOccurrenceId'])if(t[k]!=null&&!isString(t[k],500))throw new Error('Некорректная серия повторений.');if(t.projectId){const p=projects.find(p=>p.id===t.projectId);if(t.areaId!==projectArea({projects},p))throw new Error('Задача должна наследовать зону проекта.');}}
@@ -77,12 +80,13 @@ export function saveArea(state,fields){
   const area={id:fields.id||newId('area'),name,description:String(fields.description||'').trim().slice(0,3000),...(icon!==undefined?{icon}:{})};
   if(existing)Object.assign(existing,area);else state.areas.push(area);return area;
 }
+const duplicateProjectName=(state,id,parentId,name)=>state.projects.some(p=>p.id!==id&&p.parentId===parentId&&p.name.toLocaleLowerCase()===name.toLocaleLowerCase());
 export function saveProject(state,fields){
   const name=String(fields.name||'').trim(),parentId=fields.parentId||null;let areaId=fields.areaId||null;
   if(!name||name.length>100)throw new Error('Введите название проекта до 100 символов.');
   if(areaId&&!state.areas.some(a=>a.id===areaId))throw new Error('Зона не найдена.');
   if(parentId){const parent=state.projects.find(p=>p.id===parentId);if(!parent||parent.parentId||parent.id===fields.id||state.projects.some(p=>p.parentId===fields.id))throw new Error('Доступны два уровня: проект → подпроект.');if(!isProjectAvailable(state,parent))throw new Error('Сначала восстановите родительский проект.');areaId=parent.areaId;}
-  if(state.projects.some(p=>p.id!==fields.id&&p.parentId===parentId&&p.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw new Error('Проект с таким названием уже есть на этом уровне.');
+  if(duplicateProjectName(state,fields.id,parentId,name))throw new Error('Проект с таким названием уже есть на этом уровне.');
   const existing=state.projects.find(p=>p.id===fields.id),icon=fields.icon===undefined?existing?.icon:fields.icon;
   if(!validEntityIcon(icon))throw new Error('Выберите иконку из списка.');
   const project={id:fields.id||newId('project'),name,description:String(fields.description||'').trim().slice(0,3000),parentId,areaId,...(icon!==undefined?{icon}:{})};
@@ -91,17 +95,42 @@ export function saveProject(state,fields){
   for(const task of state.tasks){const p=state.projects.find(p=>p.id===task.projectId);if(p){task.project=p.name;task.areaId=projectArea(state,p);}}
   return project;
 }
+export function projectTreeDestination(state,id,kind,targetId){
+ const project=state.projects.find(item=>item.id===id);
+ if(!project||!isProjectAvailable(state,project)||id===targetId&&kind==='project')return null;
+ if(kind==='area'){
+  const areaId=targetId==='__inbox'?null:targetId;
+  if(duplicateProjectName(state,id,null,project.name))return null;
+  return (areaId===null||state.areas.some(area=>area.id===areaId))&&(project.parentId||project.areaId!==areaId)?{parentId:null,areaId}:null;
+ }
+ if(kind!=='project')return null;
+ const parent=state.projects.find(item=>item.id===targetId);
+ if(!parent||parent.parentId||project.parentId===targetId||!isProjectAvailable(state,parent)||
+  state.projects.some(item=>item.parentId===id)||duplicateProjectName(state,id,targetId,project.name))return null;
+ return {parentId:targetId,areaId:parent.areaId};
+}
+export function reorderAreas(state,id,targetId,after){
+ const from=state.areas.findIndex(area=>area.id===id),to=state.areas.findIndex(area=>area.id===targetId);
+ if(from<0||to<0||from===to)return false;
+ const index=to+Number(after)-Number(from<to);
+ if(index===from)return false;
+ const [area]=state.areas.splice(from,1);
+ state.areas.splice(index,0,area);
+ state.areas.forEach((item,rank)=>{item.listOrder=rank;});
+ return true;
+}
 export function attachTask(state,task,projectId=null,areaId=null){
   if(projectId){const p=state.projects.find(p=>p.id===projectId);if(!p)throw new Error('Проект не найден.');if(!isProjectAvailable(state,p))throw new Error('Сначала откройте или восстановите проект.');task.projectId=p.id;task.project=p.name;task.areaId=projectArea(state,p);}
   else{if(areaId&&!state.areas.some(a=>a.id===areaId))throw new Error('Зона не найдена.');task.projectId=null;task.project='Входящие';task.areaId=areaId||null;}
   return task;
 }
-export function compareTaskListOrder(a,b){
+function compareListOrder(a,b){
  return (a.listOrder??Infinity)-(b.listOrder??Infinity)||0;
 }
+export {compareListOrder as compareTaskListOrder};
 export function rememberTaskListOrder(state,task){
  // Vault saves can relocate Markdown blocks. Record the visible order before changing their parent.
- const scope=state.tasks.filter(item=>(item.projectId||null)===(task.projectId||null)&&(item.projectId||(item.areaId||null)===(task.areaId||null))).sort(compareTaskListOrder);
+ const scope=state.tasks.filter(item=>(item.projectId||null)===(task.projectId||null)&&(item.projectId||(item.areaId||null)===(task.areaId||null))).sort(compareListOrder);
  scope.forEach((item,index)=>{item.listOrder=index;});
  return scope.length;
 }

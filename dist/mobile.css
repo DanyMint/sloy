@@ -207,7 +207,6 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
 #task-list .weekly-outside-shell>.weekly-group-actions{top:7px}
 #task-list details.weekly-outside{border:0;padding:0;margin:0}
 #task-list .weekly-project .weekly-task-row,#task-list .weekly-outside .weekly-task-row,#task-list .weekly-task-row{display:flex;align-items:center;gap:10px;padding:11px 0;min-height:49px;box-sizing:border-box}
-#task-list .weekly-task-row[draggable="true"]{cursor:grab}
 #task-list .weekly-task-row .task-body{min-width:0;flex:1}
 #task-list .weekly-task-row .task-title{font-size:12px;line-height:1.55;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #task-list .weekly-task-row .task-meta{font-size:10px;line-height:1.6;gap:5px;flex-wrap:wrap;margin-top:3px}

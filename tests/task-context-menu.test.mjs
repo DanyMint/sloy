@@ -6,7 +6,7 @@ import {freezeJournal} from '../dist/journal.js';
 import {createUndoHistory} from '../dist/undo-history.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
 import {orderTaskCommands} from '../dist/task-context-menu.js';
-import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,movableRoots,moveTaskRoots} from '../dist/task-commands.js';
+import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
 
 const day='2026-11-27';
 const fixture=()=>normalizeState({version:1,areas:[{id:'zone',name:'Зона',description:''}],
@@ -50,6 +50,23 @@ test('branch transfer rejects cycles and missing IDs and preserves hierarchy in 
  assert.deepEqual(history.peek(candidate).state.tasks,state.tasks);
  history.pop();
  assert.equal(history.available,false);
+});
+
+test('explicit drops can reactivate deferred tasks without changing regular branch transfers',()=>{
+ const state=fixture(),[parent,child,other,destination]=state.tasks;
+ parent.someday=true;
+ other.someday=true;
+ const scope={kind:'project',id:'project',projectId:'project'};
+ assert.deepEqual(movingToScope(state,scope,[parent.id]),[]);
+ assert.deepEqual(movingToScope(state,scope,[parent.id],{activateSomeday:true}),[parent]);
+ moveTaskRoots(state,[parent],{kind:'area',id:'zone'},4,day);
+ assert.equal(parent.someday,false);
+ assert.equal(parent.due,day);
+ assert.equal(child.parentTaskId,parent.id);
+ assert.equal(child.projectId,null);
+ moveTaskRoots(state,movableRoots(state,destination.id,[other.id]),{kind:'task',id:destination.id},5,day);
+ assert.equal(other.someday,false);
+ assert.equal(other.parentTaskId,destination.id);
 });
 
 test('mixed completion creates one recurrence, preserves completed tasks and rolls back on error',()=>{

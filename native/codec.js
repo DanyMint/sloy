@@ -87,7 +87,7 @@ export function decodeVault(documents,settings={}){
  const cfg={...defaults,...settings},notes=documents.map(parseNote),state=emptyState(),entities=[];const seen=new Set(),bindings=new Map();
  for(const note of notes){note.kind=kindOf(note,cfg);if(!['area','project','habit'].includes(note.kind))continue;note.id=idOf(note,note.kind);if(seen.has(note.id))throw new Error('Повторяется sloy_id: '+note.id);seen.add(note.id);note.name=nameOf(note);entities.push(note);}
  const inbox=entities.find(n=>n.kind==='area'&&n.path===inboxPath(cfg));
- for(const n of entities.filter(n=>n.kind==='area'&&n!==inbox)){const a={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',archived:!!n.meta.archived};state.areas.push(a);bindings.set(n.id,{note:n,kind:n.kind});}
+ for(const n of entities.filter(n=>n.kind==='area'&&n!==inbox)){const a={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',archived:!!n.meta.archived};if(n.meta.sloy_list_order!=null)a.listOrder=n.meta.sloy_list_order;state.areas.push(a);bindings.set(n.id,{note:n,kind:n.kind});}
  for(const n of entities.filter(n=>n.kind==='project')){const parent=resolveParent(n.meta.parent,entities.filter(n=>['area','project'].includes(n.kind)));n.parentId=parent?.kind==='project'?parent.id:null;const area=parent?.kind==='project'?resolveParent(parent.meta.parent,entities.filter(n=>n.kind==='area')):parent;n.areaId=area?.kind==='area'&&area!==inbox?area.id:null;const p={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',parentId:n.parentId,areaId:n.areaId,archived:!!n.meta.archived,completedAt:String(n.meta.completed||'')};state.projects.push(p);if(n.meta.sloy_board)(state.projectBoards??={})[n.id]=n.meta.sloy_board;bindings.set(n.id,{note:n,kind:n.kind});}
  for(const n of entities.filter(n=>n.kind==='habit')){state.habits.push({id:n.id,name:n.name,unit:String(n.meta.unit||''),step:Number(n.meta.step??1),target:Number(n.meta.target??1),createdOn:String(n.meta.created||'2000-01-01'),archivedOn:n.meta.archivedOn||null,icon:n.meta.icon||''});bindings.set(n.id,{note:n,kind:n.kind});}
  for(const n of entities.filter(n=>['area','project'].includes(n.kind))){for(const row of parseTasks(n,n===inbox?{kind:'inbox'}:n)){if(seen.has(row.task.id))throw new Error('Повторяется ID задачи: '+row.task.id);seen.add(row.task.id);state.tasks.push(row.task);bindings.set(row.task.id,{note:n,kind:'task',row});}}
@@ -133,7 +133,7 @@ export function encodeVault(state,decoded,settings={}){
   const parent=kind==='project'?paths.get(e.parentId||e.areaId):null;
   let fields={sloy_type:kind,sloy_id:e.id,name:e.name,icon:e.icon||'',description:e.description||''};
   if(kind==='project')Object.assign(fields,{parent:link(parent),archived:!!e.archived,completed:e.completedAt||null,sloy_board:state.projectBoards?.[e.id]});
-  if(kind==='area')fields.archived=!!e.archived;
+  if(kind==='area')Object.assign(fields,{archived:!!e.archived,sloy_list_order:e.listOrder});
   if(kind==='habit')Object.assign(fields,{unit:e.unit,step:e.step,target:e.target,created:e.createdOn,archivedOn:e.archivedOn});
   writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:patched(note,fields)});
  }

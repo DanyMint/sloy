@@ -31,7 +31,7 @@ export function getPlan(state,p) {return state.plans[p.key] ||= emptyPlan();}
 export function freezePlan(state,p,at=new Date().toISOString()) {
   const plan=getPlan(state,p); if(plan.snapshot) throw new Error('План уже зафиксирован');
   const items=plan.selected.map(id=>state.tasks.find(t=>t.id===id&&isTaskPlannable(state,t))).filter(Boolean);
-  const focusAreas=(plan.focusAreas||[]).map(id=>state.areas.find(a=>a.id===id)).filter(Boolean).map(clone),focusProjects=(plan.focusProjects||[]).map(id=>state.projects.find(a=>a.id===id&&!isProjectArchived(state,a))).filter(Boolean).map(p=>({...clone(p),areaName:state.areas.find(a=>a.id===p.areaId)?.name||'Без зоны',parentName:state.projects.find(parent=>parent.id===p.parentId)?.name||''}));
+  const focusAreas=(plan.focusAreas||[]).map(id=>state.areas.find(a=>a.id===id)).filter(Boolean).map(clone),focusProjects=(plan.focusProjects||[]).map(id=>state.projects.find(a=>a.id===id&&!isProjectArchived(state,a))).filter(Boolean).map(p=>({...clone(p),areaName:state.areas.find(a=>a.id===p.areaId)?.name||'Inbox',parentName:state.projects.find(parent=>parent.id===p.parentId)?.name||''}));
   if(!items.length&&!focusAreas.length&&!focusProjects.length) throw new Error('Выберите задачи или фокусные проекты и зоны');
   const index=new Map(state.tasks.map(task=>[task.id,task]));
   plan.snapshot={at,goal:plan.goal,capacity:plan.capacity,items:items.map(({id,title,project,projectId,areaId,estimate,due,source,blockId,parentTaskId})=>({id,title,project,projectId,areaId,estimate,due,source,blockId,...(parentTaskId?{ancestorTaskIds:taskAncestors({id,parentTaskId},index).map(parent=>parent.id)}:{})}))};

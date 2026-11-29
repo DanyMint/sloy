@@ -170,7 +170,7 @@ function saveEntity(event){
 function confirmProjectAction(id,remove=false){
  const project=state.projects.find(p=>p.id===id);if(!project)return;
  const children=state.projects.filter(p=>p.parentId===id),ids=new Set([id,...children.map(p=>p.id)]),tasks=state.tasks.filter(t=>ids.has(t.projectId)),area=state.areas.find(a=>a.id===projectArea(state,project));
- const description=remove?`Проект${children.length?' и подпроекты ('+children.length+')':''} ${children.length?'будут удалены':'будет удалён'}. Задачи (${tasks.length}) останутся самостоятельными в ${area?'зоне «'+esc(area.name)+'»':'разделе «Без зоны»'}. Снимки планов сохранят исходные названия и состав. Восстановить структуру проекта после удаления нельзя.`:`Проект${children.length?' и подпроекты ('+children.length+')':''} ${children.length?'исчезнут':'исчезнет'} из рабочего дерева и новых планов. Задачи (${tasks.length}) и история сохранятся, новые повторения будут приостановлены. Проект можно восстановить из архива.`;
+ const description=remove?`Проект${children.length?' и подпроекты ('+children.length+')':''} ${children.length?'будут удалены':'будет удалён'}. Задачи (${tasks.length}) останутся самостоятельными в ${area?'зоне «'+esc(area.name)+'»':'разделе «Inbox»'}. Снимки планов сохранят исходные названия и состав. Восстановить структуру проекта после удаления нельзя.`:`Проект${children.length?' и подпроекты ('+children.length+')':''} ${children.length?'исчезнут':'исчезнет'} из рабочего дерева и новых планов. Задачи (${tasks.length}) и история сохранятся, новые повторения будут приостановлены. Проект можно восстановить из архива.`;
  openModal(`<h2>${remove?'Удалить':'Архивировать'} проект?</h2><p class="modal-description">${esc(project.name)}</p><div class="hint-box">${description}</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="${remove?'danger-button':'primary-button'}" data-action="confirm-${remove?'delete':'archive'}-project" data-id="${esc(id)}">${remove?'Удалить проект':'Архивировать'}</button></div>`);
 }
 const modal=$('#modal');
@@ -437,7 +437,7 @@ document.addEventListener('click',event=>{
   else if(action==='archive-project'||action==='delete-project')confirmProjectAction(id,action==='delete-project');
   else if(action==='confirm-archive-project'){try{setProjectArchived(state,id,true);persist();closeModal();navigatePage('projects','__archive');toast('Проект в архиве. Задачи и история сохранены.');}catch(e){toast(e.message);}}
   else if(action==='restore-project'){try{setProjectArchived(state,id,false);persist();closeModal();navigatePage('projects',id);toast('Проект восстановлен');}catch(e){toast(e.message);}}
-  else if(action==='confirm-delete-project'){try{const project=state.projects.find(p=>p.id===id),area=projectArea(state,project);deleteProject(state,id);persist();closeModal();navigatePage('areas',area||'__inbox');toast('Проект удалён. Задачи сохранены в зоне.');}catch(e){toast(e.message);}}
+  else if(action==='confirm-delete-project'){try{const project=state.projects.find(p=>p.id===id),area=projectArea(state,project);deleteProject(state,id);persist();closeModal();navigatePage('areas',area||'__inbox');toast(area?'Проект удалён. Задачи сохранены в зоне.':'Проект удалён. Задачи сохранены в Inbox.');}catch(e){toast(e.message);}}
   else if(action==='new-area')showEntity('area');
   else if(action==='edit-area')showEntity('area',id);
   else if(action==='cancel-task'){setTaskStatus(state,id,'cancelled',today());persist();render();toast('Задача отменена. Вернуть в работу можно в её карточке.');}
@@ -718,17 +718,17 @@ function taskMoveOptions(ids){
  const projectPath=project=>{
   const parent=state.projects.find(item=>item.id===project.parentId);
   const area=state.areas.find(item=>item.id===projectArea(state,project));
-  return [area?.name||'Без зоны',parent?.name,project.name].filter(Boolean);
+  return [area?.name||'Inbox',parent?.name,project.name].filter(Boolean);
  };
  const branches=taskBranchSelection(state,ids);
  const projects=state.projects.filter(project=>branches.into(scopeDestination('project',project.id)).length)
   .map(project=>({kind:'project',id:project.id,label:project.name,path:projectPath(project).join(' / '),type:'Проект'}));
- const areas=[...state.areas,{id:'__inbox',name:'Без зоны'}]
+ const areas=[...state.areas,{id:'__inbox',name:'Inbox'}]
   .filter(area=>branches.into(scopeDestination('area',area.id)).length)
   .map(area=>({kind:'area',id:area.id,label:area.name,path:area.name,type:'Зона'}));
  const parents=state.tasks.filter(task=>branches.under(task.id).length).map(task=>{
   const project=state.projects.find(item=>item.id===task.projectId),area=state.areas.find(item=>item.id===task.areaId);
-  const path=[...(project?projectPath(project):[area?.name||'Без зоны']),...branches.ancestors(task).reverse().map(parent=>parent.title),task.title];
+  const path=[...(project?projectPath(project):[area?.name||'Inbox']),...branches.ancestors(task).reverse().map(parent=>parent.title),task.title];
   return {kind:'task',id:task.id,label:task.title,path:path.join(' / '),type:'Задача'};
  });
  return [...projects,...areas,...parents];

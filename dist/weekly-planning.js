@@ -14,7 +14,7 @@ export function weeklyPlanningContext(state,day,{search='',filter='all',selected
  const matches=(t,context='')=>(!q||(t.title+' '+t.project+' '+context).toLocaleLowerCase().includes(q))&&(filter==='all'||filter==='open'&&!t.done&&!t.cancelled||filter==='done'&&t.done||filter==='cancelled'&&t.cancelled||filter==='selected'&&ids.has(t.id));
  const pool=state.tasks.filter(t=>isTaskActive(state,t)&&!t.someday);
  const groups=projects.map(saved=>{
-  const live=state.projects.find(p=>p.id===saved.id),available=!!live&&isProjectAvailable(state,live),area=saved.areaName||state.areas.find(a=>a.id===projectArea(state,live))?.name||'Без зоны',parent=saved.parentName||state.projects.find(p=>p.id===saved.parentId)?.name||'';
+  const live=state.projects.find(p=>p.id===saved.id),available=!!live&&isProjectAvailable(state,live),area=saved.areaName||state.areas.find(a=>a.id===projectArea(state,live))?.name||'Inbox',parent=saved.parentName||state.projects.find(p=>p.id===saved.parentId)?.name||'';
   const context=[area,parent,saved.name,live?.name].filter(Boolean).join(' › '),own=pool.filter(t=>t.projectId===saved.id);
   return {project:saved,live,available,closed:!!live&&isProjectCompleted(state,live),path:[area,parent].filter(Boolean).join(' › '),tasks:own.filter(t=>matches(t,context)),total:own.length,match:!q||context.toLocaleLowerCase().includes(q)||own.some(t=>matches(t,context))};
  }).filter(g=>g.match);

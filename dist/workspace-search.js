@@ -12,7 +12,7 @@ export function workspaceSearchResults(state,query){
  const entries=[
   ...state.projects.filter(project=>!isProjectArchived(state,project)).map(project=>({kind:'project',id:project.id,label:project.name,path:projectPath(project.id),type:'Проект'})),
   ...state.areas.map(area=>({kind:'area',id:area.id,label:area.name,path:'',type:'Зона'})),
-  ...state.tasks.filter(task=>isTaskActive(state,task)).map(task=>({kind:'task',id:task.id,label:task.title,path:projectPath(task.projectId)||areas.get(task.areaId)||'Без зоны',type:'Задача'}))
+  ...state.tasks.filter(task=>isTaskActive(state,task)).map(task=>({kind:'task',id:task.id,label:task.title,path:projectPath(task.projectId)||areas.get(task.areaId)||'Inbox',type:'Задача'}))
  ];
  const normalized=query.trim().toLocaleLowerCase();
  return entries.filter(entry=>terms.every(term=>[entry.label,entry.path,entry.type].join(' ').toLocaleLowerCase().includes(term)))

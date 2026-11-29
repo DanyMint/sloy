@@ -115,3 +115,25 @@ test('moving a nested task directly to an area carries its subtree into the area
  assert.equal(leaf.source,branch.source);
  assert.equal(next.tasks.find(task=>task.id==='parent').projectId,'child');
 });
+
+test('moving a standalone task to Inbox keeps it out of the area list after reopening the vault',()=>{
+ const inboxPath='Areas/Inbox.md',docs=[...fixture(),document(inboxPath,'---\nsloy_type: area\nsloy_id: sloy-inbox\nname: Inbox\ncustom: keep-me\n---\n\nСвободный текст Inbox.\n- [ ] Старая задача 🆔 existing\n')];
+ const initial=decodeVault(docs);
+ setTaskParent(initial.state,initial.state.tasks.find(task=>task.id==='abc123'),'area','work');
+ const withStandalone=apply(docs,encodeVault(initial.state,initial));
+ const decoded=decodeVault(withStandalone),state=structuredClone(decoded.state),task=state.tasks.find(task=>task.id==='abc123');
+ assert.deepEqual(state.areas.map(area=>area.name),['Работа']);
+ assert.equal(state.tasks.find(task=>task.id==='existing').areaId,null);
+ assert.equal(task.areaId,'work');
+ setTaskParent(state,task,'area',null);
+ const saved=apply(withStandalone,encodeVault(state,decoded)),reopened=decodeVault(saved);
+ assert.deepEqual(reopened.state.areas.map(area=>area.name),['Работа']);
+ const moved=reopened.state.tasks.find(item=>item.id===task.id);
+ assert.equal(moved.areaId,null);
+ assert.equal(moved.projectId,null);
+ assert.equal(moved.source,inboxPath);
+ assert.equal(reopened.state.tasks.length,2);
+ const inbox=saved.find(note=>note.path===inboxPath);
+ assert.match(inbox.text,/custom: keep-me/);
+ assert.match(inbox.text,/Свободный текст Inbox/);
+});

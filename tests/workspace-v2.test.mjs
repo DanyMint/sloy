@@ -6,7 +6,9 @@ import {plannedDates,overdueTasks,addOverplan,dayStartPage} from '../dist/day-fl
 import {materializeRepeats,setTaskStatus,normalizeState} from '../dist/domain.js';
 import {saveHabit,setHabitValue} from '../dist/wellness.js';
 import {defaultBoard,applyBoard,moveKanbanTask,boardConfig} from '../dist/kanban.js';
-import {scopeHTML} from '../dist/workspace-v2.js';
+import {scopeHTML,sidebarTreeHTML} from '../dist/workspace-v2.js';
+import {areaOptions,taskForm} from '../dist/pages.js';
+import {moveTaskRoots,taskBranchSelection} from '../dist/task-commands.js';
 const empty=()=>{const s=seedState();s.plans={};for(const t of s.tasks){t.done=false;t.completedAt='';t.due='';}return s;};
 const counter=()=>{let i=0;return ()=> 'occurrence-'+(++i);};
 
@@ -73,4 +75,25 @@ test('task selection surface wraps desktop lists and leaves touch lists and Kanb
  assert.match(desktop,/data-drop-parent="[^"]+"[^>]*>[\s\S]*?data-task-drop-zone/);
  assert.doesNotMatch(scopeHTML(state,context),/data-task-selection|data-drop-parent/);
  assert.doesNotMatch(scopeHTML(state,{...context,desktopTasks,layout:'kanban'}),/data-task-selection|data-drop-parent/);
+});
+
+test('moving a standalone task from a zone uses the same Inbox shown in the tree and editor',()=>{
+ const state=empty(),area=state.areas[0],task=state.tasks[0];
+ Object.assign(task,{projectId:null,areaId:area.id,recurrence:'none'});
+ state.tasks=[task];
+ state.projects=[];
+ const context={page:'areas',entityId:'__inbox',expanded:{}};
+ assert.match(sidebarTreeHTML(state,context),/data-id="__inbox"[^>]*title="Inbox"/);
+ assert.doesNotMatch(scopeHTML(state,context),/data-task-id=/);
+ const destination={kind:'area',id:null,areaId:null};
+ const roots=taskBranchSelection(state,[task.id]).into(destination);
+ assert.deepEqual(roots,[task]);
+ moveTaskRoots(state,roots,destination,0);
+ assert.equal(task.areaId,null);
+ assert.equal(task.projectId,null);
+ assert.match(scopeHTML(state,context),/<h1>.*Inbox<\/h1>/);
+ assert.ok(scopeHTML(state,context).includes('data-task-id="'+task.id+'"'));
+ assert.doesNotMatch(scopeHTML(state,{...context,entityId:area.id}),/data-task-id=/);
+ assert.match(areaOptions(state,null),/<option value="">Inbox<\/option>/);
+ assert.match(taskForm(state,task,false),/>Inbox</);
 });

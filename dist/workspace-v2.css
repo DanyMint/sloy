@@ -8,6 +8,7 @@
 .space-tree-item ul{margin-left:17px;padding-left:5px;border-left:1px solid var(--line)}
 .space-tree-row{display:flex;align-items:center;min-height:36px;border-radius:7px;gap:0}
 .space-tree-row:hover{background:var(--subtle)}
+.space-tree-grip-spacer{width:16px;flex:none}
 .space-tree-item.active>.space-tree-row{background:var(--accent-soft);color:var(--accent-text)}
 .space-tree-toggle,.space-tree-spacer{width:21px;min-width:21px;display:grid;place-items:center;min-height:30px;font-size:17px;color:var(--secondary);padding:0}
 .space-tree-title{display:flex;align-items:center;gap:8px;padding:6px 4px 6px 0;min-width:0;flex:1;text-align:left;font-size:11px;line-height:1.5;color:var(--text)}
@@ -25,7 +26,9 @@
  html[data-sidebar="compact"] #sidebar .space-tree-container>summary{display:none}
  html[data-sidebar="compact"] #sidebar .space-tree-item ul,html[data-sidebar="compact"] #sidebar .space-tree-toggle,html[data-sidebar="compact"] #sidebar .space-tree-spacer,html[data-sidebar="compact"] #sidebar .space-tree-name,html[data-sidebar="compact"] #sidebar .tree-create,html[data-sidebar="compact"] #sidebar .system-label,html[data-sidebar="compact"] #sidebar .sidebar-system .saved{display:none}
  html[data-sidebar="compact"] #sidebar .space-tree-title{justify-content:center;padding:7px 0;width:44px;flex:none}
- html[data-sidebar="compact"] #sidebar .space-tree-row{width:44px;margin:3px auto}
+ html[data-sidebar="compact"] #sidebar .space-tree-row{width:44px;margin:3px auto;position:relative}
+ html[data-sidebar="compact"] #sidebar .space-tree-row>.drag-grip{position:absolute;inset-inline-start:-5px}
+ html[data-sidebar="compact"] #sidebar .space-tree-grip-spacer{display:none}
  html[data-sidebar="compact"] #sidebar .sidebar-system{padding:12px 0 0;width:44px}
  html[data-sidebar="compact"] #sidebar .sidebar-system .sidebar-toggle{display:flex;width:44px;height:38px;justify-content:center;margin:0 0 8px;padding:0}
 }
@@ -232,6 +235,10 @@ details.flow-section{border:0;border-radius:0;background:transparent;box-shadow:
 details.flow-section>summary{cursor:pointer;padding:11px 0;font-size:13px;font-weight:500;color:var(--text)}
 details.flow-section[open]>summary{margin-bottom:5px}
 details.flow-section>.flow-section-body{padding:0 0 3px 18px;min-width:0}
+:is(details.flow-section[data-drop-task-status],.scope-project[data-drop-task-project]).is-drop-target{outline:1px dashed var(--green);border-radius:8px;background:var(--green-soft)!important}
+.task-drop-hint{display:none;margin-inline-start:8px;color:var(--green);font-size:12px;font-weight:400}
+.is-drop-target>summary>.task-drop-hint,.scope-project.is-drop-target>.task-drop-hint{display:inline}
+.flow-task.is-status-drag-source{outline:1px solid var(--green);outline-offset:-1px;border-radius:6px;background:var(--green-soft)}
 .habit-archive.flow-section{margin-top:30px}
 .repeat-history.flow-section{margin:12px 0}
 details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}

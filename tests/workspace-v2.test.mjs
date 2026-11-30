@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {seedState,period,getPlan,freezePlan,clone,comparison,validateBackup,tasksMarkdown,parseMarkdown,mergeTasks,addDays,today} from '../dist/model.js';
 import {journalPlan,freezeJournal,addDayTask} from '../dist/journal.js';
 import {plannedDates,overdueTasks,addOverplan,dayStartPage} from '../dist/day-flow.js';
-import {materializeRepeats,setTaskStatus,normalizeState} from '../dist/domain.js';
+import {materializeRepeats,setTaskStatus,normalizeState,canDeferStandaloneTask} from '../dist/domain.js';
 import {saveHabit,setHabitValue} from '../dist/wellness.js';
 import {defaultBoard,applyBoard,moveKanbanTask,boardConfig} from '../dist/kanban.js';
 import {scopeHTML,sidebarTreeHTML} from '../dist/workspace-v2.js';
@@ -75,6 +75,51 @@ test('task selection surface wraps desktop lists and leaves touch lists and Kanb
  assert.match(desktop,/data-drop-parent="[^"]+"[^>]*>[\s\S]*?data-task-drop-zone/);
  assert.doesNotMatch(scopeHTML(state,context),/data-task-selection|data-drop-parent/);
  assert.doesNotMatch(scopeHTML(state,{...context,desktopTasks,layout:'kanban'}),/data-task-selection|data-drop-parent/);
+});
+
+test('desktop lists expose both task status targets and keep a handle on deferred tasks',()=>{
+ const state=empty(),area=state.areas[0],task=state.tasks[0];
+ Object.assign(task,{areaId:area.id,projectId:null,parentTaskId:null,recurrence:'none'});
+ state.tasks=[task];
+ const context={page:'areas',entityId:area.id};
+ const desktopTasks={selection:new Set(),modes:new Map()};
+ const before=scopeHTML(state,{...context,desktopTasks});
+ assert.match(before,/class="drag-grip" data-drag-handle/);
+ assert.match(before,/data-drop-task-status="someday" open><summary>Когда-нибудь <span class="count">0<\/span>/);
+ assert.match(before,/data-drop-task-status="todo" open><summary>Самостоятельные задачи/);
+ assert.doesNotMatch(scopeHTML(state,context),/data-drop-task-status|data-drag-handle/);
+ assert.equal(canDeferStandaloneTask(state,task),true);
+ for(const fields of [{parentTaskId:'parent'},{recurrence:'daily'},{done:true},{cancelled:true},{archived:true},{skipped:true}]){
+  assert.equal(canDeferStandaloneTask(state,{...task,...fields}),false);
+ }
+ setTaskStatus(state,task.id,'someday','2026-10-30');
+ assert.equal(canDeferStandaloneTask(state,task),false);
+ assert.equal(task.areaId,area.id);
+ const after=scopeHTML(state,{...context,desktopTasks});
+ assert.match(after,/Самостоятельные задачи <span class="count">0<\/span>/);
+ assert.match(after,/data-drop-task-status="someday" open><summary>Когда-нибудь <span class="count">1<\/span>/);
+ assert.match(after,/data-action="activate-task"/);
+ assert.match(after,/class="drag-grip" data-drag-handle/);
+});
+
+test('desktop task lists expose individual open subprojects as drop targets',()=>{
+ const state=empty(),area=state.areas[0],root={id:'root',name:'Сайт',areaId:area.id,parentId:null};
+ const child={id:'child',name:'Дизайн',areaId:area.id,parentId:'root'};
+ const closed={id:'closed',name:'Вёрстка',areaId:area.id,parentId:'root',completedAt:'2026-10-30'};
+ state.tasks=[];
+ state.projects=[root,child,closed];
+ const inbox={page:'areas',entityId:'__inbox'};
+ const zone={page:'areas',entityId:area.id};
+ const project={page:'projects',entityId:root.id};
+ const desktop=context=>scopeHTML(state,{...context,drag:true});
+ assert.match(desktop(project),/data-action="open-project" data-id="child" data-drop-task-project/);
+ assert.doesNotMatch(desktop(project),/data-id="closed" data-drop-task-project|data-drop-project-kind/);
+ assert.doesNotMatch(desktop(inbox),/data-drop-task-project|data-drop-project-kind/);
+ assert.doesNotMatch(desktop(zone),/data-drop-task-project|data-drop-project-kind/);
+ assert.doesNotMatch(desktop({...project,layout:'kanban'}),/data-drop-task-project/);
+ assert.doesNotMatch(scopeHTML(state,project),/data-drop-task-project/);
+ root.completedAt='2026-10-30';
+ assert.doesNotMatch(desktop(project),/data-drop-task-project/);
 });
 
 test('moving a standalone task from a zone uses the same Inbox shown in the tree and editor',()=>{

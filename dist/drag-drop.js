@@ -1,6 +1,16 @@
-// Native drag and drop. The + buttons and column selects remain keyboard/touch alternatives.
-export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,onOrderDrop,canReorder,describeParentDrop,scopeSelection,onScopeSelect,onError}){
+export function dragHandleHTML(native=false){
+ return `<span class="drag-grip" data-drag-handle${native?' draggable="true"':''} aria-hidden="true">⠿</span>`;
+}
+
+// The + buttons and column selects remain keyboard/touch alternatives.
+export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,canReorder,describeParentDrop,scopeSelection,onScopeSelect,onError}){
  let drag=null,highlight=null,highlightPosition=null;
+ const sidebarRow=element=>element.closest('#sidebar-tree .space-tree-row,#zones-tree .space-tree-row');
+ const treeEntity=row=>row.querySelector('[data-tree-open]').dataset;
+ const verticalFraction=(event,target)=>{
+  const bounds=target.getBoundingClientRect();
+  return (event.clientY-bounds.top)/bounds.height;
+ };
  const findTarget=element=>{
   const zone=element.closest('[data-task-drop-zone]');
   return zone?zone.previousElementSibling:element.closest('[data-drop-plan],[data-drop-column],[data-drop-parent]');
@@ -21,7 +31,12 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    target.nextElementSibling.textContent='Отпустите, чтобы добавить подзадачи';
   }else target.classList.add('is-drop-target');
  };
- const clear=()=>{setHighlight(null);document.querySelectorAll('.is-dragging').forEach(e=>e.classList.remove('is-dragging'));};
+ const clearNativeDrag=()=>{
+  if(!drag)return;
+  drag.row.classList.remove('is-dragging');
+  drag=null;
+  setHighlight(null);
+ };
  // Pointer gestures keep task transfers inside the WebView.
  let gesture=null,skipClick=false,anchor=null;
  const visibleRows=scope=>[...scope.querySelectorAll('[data-drop-parent]')].filter(row=>row.getClientRects().length);
@@ -33,28 +48,44 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  const scopeTarget=event=>{
   const element=document.elementFromPoint(event.clientX,event.clientY);
   if(!element)return null;
-  const sidebar=element.closest('#sidebar-tree .space-tree-row');
+  const sidebar=sidebarRow(element);
   if(sidebar){
-   const {treeOpen:kind,id}=sidebar.querySelector('[data-tree-open]').dataset;
-   return canDropScope(kind,id,gesture.ids)?{target:sidebar,destination:{kind,id}}:null;
+   const {treeOpen:kind,id}=treeEntity(sidebar);
+   if(gesture.entity){
+    const position=gesture.entity.treeOpen==='area'&&kind==='area'?(verticalFraction(event,sidebar)<.5?'before':'after'):null;
+    return canDropEntity(gesture.entity,kind,id,position)?{target:sidebar,destination:{kind,id},position}:null;
+   }
+   return canDropScope(kind,id,gesture.ids,true)?{target:sidebar,destination:{kind,id}}:null;
   }
+  if(gesture.entity)return null;
+  const collection=gesture.scope.closest('#collection-view');
+  const subproject=element.closest('[data-drop-task-project]');
+  if(subproject&&subproject.closest('#collection-view')===collection){
+   const id=subproject.dataset.id;
+   const source=gesture.row.closest('[data-drop-task-status]');
+   return source&&canDropScope('project',id,gesture.ids,true)?{target:subproject,destination:{kind:'project',id}}:null;
+  }
+  const section=element.closest('[data-drop-task-status]');
+  const status=section?.dataset.dropTaskStatus;
   const target=findTarget(element);
+  const onTask=target?.hasAttribute('data-drop-parent');
+  const onNestingZone=element.closest('[data-task-drop-zone]');
+  const fraction=onTask&&!onNestingZone?verticalFraction(event,target):.5;
+  const edge=fraction<.25||fraction>.75;
+  if(section?.closest('[data-task-selection]')===gesture.scope&&
+   (status==='someday'||!onTask||edge)&&canDropStatus(gesture.ids,section,status))return {target:section,status};
   if(!target){
-   const collection=gesture.scope.closest('#collection-view');
+   if(status==='someday')return null;
    const background=element===collection?.parentElement||element.closest('#collection-view')===collection&&!element.closest('.flow-task,button,summary,a,input,textarea,select');
    return background&&canDropScope('background',null,gesture.ids)?{target:gesture.scope,destination:{kind:'background'}}:null;
   }
-  if(!target.hasAttribute('data-drop-parent')||target.closest('[data-task-selection]')!==gesture.scope)return null;
-  if(!element.closest('[data-task-drop-zone]')){
-   const bounds=target.getBoundingClientRect();
-   const fraction=(event.clientY-bounds.top)/bounds.height;
-   if(fraction<.25||fraction>.75){
-    const siblings=[...target.parentElement.parentElement.children]
-     .map(branch=>branch.querySelector(':scope > [data-task-id]'))
-     .filter(row=>row&&row.dataset.taskParent===target.dataset.taskParent).map(row=>row.dataset.taskId);
-    if(canReorder()&&!gesture.ids.includes(rowId(target))&&gesture.ids.every(id=>siblings.includes(id))){
-     return {target,position:fraction<.25?'before':'after',siblings};
-    }
+  if(!onTask||target.closest('[data-task-selection]')!==gesture.scope)return null;
+  if(edge){
+   const siblings=[...target.parentElement.parentElement.children]
+    .map(branch=>branch.querySelector(':scope > [data-task-id]'))
+    .filter(row=>row&&row.dataset.taskParent===target.dataset.taskParent).map(row=>row.dataset.taskId);
+   if(canReorder()&&!gesture.ids.includes(rowId(target))&&gesture.ids.every(id=>siblings.includes(id))){
+    return {target,position:fraction<.25?'before':'after',siblings};
    }
   }
   return canDrop(gesture,target)?{target}:null;
@@ -62,24 +93,34 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  function finishScope(event,drop=false){
   if(!gesture||event&&gesture.pointerId!==event.pointerId)return;
   const completed=gesture;
-  const target=drop&&completed.row&&completed.started&&scopeTarget(event);
+  const target=drop&&completed.row?.isConnected&&completed.started&&scopeTarget(event);
   gesture=null;
   completed.scope.classList.remove('is-moving-tasks');
+  completed.row?.classList.remove('is-status-drag-source','is-dragging');
   completed.preview?.remove();
   setHighlight(null);
   if(completed.scope.hasPointerCapture(completed.pointerId))completed.scope.releasePointerCapture(completed.pointerId);
   if(!completed.row&&!drop&&completed.scope.isConnected)select(completed.scope,completed.previous);
   if(target)try{
    const id=rowId(target.target);
-   if(target.destination)onScopeDrop(target.destination.kind,target.destination.id,completed.ids);
+   if(completed.entity)onEntityDrop(completed.entity,target.destination.kind,target.destination.id,target.position);
+   else if(target.status)onStatusDrop(completed.ids,target.target,target.status);
+   else if(target.destination)onScopeDrop(target.destination.kind,target.destination.id,completed.ids,target.destination.kind!=='background');
    else if(target.position)onOrderDrop(id,completed.ids,target.siblings,target.position==='after');
-   else onParentDrop(id,completed.ids);
+   else onParentDrop(id,completed.ids,target.target);
   }catch(error){onError(error.message);}
  }
  document.addEventListener('pointerdown',event=>{
   if(event.button!==0||!event.isPrimary)return;
   skipClick=false;
   if(event.pointerType!=='mouse')return;
+  const handle=event.target.closest('[data-drag-handle]');
+  const tree=handle&&sidebarRow(handle);
+  if(tree){
+   event.preventDefault();
+   gesture={scope:tree.closest('#sidebar-tree,#zones-tree'),row:tree,entity:treeEntity(tree),pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
+   return;
+  }
   const scope=event.target.closest('[data-task-selection]');
   if(!scope||event.target.closest('input,select,textarea,a,summary,button:not(.task-title),[contenteditable]'))return;
   const row=event.target.closest('[data-drop-parent]');
@@ -105,6 +146,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    select(scope,ids);
    return;
   }
+  if(row&&!handle){anchor={scope,id};select(scope,new Set());return;}
   const ids=row?(previous.has(id)?rows.filter(item=>previous.has(item)):[id]):[];
   gesture={scope,row,ids,source:'scope',previous,toggle,pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
   if(row)anchor={scope,id};
@@ -113,7 +155,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  document.addEventListener('pointermove',event=>{
   if(!gesture||gesture.pointerId!==event.pointerId)return;
   const {scope,row,ids,x,y}=gesture;
-  if(!scope.isConnected||!(event.buttons&1)){finishScope(event);return;}
+  if(!scope.isConnected||row&&!row.isConnected||!(event.buttons&1)){finishScope(event);return;}
   if(!gesture.started){
    if(Math.hypot(event.clientX-x,event.clientY-y)<5)return;
    gesture.started=true;
@@ -124,7 +166,8 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    preview.setAttribute('aria-hidden','true');
    if(row){
     scope.classList.add('is-moving-tasks');
-    preview.append(document.createElement('i'),describeParentDrop(ids.length));
+    row.classList.add('is-dragging');
+    preview.append(document.createElement('i'),gesture.entity?row.querySelector('.space-tree-name').textContent:describeParentDrop(ids.length));
    }
    document.body.append(preview);
    gesture.preview=preview;
@@ -134,6 +177,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    gesture.preview.style.left=Math.min(clientX+14,window.innerWidth-gesture.preview.offsetWidth-6)+'px';
    gesture.preview.style.top=Math.min(clientY+18,window.innerHeight-gesture.preview.offsetHeight-6)+'px';
    const drop=scopeTarget(event);
+   row.classList.toggle('is-status-drag-source',!!drop?.status);
    setHighlight(drop?.target??null,drop?.position);
    return;
   }
@@ -150,7 +194,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  });
  document.addEventListener('pointerup',event=>{
   if(!gesture||gesture.pointerId!==event.pointerId)return;
-  if(!gesture.started&&!gesture.toggle)select(gesture.scope,new Set());
+  if(!gesture.started&&!gesture.toggle&&!gesture.entity)select(gesture.scope,new Set());
   finishScope(event,true);
  });
  document.addEventListener('pointercancel',event=>finishScope(event));
@@ -164,22 +208,41 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    event.stopImmediatePropagation();
   }else if(event.detail!==0){
    const row=event.target.closest('[data-drop-parent]');
-   if(row&&!event.target.closest('button,a,input,select,textarea'))row.querySelector('.task-title')?.click();
+   if(row&&!event.target.closest('button,a,input,select,textarea,[data-drag-handle]'))row.querySelector('.task-title')?.click();
   }
  },true);
+ const nativeTarget=element=>{
+  const sidebar=drag.source==='kanban'&&sidebarRow(element);
+  if(sidebar){
+   const {treeOpen:kind,id}=treeEntity(sidebar);
+   return canDropScope(kind,id,[drag.id],true)?{target:sidebar,destination:{kind,id}}:null;
+  }
+  const target=findTarget(element);
+  return target&&canDrop(drag,target)?{target}:null;
+ };
  document.addEventListener('dragstart',event=>{
-  const row=event.target.closest('[data-drag-task][draggable="true"]');if(!row)return;
-  drag={id:row.dataset.dragTask,source:row.dataset.dragSource};row.classList.add('is-dragging');event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',drag.id);
+  const row=event.target.closest('[data-drag-handle][draggable="true"]')?.closest('[data-drag-task]');
+  if(!row)return;
+  if(row.closest('[data-vault-readonly]')){event.preventDefault();return;}
+  drag={row,id:row.dataset.dragTask,source:row.dataset.dragSource};
+  row.classList.add('is-dragging');
+  event.dataTransfer.effectAllowed='move';
+  event.dataTransfer.setData('text/plain',drag.id);
+  event.dataTransfer.setDragImage(row,10,row.offsetHeight/2);
  });
  document.addEventListener('dragover',event=>{
-  if(!drag)return;const target=findTarget(event.target);if(!target||!canDrop(drag,target)){setHighlight(null);return;}
-  event.preventDefault();event.dataTransfer.dropEffect='move';setHighlight(target);
+  if(!drag)return;const drop=nativeTarget(event.target);if(!drop){setHighlight(null);return;}
+  event.preventDefault();event.dataTransfer.dropEffect='move';setHighlight(drop.target);
  });
  document.addEventListener('dragleave',event=>{if(highlight&&!event.relatedTarget)setHighlight(null);});
  document.addEventListener('drop',event=>{
-  if(!drag)return;const target=findTarget(event.target);if(!target||!canDrop(drag,target)){setHighlight(null);return;}
-  event.preventDefault();const current=drag;drag=null;clear();
-  try{if(target.hasAttribute('data-drop-plan'))onPlanDrop(current.id);else onColumnDrop(current.id,target.dataset.dropColumn,event.target.closest('[data-card-id]')?.dataset.cardId);}catch(e){onError(e.message);}
+  if(!drag)return;const drop=nativeTarget(event.target);if(!drop){setHighlight(null);return;}
+  event.preventDefault();const current=drag;clearNativeDrag();
+  try{
+   if(drop.destination)onScopeDrop(drop.destination.kind,drop.destination.id,[current.id],true);
+   else if(drop.target.hasAttribute('data-drop-plan'))onPlanDrop(current.id);
+   else onColumnDrop(current.id,drop.target.dataset.dropColumn,event.target.closest('[data-card-id]')?.dataset.cardId);
+  }catch(e){onError(e.message);}
  });
- document.addEventListener('dragend',()=>{drag=null;clear();});
+ document.addEventListener('dragend',clearNativeDrag);
 }

@@ -56,9 +56,9 @@ export function taskBranchSelection(space,ids){
    if(!roots.length||!parent||!isTaskActive(space,parent)||selected.has(parentId)||taskAncestors(parent,index).some(task=>selected.has(task.id)))return [];
    return roots.filter(task=>task.parentTaskId!==parentId);
   },
-  into(destination){
+  into(destination,{activateSomeday=false}={}){
    if(!destination)return [];
-   return roots.filter(task=>task.parentTaskId||(task.projectId||null)!==(destination.projectId||null)||
+   return roots.filter(task=>activateSomeday&&task.someday||task.parentTaskId||(task.projectId||null)!==(destination.projectId||null)||
     (!destination.projectId&&(task.areaId||null)!==(destination.areaId||null)));
   },
   ancestors:task=>taskAncestors(task,index)
@@ -69,15 +69,16 @@ export function movableRoots(space,parentId,ids){
  return taskBranchSelection(space,ids).under(parentId);
 }
 
-export function movingToScope(space,destination,ids){
- return destination?taskBranchSelection(space,ids).into(destination):[];
+export function movingToScope(space,destination,ids,options){
+ return destination?taskBranchSelection(space,ids).into(destination,options):[];
 }
 
-export function moveTaskRoots(state,roots,{kind,id},startOrder){
+export function moveTaskRoots(state,roots,{kind,id},startOrder,reactivateOn){
  roots.forEach((task,index)=>{
   const projectId=task.projectId;
   setTaskParent(state,task,kind,id);
   if(task.projectId!==projectId){task.kanbanColumnId=null;delete task.kanbanOrder;}
+  if(reactivateOn&&task.someday)setTaskStatus(state,task.id,'todo',reactivateOn);
   task.listOrder=startOrder+index;
  });
 }

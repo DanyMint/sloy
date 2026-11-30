@@ -4,7 +4,10 @@
 .board[data-view="day"] .plan-panel{grid-column:2;grid-row:1;min-height:290px}
 .board[data-view="day"] .plan-row{align-items:flex-start}
 .board[data-view="day"] .plan-row .task-check{margin-top:3px;flex-shrink:0}
-.drag-grip{font-size:18px;line-height:23px;color:var(--faint);cursor:grab;flex-shrink:0;user-select:none}
+.drag-grip{display:inline-grid;place-items:center;width:16px;font-size:18px;line-height:23px;color:var(--accent-text);cursor:grab;flex-shrink:0;user-select:none;opacity:0;transition:opacity 160ms ease-out}
+:is(.flow-task,.task-row,.kanban-card,.picker-task,.space-tree-row):is(:hover,:focus-within,.is-dragging) .drag-grip{opacity:1}
+.drag-grip:active,.is-dragging .drag-grip{cursor:grabbing}
+@media(prefers-reduced-motion:reduce){.drag-grip{transition:none}}
 [draggable="true"]{cursor:grab}
 .is-dragging{opacity:.4}
 .is-drop-target{outline:2px dashed var(--accent-text);outline-offset:3px;background:var(--accent-soft)!important}
@@ -162,8 +165,8 @@
 .scope-subtask-toggle{display:inline-flex;gap:4px;align-items:center;justify-content:center;flex:none;height:24px;min-width:28px;border:1px solid var(--accent-border);border-radius:6px;background:var(--accent-soft);color:var(--accent-text);font:inherit;font-size:11px;padding:0 5px;cursor:pointer}
 .scope-subtask-toggle span{font-size:14px}
 .scope-task-selection{user-select:none;padding-inline-end:16px}
-.scope-task-selection [data-drop-parent],.scope-task-selection [data-drop-parent] .task-title{cursor:grab}
-.scope-task-selection.is-moving-tasks,.scope-task-selection.is-moving-tasks [data-drop-parent],.scope-task-selection.is-moving-tasks .task-title{cursor:grabbing}
+.is-moving-tasks{cursor:grabbing;user-select:none}
+.is-moving-tasks .is-dragging{opacity:1}
 .scope-marquee,.scope-drag-preview{position:fixed;z-index:40;pointer-events:none}
 .scope-marquee{border:1px solid var(--accent-text);background:color-mix(in srgb,var(--accent-text) 20%,transparent)}
 .scope-drag-preview{display:flex;align-items:center;gap:9px;padding:8px 11px;border:1px solid var(--accent-text);border-radius:8px;background:var(--toast-bg);color:var(--toast-text);box-shadow:0 5px 20px #0003;white-space:nowrap}
@@ -172,8 +175,10 @@
 .toast button{margin-inline-start:10px;padding:3px 8px;border:1px solid currentColor;border-radius:5px}
 .scope-branch .is-drop-before{box-shadow:inset 0 2px var(--accent-text)}
 .scope-branch .is-drop-after{box-shadow:inset 0 -2px var(--accent-text)}
+.space-tree-row.is-drop-before{box-shadow:inset 0 2px var(--green)}
+.space-tree-row.is-drop-after{box-shadow:inset 0 -2px var(--green)}
 
 .keep-drop-zone+.scope-drop-zone{opacity:.55}
 .scope-task-selection{padding-block-end:24px}
 .scope-task-selection.is-drop-target{background:transparent!important}
-.space-tree-row.is-drop-target{outline-offset:-2px;border-radius:6px}
+.space-tree-row.is-drop-target{outline:1px dashed var(--green);outline-offset:-1px;border-radius:6px;background:var(--green-soft)!important}

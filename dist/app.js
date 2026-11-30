@@ -17,13 +17,13 @@ import {dayStartPage,addOverplan} from './day-flow.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
 import {boardConfig,boardSettingsHTML,applyBoard,moveKanbanTask} from './kanban.js';
-import {enableTaskDragging} from './drag-drop.js';
+import {dragHandleHTML,enableTaskDragging} from './drag-drop.js';
 import {recurrenceLabel} from './recurrence.js';
 import {journalPlan as getPlan,freezeJournal as freezePlan,weeklyTasks,selectJournalTask,selectFocus,addDayTask,addJournalTask,unifyDayReflection,unfreezeJournal} from './journal.js';
 import {focusPlannerHTML,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
 import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
-import {normalizeState,newId,saveArea,saveProject,projectPathDraft,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderTaskList} from './domain.js';
+import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderTaskList} from './domain.js';
 import {entityForm,taskForm,statusBadge,subtasksHTML} from './pages.js';
 import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,tasksMarkdown,planMarkdown,validateBackup,seedState} from './model.js';
 const $=s=>document.querySelector(s);
@@ -59,7 +59,7 @@ function navigatePage(next,id=''){vim.resetPrefix();vim.endRange();desktopTasks.
 const projectCatalog=()=>page==='projects'&&!entityId;
 function renderSidebar(){
  const treeBefore=vimTree.snapshot();
- const tree=sidebarTreeHTML(state,{page,entityId,expanded:treeExpanded});$('#sidebar-tree').innerHTML=tree;$('#zones-tree').innerHTML=tree;
+ const tree=sidebarTreeHTML(state,{page,entityId,expanded:treeExpanded,drag:desktopPointer.matches});$('#sidebar-tree').innerHTML=tree;$('#zones-tree').innerHTML=tree;
  for(const nav of [$('#sidebar-tree'),$('#zones-tree')])nav.tabIndex=-1;
  vimTree.restore(treeBefore);
  document.querySelectorAll('#page-nav [data-page],.sidebar-system [data-page],#mobile-nav [data-page],#mobile-menu [data-page]').forEach(b=>{const active=b.dataset.page===page||!!b.closest('#mobile-nav')&&b.dataset.page==='zones'&&['areas','projects'].includes(page);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
@@ -182,10 +182,18 @@ function persist(options) {
  return true;
 }
 function saveState() {try {localStorage.setItem(STORAGE_KEY,JSON.stringify(state));return true;} catch {toast('Не удалось сохранить. Скачайте резервную копию.');return false;}}
-function toast(message,undo=false) {
+function toast(message,undo=false,openProjectId) {
  clearTimeout(toastTimer);
  const notice=$('#toast');
  notice.textContent=message;
+ if(openProjectId){
+  const button=document.createElement('button');
+  button.type='button';
+  button.dataset.action='open-project';
+  button.dataset.id=openProjectId;
+  button.textContent='Открыть подпроект';
+  notice.append(button);
+ }
  if(undo){
   const button=document.createElement('button');
   button.type='button';
@@ -195,7 +203,7 @@ function toast(message,undo=false) {
   notice.append(button);
  }
  notice.classList.add('show');
- toastTimer=setTimeout(()=>{notice.classList.remove('show');notice.querySelector('button')?.remove();},undo?8000:4200);
+ toastTimer=setTimeout(()=>{notice.classList.remove('show');notice.querySelectorAll('button').forEach(button=>button.remove());},undo?8000:4200);
 }
 function current() {return period(type,anchor);}
 function navigate(nextType,nextAnchor=anchor) {vim.resetPrefix();vim.endRange();mobileShell.close();page='planner';entityId='';type=nextType;anchor=nextAnchor;logDate=nextAnchor;search='';filter='all';weeklyScope='all';$('#task-search').value='';$('#task-filter').value='all';history.replaceState(null,'','?view='+type+'&date='+anchor);render();}
@@ -266,7 +274,7 @@ function planRow({item,live,changed,done},index,p,frozen) {
   const [status,color]=liveStatus(live,p);
   return '<div class="plan-row" '+taskSwipeAttrs(state,live)+'>'+'<span class="plan-index '+(done?'done':'')+'">'+(done?'✓':String(index+1).padStart(2,'0'))+'</span>'+ '<div class="plan-row-body">'+(type==='day'&&live?'<button class="plan-task-title '+(done?'is-done':'')+'" data-action="edit-task" data-id="'+esc(item.id)+'">'+esc(item.title)+'</button>':'<div class="plan-task-title '+(done?'is-done':'')+'">'+esc(item.title)+'</div>')+'<div class="task-meta">'+meta(item)+(frozen&&live?.completedAt?'<span>·</span><span>'+dateFormat(live.completedAt)+'</span>':'')+'</div>'+(frozen&&changed?'<div class="change-note">Изменено в живой задаче: '+esc(live.title!==item.title?live.title:'оценка или срок')+(live.estimate!==item.estimate?' · '+number(live.estimate)+' ч':'')+(live.due!==item.due?' · срок '+(live.due?dateFormat(live.due):'убран'):'')+(live.project!==item.project?' · '+esc(live.project):'')+'</div>':'')+'</div><div class="plan-right">'+(frozen?'<span class="status-inline '+color+'">'+status+'</span>':'<span>'+number(item.estimate)+' ч</span><button class="remove-selection" data-action="select-task" data-id="'+esc(item.id)+'" aria-label="Убрать из плана: '+esc(item.title)+'">×</button>')+'</div></div>';
 }
-function journalTaskRow(t,ids,frozen){return '<div class="task-row" '+taskSwipeAttrs(state,t)+' '+(!frozen&&!t.cancelled?'draggable="true" data-drag-task="'+esc(t.id)+'" data-drag-source="journal"':'')+'>'+(!frozen&&!t.cancelled?'<span class="drag-grip" aria-label="Перетащить задачу">⠿</span>':'')+'<button class="task-check '+(t.done?'checked':'')+'" data-action="toggle-done" data-id="'+esc(t.id)+'" aria-label="'+(t.done?'Вернуть в работу: ':'Завершить: ')+esc(t.title)+'" aria-pressed="'+t.done+'" '+(t.cancelled||type==='day'?'disabled':'')+'>'+ (t.cancelled?'−':t.done?'✓':'')+'</button><div class="task-body"><button class="task-title '+(t.done?'completed':'')+'" data-action="edit-task" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="task-meta">'+meta(t)+(t.recurrence!=='none'?'<span class="repeat-pill">↻ '+recurrenceLabel(t)+'</span>':'')+(t.cancelled?statusBadge(t):'')+'</div></div>'+(frozen?(ids.has(t.id)?'<span class="selected-indicator">в плане</span>':''):t.cancelled?statusBadge(t):'<button class="select-task '+(ids.has(t.id)?'selected':'')+'" data-action="select-task" data-id="'+esc(t.id)+'" aria-label="'+(ids.has(t.id)?'Убрать из плана: ':'Включить в план: ')+esc(t.title)+'" aria-pressed="'+ids.has(t.id)+'">'+(ids.has(t.id)?'✓':'+')+'</button>')+'</div>';}
+function journalTaskRow(t,ids,frozen){return '<div class="task-row" '+taskSwipeAttrs(state,t)+' '+(!frozen&&!t.cancelled?'data-drag-task="'+esc(t.id)+'" data-drag-source="journal"':'')+'>'+(!frozen&&!t.cancelled?dragHandleHTML(true):'')+'<button class="task-check '+(t.done?'checked':'')+'" data-action="toggle-done" data-id="'+esc(t.id)+'" aria-label="'+(t.done?'Вернуть в работу: ':'Завершить: ')+esc(t.title)+'" aria-pressed="'+t.done+'" '+(t.cancelled||type==='day'?'disabled':'')+'>'+ (t.cancelled?'−':t.done?'✓':'')+'</button><div class="task-body"><button class="task-title '+(t.done?'completed':'')+'" data-action="edit-task" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="task-meta">'+meta(t)+(t.recurrence!=='none'?'<span class="repeat-pill">↻ '+recurrenceLabel(t)+'</span>':'')+(t.cancelled?statusBadge(t):'')+'</div></div>'+(frozen?(ids.has(t.id)?'<span class="selected-indicator">в плане</span>':''):t.cancelled?statusBadge(t):'<button class="select-task '+(ids.has(t.id)?'selected':'')+'" data-action="select-task" data-id="'+esc(t.id)+'" aria-label="'+(ids.has(t.id)?'Убрать из плана: ':'Включить в план: ')+esc(t.title)+'" aria-pressed="'+ids.has(t.id)+'">'+(ids.has(t.id)?'✓':'+')+'</button>')+'</div>';}
 function renderTasks(){
  const p=current(),plan=getPlan(state,p),frozen=!!plan.snapshot,ids=new Set(frozen?plan.snapshot.items.map(t=>t.id):plan.selected),day=type==='day';
  const pool=day?weeklyTasks(state,anchor):state.tasks.filter(t=>isTaskActive(state,t)&&!t.someday);
@@ -530,24 +538,31 @@ function scopeDestination(kind,id){
  if(kind==='area'&&(id==='__inbox'||state.areas.some(item=>item.id===id)))return {kind,id:id==='__inbox'?null:id,areaId:id==='__inbox'?null:id};
  return null;
 }
-function dropTaskScope(kind,id,ids){
+function dropTaskScope(kind,id,ids,activateSomeday=false,section=null){
  const destination=scopeDestination(kind,id),candidate=clone(state);
- const roots=movingToScope(candidate,destination,ids);
+ const roots=movingToScope(candidate,destination,ids,{activateSomeday});
  if(!roots.length)return;
  rememberTaskListOrder(candidate,roots[0]);
  const previous=clone(candidate);
  const nextOrder=rememberTaskListOrder(candidate,destination);
- moveTaskRoots(candidate,roots,destination,nextOrder);
- if(!finishTaskMove(candidate,roots.length===1?'Задача перемещена':'Перенесено '+taskCount(roots.length),{previous}))return;
+ moveTaskRoots(candidate,roots,destination,nextOrder,activateSomeday?today():null);
+ const subproject=page==='projects'&&kind==='project'&&candidate.projects.find(project=>project.id===id&&project.parentId===entityId);
+ const moved=roots.length===1?'Задача перемещена':'Перенесено '+taskCount(roots.length);
+ const message=section?(roots.length===1?'Задача возвращена в работу':'Возвращено в работу: '+taskCount(roots.length)):
+  subproject?moved+' в подпроект «'+subproject.name+'»':moved;
+ if(!finishTaskMove(candidate,message,{previous,openProjectId:subproject?.id}))return;
+ if(section)collapsedSections[section.dataset.collapseKey]=true;
  render();
 }
-function dropTaskBranch(parentId,ids){
+function dropTaskBranch(parentId,ids,target){
  const candidate=clone(state),roots=movableRoots(candidate,parentId,ids);
  if(!roots.length)return;
  rememberTaskListOrder(candidate,roots[0]);
  const previous=clone(candidate);
  const nextOrder=rememberTaskListOrder(candidate,candidate.tasks.find(task=>task.id===parentId));
- moveTaskRoots(candidate,roots,{kind:'task',id:parentId},nextOrder);
+ const parent=candidate.tasks.find(task=>task.id===parentId);
+ const reactivate=target.closest('[data-drop-task-status="todo"]')&&isStandalonePendingTask(candidate,parent);
+ moveTaskRoots(candidate,roots,{kind:'task',id:parentId},nextOrder,reactivate?today():null);
  const mode=desktopTasks.modes.get(parentId);
  const onUndo=()=>{
   if(mode===undefined)desktopTasks.modes.delete(parentId);
@@ -564,11 +579,34 @@ function dropTaskOrder(targetId,ids,siblingIds,after){
  if(!reorderTaskList(candidate,siblingIds,ids,targetId,after))return;
  if(finishTaskMove(candidate,'Порядок задач изменён',{message:'Изменение порядка отменено'}))render();
 }
-function finishTaskMove(candidate,message,options){
+function dropTasksWithStatus(ids,target,status){
+ if(status==='todo'){dropTaskScope('background',null,ids,true,target);return;}
+ const candidate=clone(state),date=today();
+ for(const id of ids)setTaskStatus(candidate,id,'someday',date);
+ const message=ids.length===1?'Задача перемещена в «Когда-нибудь»':'В «Когда-нибудь» перемещено '+taskCount(ids.length);
+ if(!finishTaskMove(candidate,message,{message:'Перенос в «Когда-нибудь» отменён'}))return;
+ collapsedSections[target.dataset.collapseKey]=true;
+ render();
+}
+function dropEntity(entity,kind,id,position){
+ const candidate=clone(state);
+ if(entity.treeOpen==='area'){
+  if(reorderAreas(candidate,entity.id,id,position==='after')&&finishTaskMove(candidate,'Порядок зон изменён'))render();
+  return;
+ }
+ const project=candidate.projects.find(item=>item.id===entity.id),destination=projectTreeDestination(candidate,entity.id,kind,id);
+ if(!destination)return;
+ saveProject(candidate,{...project,...destination});
+ if(!finishTaskMove(candidate,'Проект перемещён'))return;
+ treeExpanded['area:'+(destination.areaId||'__inbox')]=true;
+ if(destination.parentId)treeExpanded['project:'+destination.parentId]=true;
+ render();
+}
+function finishTaskMove(candidate,message,{openProjectId,...options}={}){
  if(!commitTaskChange(candidate,options))return false;
  vim.endRange();
  desktopTasks.selection.clear();
- toast(message,true);
+ toast(message,true,openProjectId);
  return true;
 }
 function undoChange(){
@@ -618,8 +656,17 @@ enableTaskDragging({
  onScopeSelect:ids=>{desktopTasks.selection=ids;vim.endRange();vim.status();},
  describeParentDrop:taskCount,
  onParentDrop:dropTaskBranch,
- canDropScope:(kind,id,ids)=>window.nativeSloy?.canWrite!==false&&movingToScope(state,scopeDestination(kind,id),ids).length>0,
+ canDropScope:(kind,id,ids,activateSomeday)=>window.nativeSloy?.canWrite!==false&&movingToScope(state,scopeDestination(kind,id),ids,{activateSomeday}).length>0,
  onScopeDrop:dropTaskScope,
+ canDropStatus:(ids,target,status)=>desktopPointer.matches&&window.nativeSloy?.canWrite!==false&&!target.closest('[data-vault-readonly]')&&
+  ids.length>0&&ids.every(id=>{
+   const task=state.tasks.find(item=>item.id===id);
+   return status==='someday'?canDeferStandaloneTask(state,task):task?.someday&&task.recurrence==='none'&&isTaskActive(state,task);
+  }),
+ onStatusDrop:dropTasksWithStatus,
+ canDropEntity:(entity,kind,id,position)=>window.nativeSloy?.canWrite!==false&&(entity.treeOpen==='area'?
+  !!position&&id!=='__inbox'&&id!==entity.id:!!projectTreeDestination(state,entity.id,kind,id)),
+ onEntityDrop:dropEntity,
  onOrderDrop:dropTaskOrder,
  canReorder:()=>window.nativeSloy?.canWrite!==false,
  onPlanDrop:id=>{if(addJournalTask(state,current(),id)){persist();render();toast('Задача в плане');}},

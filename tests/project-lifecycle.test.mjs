@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeState,saveArea,saveProject,attachTask,setProjectArchived,isProjectArchived,isTaskActive,deleteProject,materializeRepeats,setTaskStatus} from '../dist/domain.js';
+import {normalizeState,saveArea,saveProject,projectTreeDestination,attachTask,setProjectArchived,isProjectArchived,isTaskActive,deleteProject,materializeRepeats,setTaskStatus} from '../dist/domain.js';
 import {clone,period,comparison,validateBackup,parseMarkdown,mergeTasks,tasksMarkdown} from '../dist/model.js';
 import {journalPlan,freezeJournal,weeklyTasks,selectJournalTask,selectFocus} from '../dist/journal.js';
 import {overdueTasks,addOverplan} from '../dist/day-flow.js';
@@ -13,6 +13,19 @@ function workspace(){
  const add=(id,p)=>{const t={id,title:'Задача '+id,project:'Входящие',estimate:1,due:'2026-10-27',done:false,completedAt:'',source:'Tasks.md',blockId:id,archived:false,recurrence:'none',cancelled:false};s.tasks.push(t);return attachTask(s,t,p.id);};
  const one=add('one',root),two=add('two',child);normalizeState(s);return {s,area,root,child,one,two};
 }
+test('sidebar moves an entire project branch between zones and permits only two levels',()=>{
+ const {s,root,child,one,two}=workspace(),area=saveArea(s,{name:'Работа'}),leaf=saveProject(s,{name:'Сайт',areaId:area.id});
+ assert.equal(projectTreeDestination(s,root.id,'project',leaf.id),null);
+ assert.equal(projectTreeDestination(s,leaf.id,'project',child.id),null);
+ assert.deepEqual(projectTreeDestination(s,root.id,'area',area.id),{parentId:null,areaId:area.id});
+ saveProject(s,{...root,...projectTreeDestination(s,root.id,'area',area.id)});
+ assert.equal(s.projects.find(item=>item.id===child.id).areaId,area.id);
+ assert.ok([one,two].every(task=>task.areaId===area.id));
+ saveProject(s,{...leaf,...projectTreeDestination(s,leaf.id,'project',root.id)});
+ assert.equal(s.projects.find(item=>item.id===leaf.id).parentId,root.id);
+ assert.equal(projectTreeDestination(s,leaf.id,'project',root.id),null);
+ assert.deepEqual(validateBackup(clone(s)),s);
+});
 test('archiving a hierarchy removes draft work but preserves tasks, statuses and frozen history',()=>{
  const {s,root,child,one,two}=workspace(),week=period('week','2026-10-30'),year=period('year','2026-10-30'),day=period('day','2026-10-30');
  journalPlan(s,week).selected=[one.id,two.id];freezeJournal(s,week);selectFocus(s,year,'project',root.id);freezeJournal(s,year);const snapshots=clone([s.plans[week.key].snapshot,s.plans[year.key].snapshot]);journalPlan(s,day).selected=[one.id];

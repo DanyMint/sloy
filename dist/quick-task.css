@@ -1,0 +1,15 @@
+#modal:has(#quick-task-form){width:min(620px,calc(100% - 24px));max-width:none;margin:clamp(16px,17vh,140px) auto auto}
+#modal:has(#quick-task-form) .modal-shell{padding:8px}
+#modal:has(#quick-task-form) .modal-close{display:none}
+#modal:has(#quick-task-form)::backdrop{backdrop-filter:none;background:#30283b38}
+.quick-task-bar{display:flex;align-items:center;gap:4px;min-height:42px;padding:4px 6px 4px 10px;border:1px solid var(--accent-border);border-radius:8px;background:var(--field);color:var(--accent-text)}
+.quick-task-bar:focus-within{border-color:var(--accent-text)}
+.quick-task-bar input{flex:1;min-width:0;padding:5px;background:transparent;color:var(--ink);border:none;outline:none;font:inherit}
+.quick-task-bar button,.quick-task-meta button{padding:4px 7px;border:0;border-radius:5px;font:inherit;font-size:13px}
+.quick-task-bar [data-quick-token],.quick-task-meta [data-quick-context] button{background:var(--accent-soft);color:var(--accent-text)}
+.quick-task-meta{display:flex;align-items:center;gap:4px;padding:3px 3px 0;color:var(--muted);font-size:12px}
+.quick-task-meta [data-quick-context]{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-right:auto}
+.quick-task-options{max-height:170px;overflow:auto;margin-top:5px;border-top:1px solid var(--line);padding-top:5px}
+.quick-task-options button{display:block;width:100%;padding:7px 8px;text-align:left;background:transparent;color:var(--ink);border:0;border-radius:5px;font:inherit}
+.quick-task-options button[aria-current=true],.quick-task-options button:hover{background:var(--accent-soft);color:var(--accent-text)}
+#quick-task-form .error-text:empty{display:none}

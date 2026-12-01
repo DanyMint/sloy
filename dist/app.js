@@ -5,6 +5,7 @@ import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js'
 import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
 import {initTaskEditor} from './task-editor.js';
+import {initQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
 import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView} from './planning-preferences.js';
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskRowHTML} from './weekly-planning.js';
@@ -321,11 +322,52 @@ let editingTaskContext=null,archiveTaskContext=null;
 function showTask(id=null,defaults={}) {
   editingTaskContext=defaults.context||null;
   if(!isProjectAvailable(state,id?state.tasks.find(t=>t.id===id)?.projectId:defaults.projectId)){toast('Сначала откройте или восстановите проект.');return;}
-  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:'',project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:'',done:false,cancelled:false,completedAt:'',source:'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
+  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today()));
   initTaskEditor($('#task-form'));
   if(defaults.context)$('#edit-title').focus();
+}
+
+function taskDestination(){
+ return page==='today'?'overplan':page==='planner'&&type==='day'?'day':'';
+}
+function addTaskToDestination(candidate,id,destination){
+ if(destination==='overplan')addOverplan(candidate,today(),id);
+ if(destination==='day'){
+  const plan=getPlan(candidate,current());
+  plan.direct??=[];
+  plan.direct.push(id);
+  addDayTask(candidate,anchor,id);
+ }
+}
+function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
+ if(window.nativeSloy?.canWrite===false)return false;
+ if(!isProjectAvailable(state,projectId)){toast('Сначала откройте или восстановите проект.');return false;}
+ const projects=state.projects.filter(project=>isProjectAvailable(state,project)).map(project=>({
+  id:project.id,name:project.name,path:state.projects.find(item=>item.id===project.parentId)?.name||state.areas.find(item=>item.id===projectArea(state,project))?.name
+ }));
+ const context=projects.find(project=>project.id===projectId)?.name||state.areas.find(area=>area.id===areaId)?.name||'Inbox';
+ openModal(quickTaskHTML());
+ initQuickTask($('#quick-task-form'),{
+  projects,context,
+  details:({title,due,projectId:chosen})=>{
+   showTask(null,{title,due,projectId:chosen??projectId,areaId,destination});
+   $('#edit-title')?.focus();
+  },
+  submit:({title,due,projectId:chosen})=>{
+   if(window.nativeSloy?.canWrite===false)return;
+   const candidate=clone(state),id=newId('task'),project=chosen??projectId;
+   const task={id,blockId:'kt-'+id,title,source:'Задачи.md',estimate:1,due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   candidate.tasks.push(task);
+   setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
+   normalizeState(candidate);
+   addTaskToDestination(candidate,id,destination);
+   if(!commitTaskChange(candidate))return;
+   closeModal();render();toast('Задача сохранена');
+  }
+ });
+ return true;
 }
 
 function saveTask(event){
@@ -347,8 +389,7 @@ function saveTask(event){
     let next;
     if(task.done&&status==='done')task.completedAt=date;
     else next=setTaskStatus(candidate,id,status,date);
-    if(!editingId&&editingDestination==='overplan')addOverplan(candidate,today(),id);
-    if(!editingId&&editingDestination==='day'){const plan=getPlan(candidate,current());plan.direct??=[];plan.direct.push(id);addDayTask(candidate,anchor,id);}
+    if(!editingId)addTaskToDestination(candidate,id,editingDestination);
     if(!commitTaskChange(candidate))return;
     closeModal();render();toast(next?'Задача сохранена. Следующий экземпляр — '+dateFormat(next.due):'Задача сохранена');
   }catch(e){$('#form-error').textContent=e.message||'Проверьте данные задачи.';}
@@ -404,7 +445,7 @@ document.addEventListener('click',event=>{
   else if(action==='correlation-view'){analyticsContext.chart=button.dataset.chart==='scatter'?'scatter':'overlay';renderWellness();}
   else if(action==='open-day-journal')navigate('day',today());
   else if(action==='today-add')openModal(todayPickerHTML(state,weeklyTasks(state,today())));
-  else if(action==='today-new-task'){closeModal();showTask(null,{destination:'overplan'});}
+  else if(action==='today-new-task'){showQuickTask({destination:'overplan'});}
   else if(action==='today-pick'){try{addOverplan(state,today(),id);persist();closeModal();render();}catch(e){toast(e.message);}}
   else if(action==='add-day-task'){try{if(addDayTask(state,anchor,id)){persist();render();}}catch(e){toast(e.message);}}
   else if(action==='tree-toggle')toggleTree(button.dataset.key);
@@ -460,7 +501,7 @@ document.addEventListener('click',event=>{
   else if(action==='select-focus'){if(selectFocus(state,current(),button.dataset.kind,id)){persist();render();}}
   else if(action==='select-task'){try{if(selectJournalTask(state,current(),id)){persist();render();}}catch(e){toast(e.message);}}
   else if(action==='toggle-done')changeTaskDone(id,false,taskScreen(button));
-  else if(action==='new-task')showTask(null,{projectId:button.dataset.project|| (page==='projects'?entityId:null),areaId:button.dataset.area||(page==='areas'&&entityId!=='__inbox'?entityId:null),destination:page==='today'?'overplan':page==='planner'&&type==='day'?'day':''});
+  else if(action==='new-task')showQuickTask({projectId:button.dataset.project||(page==='projects'?entityId:null),areaId:button.dataset.area||(page==='areas'&&entityId!=='__inbox'?entityId:null)});
   else if(action==='edit-task')openExistingTask(id,taskScreen(button));
   else if(action==='new-subtask')openSubtask(id,taskScreen(button));
   else if(action==='archive-task')confirmTaskArchive(id,editingTaskContext||taskScreen(button));
@@ -914,10 +955,7 @@ function runVimCommand(command,row,options){
   if(window.nativeSloy?.canWrite===false||document.querySelector('main').inert)return false;
   const scope=['projects','areas'].includes(page)&&entityId?scopeDestination('background',entityId):null;
   if(entityId&&['projects','areas'].includes(page)&&!scope)return false;
-  const destination=page==='today'?'overplan':page==='planner'&&type==='day'?'day':'';
-  showTask(null,{...scope,destination});
-  if(modal.open)$('#edit-title').focus();
-  return true;
+  return showQuickTask(scope??{});
  }
  const {ids,usesSelection}=vimTaskTargets(command,row?.dataset.taskId,desktopTasks.selection);
  if(!ids.length)return false;

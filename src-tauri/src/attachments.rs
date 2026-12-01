@@ -38,20 +38,29 @@ fn copy_file(
     folder: &str,
     picked: &std::path::Path,
 ) -> Result<String, String> {
+    let name = picked
+        .file_name()
+        .ok_or("Файл не найден")?
+        .to_string_lossy();
+    let mut input = std::fs::File::open(picked).map_err(error)?;
+    copy_attachment(root, folder, &name, &mut input)
+}
+
+#[cfg(not(target_os = "android"))]
+fn copy_attachment(
+    root: &sloy_core::storage::DiskFs,
+    folder: &str,
+    filename: &str,
+    input: &mut impl std::io::Read,
+) -> Result<String, String> {
     use std::{fs, io, path::Path};
-    let name = safe_name(
-        &picked
-            .file_name()
-            .ok_or("Файл не найден")?
-            .to_string_lossy(),
-    );
+    let name = safe_name(filename);
     let parsed = Path::new(&name);
     let stem = parsed.file_stem().unwrap_or_default().to_string_lossy();
     let extension = parsed
         .extension()
         .map(|ext| format!(".{}", ext.to_string_lossy()))
         .unwrap_or_default();
-    let mut input = fs::File::open(picked).map_err(error)?;
     fs::create_dir_all(root.resolve(folder)?).map_err(error)?;
     for number in 1..=1000 {
         let name = if number == 1 {
@@ -70,7 +79,7 @@ fn copy_file(
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(error(e)),
         };
-        let result = io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
+        let result = io::copy(input, &mut output).and_then(|_| output.sync_all());
         drop(output);
         if let Err(e) = result {
             let _ = fs::remove_file(&path);
@@ -129,6 +138,62 @@ pub(crate) async fn pick_task_attachment(
     })
     .await
     .map_err(error)?
+}
+
+#[cfg(not(target_os = "android"))]
+fn text_header(request: &tauri::ipc::Request<'_>, key: &str) -> Result<String, String> {
+    let value = request
+        .headers()
+        .get(key)
+        .ok_or("Отсутствуют данные файла")?
+        .to_str()
+        .map_err(error)?;
+    if !value.is_ascii() || value.len() % 2 != 0 {
+        return Err("Некорректные данные файла".into());
+    }
+    let bytes = (0..value.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&value[index..index + 2], 16))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(error)?;
+    String::from_utf8(bytes).map_err(error)
+}
+
+#[tauri::command]
+pub(crate) async fn attach_dropped_file(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, request);
+        Err("Перетаскивание файлов доступно в версии для ПК".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri::{ipc::InvokeBody, Manager};
+        let filename = text_header(&request, "x-sloy-filename")?;
+        let vault_path = text_header(&request, "x-sloy-vault")?;
+        let InvokeBody::Raw(bytes) = request.body() else {
+            return Err("Не удалось прочитать перетаскиваемый файл".into());
+        };
+        let bytes = bytes.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let native = app.state::<Native>();
+            let _guard = native.io.lock().map_err(error)?;
+            let settings = native.settings.lock().map_err(error)?.clone();
+            same_vault(&settings, &vault_path)?;
+            let root = sloy_core::storage::DiskFs::new(std::path::Path::new(&vault_path))?;
+            copy_attachment(
+                &root,
+                &settings.folders.attachments,
+                &filename,
+                &mut bytes.as_slice(),
+            )
+        })
+        .await
+        .map_err(error)?
+    }
 }
 
 #[tauri::command]

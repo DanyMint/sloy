@@ -1,4 +1,4 @@
-import {getTaskAttachments} from './task-materials.js';
+import {addTaskAttachments,getTaskAttachments} from './task-materials.js';
 import {TASKS_FOLDER,taskNotePath} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
 import {initVimProjectTree} from './vim-project-tree.js';
@@ -7,7 +7,7 @@ import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js'
 import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
 import {initTaskEditor} from './task-editor.js';
-import {initQuickTask,quickTaskHTML} from './quick-task.js';
+import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
 import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView} from './planning-preferences.js';
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskRowHTML} from './weekly-planning.js';
@@ -327,7 +327,11 @@ function showTask(id=null,defaults={}) {
   editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy));
-  initTaskEditor($('#task-form'),t.attachments);
+  const form=$('#task-form');
+  initTaskEditor(form,t.attachments);
+  if(!id)form.querySelector('#edit-title').addEventListener('blur',()=>{
+   try{applyTaskTitleTokens(form);}catch(e){form.querySelector('#form-error').textContent=e.message;}
+  });
   if(defaults.context)$('#edit-title').focus();
 }
 
@@ -343,12 +347,15 @@ function addTaskToDestination(candidate,id,destination){
   addDayTask(candidate,anchor,id);
  }
 }
+function quickTaskProjects(){
+ return state.projects.filter(project=>isProjectAvailable(state,project)).map(project=>({
+  id:project.id,name:project.name,path:state.projects.find(item=>item.id===project.parentId)?.name||state.areas.find(item=>item.id===projectArea(state,project))?.name
+ }));
+}
 function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  if(window.nativeSloy?.canWrite===false)return false;
  if(!isProjectAvailable(state,projectId)){toast('Сначала откройте или восстановите проект.');return false;}
- const projects=state.projects.filter(project=>isProjectAvailable(state,project)).map(project=>({
-  id:project.id,name:project.name,path:state.projects.find(item=>item.id===project.parentId)?.name||state.areas.find(item=>item.id===projectArea(state,project))?.name
- }));
+ const projects=quickTaskProjects();
  const context=projects.find(project=>project.id===projectId)?.name||state.areas.find(area=>area.id===areaId)?.name||'Inbox';
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
@@ -372,13 +379,53 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  return true;
 }
 
+function applyTaskTitleTokens(form){
+ const title=form.querySelector('#edit-title');
+ const {title:cleaned,due,projectId}=parseQuickTask(title.value,quickTaskProjects());
+ if(!cleaned||!due&&!projectId)return cleaned;
+ title.value=cleaned;
+ title.dispatchEvent(new Event('input',{bubbles:true}));
+ if(due)form.querySelector('#edit-due').value=due;
+ if(projectId){
+  const option=[...form.querySelectorAll('[name="task-parent-choice"]')].find(input=>input.value==='project:'+projectId);
+  if(option){
+   const row=option.closest('label');
+   form.querySelector('#edit-task-parent').value=option.value;
+   form.querySelector('#task-parent-name').textContent=row.querySelector('strong').textContent;
+   form.querySelector('#task-parent-path').textContent=row.querySelector('small').textContent;
+  }
+ }
+ form.querySelector('#form-error').textContent='';
+ return cleaned;
+}
+
+function canAttachFiles(id){
+ const task=state.tasks.find(item=>item.id===id);
+ return !!task&&!task.archived&&isProjectAvailable(state,task.projectId);
+}
+export function attachFiles({form,id},links){
+ if(form){addTaskAttachments(form,links);return;}
+ if(!canAttachFiles(id))return;
+ const candidate=clone(state),task=candidate.tasks.find(item=>item.id===id);
+ task.attachments=[...new Set([...(task.attachments||[]),...links])];
+ if(commitTaskChange(candidate)){
+  const editor=$('#modal[open] #task-form');
+  if(editor&&editingId===id){
+   addTaskAttachments(editor,links);
+   if(editingTaskContext)editingTaskContext.screenState=state;
+  }
+  render();
+ }
+}
+
 function saveTask(event){
   event.preventDefault();
   if(editingTaskContext&&!currentTaskTargets(editingTaskContext)){$('#form-error').textContent='Задача или область больше недоступна для записи.';return;}
   if(window.nativeSloy?.canWrite===false)return;
-  const title=$('#edit-title').value.trim(),status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
-  if(!title){$('#form-error').textContent='Введите название.';return;}
+  const status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
   try{
+    const title=editingId?$('#edit-title').value.trim():applyTaskTitleTokens(event.target);
+    if(!title){$('#form-error').textContent='Введите название.';return;}
     const candidate=clone(state),id=editingId||newId('task');let task=candidate.tasks.find(t=>t.id===id);
     if(!task){task={id,blockId:'kt-'+id,source:window.nativeSloy?taskNotePath(id):$('#edit-source').value.trim().replace(/\.md$/i,'')+'.md',done:false,cancelled:false,completedAt:'',archived:false};candidate.tasks.push(task);}
     const previousRepeat=[task.recurrence,task.repeatEvery||1,task.repeatUnit||'days',task.repeatFrom||'completion',task.due].join('|');

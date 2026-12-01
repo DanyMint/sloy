@@ -287,6 +287,7 @@ pub fn run() {
             syncthing_sync,
             vault_recovery,
             attachments::pick_task_attachment,
+            attachments::attach_dropped_file,
             attachments::open_task_attachment,
             task_link_html,
             open_task_link,

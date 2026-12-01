@@ -79,14 +79,20 @@ function filePath(link,source){
 }
 
 const formAttachments=new WeakMap();
-export const getTaskAttachments=form=>[...(formAttachments.get(form)||[])];
+export const getTaskAttachments=form=>[...(formAttachments.get(form)?.entries||[])];
+export function addTaskAttachments(form,links){
+ const draft=formAttachments.get(form);
+ if(!draft)return;
+ for(const link of links)if(!draft.entries.includes(link))draft.entries.push(link);
+ draft.render();
+}
 
 export function initTaskMaterials(form,initialAttachments=[],signal){
  const list=form.querySelector('#task-attachment-list'),dialog=form.closest('dialog');
  const heading=form.querySelector('[data-task-panel="main"] .task-editor-heading');
  const footer=form.querySelector('[data-task-panel="main"] .task-editor-footer');
  const entries=[...initialAttachments];
- formAttachments.set(form,entries);
+ formAttachments.set(form,{entries,render});
  const editor=form.querySelector('#task-link-editor'),url=form.querySelector('#task-link-url'),label=form.querySelector('#task-link-label');
  const source=form.querySelector('#edit-source'),toggle=form.querySelector('[data-task-link-toggle]');
  const addFile=form.querySelector('[data-task-add-file]'),error=form.querySelector('#task-material-error');
@@ -176,8 +182,7 @@ export function initTaskMaterials(form,initialAttachments=[],signal){
   return link.label||(link.url?link.address:path.split('/').at(-1));
  }
  function appendLink(text){
-  if(!entries.includes(text))entries.push(text);
-  render();
+  addTaskAttachments(form,[text]);
  }
  function showLink(open,link,path=null){
   editingPath=path;

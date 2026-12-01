@@ -42,3 +42,5 @@
 @media(max-width:600px){.native-settings-actions button,.native-sync-actions button{width:100%;min-height:44px}}
 
 #task-form #edit-source[readonly],#task-form label[for="edit-source"]:has(+ #edit-source[readonly]){display:block}
+
+.task-file-drop-target{outline:2px solid var(--focus);outline-offset:-2px;border-radius:8px;background:var(--accent-soft)}

@@ -1,9 +1,10 @@
+import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
 import {defaults} from './codec.js';
 import {knowledgeSettingsHTML,updateKnowledgeMode,knowledgeRulesFromForm,knowledgeStatisticsHTML} from './knowledge-ui.js';
 import {registerWindowClose} from './window-close.js';
 import {updateWorkspaceAvailability} from './workspace-availability.js';
-const invoke=(name,args={})=>window.__TAURI__.core.invoke(name,args),$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const invoke=(name,args={},options)=>window.__TAURI__.core.invoke(name,args,options),$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let selectedVault=null,lastSyncAt=null,syncStatus='',settingsTab='general',settings,binding,engine,busy=false,connected=false,status='Настройте хранилище',lastContext,lastReport,synced=false;
 const date=()=>new Intl.DateTimeFormat('en-CA',{timeZone:settings?.folders.timezone||'Asia/Aqtobe',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dayEdits=new Map();
@@ -194,6 +195,11 @@ document.addEventListener('change',e=>{if(e.target.name==='knowledgeMode')update
 document.addEventListener('invalid',e=>{if(!['native-vault-form','native-sync-form'].includes(e.target.form?.id))return;for(let parent=e.target.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;if(e.target.closest('#native-sync-options'))$('#native-sync-options').hidden=false;},true);
 document.addEventListener('submit',e=>{if(['native-vault-form','native-sync-form'].includes(e.target.id)){e.preventDefault();e.stopImmediatePropagation();saveSettingsForm(e.target);}},true);
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(binding&&!dirtyModal())check({force:true});}});
+if(!/Android/i.test(navigator.userAgent))installTaskFileDrop({
+ getVault:()=>settings.vaultPath,canWrite:()=>!!binding&&native.canWrite,
+ canAttach:id=>binding?.canAttachFiles(id),attach:(target,links)=>binding?.attachFiles(target,links),
+ invoke,toast:message=>binding?.toast(message)
+});
 settings=await invoke('settings_get');settings.folders={...defaults,...settings.folders};settings.syncthing??={};
 engine=new VaultEngine({commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath)=>{const report=await invoke('vault_scan',{rebuild,initial,vaultPath});report.knowledge[date()]??=0;return report;},sync:()=>invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}))},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onState:(state,{saved})=>{if(binding&&!engine.pending){applyDayEdits(state);binding.set(state,{refresh:!editingDayField(),reset:!saved});}},onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;paint();}});
 if(settings.vaultPath.trim()){

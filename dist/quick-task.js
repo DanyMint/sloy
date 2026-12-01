@@ -2,7 +2,8 @@ import {maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {addDays,today} from './model.js';
 import {validDay} from './wellness.js';
 
-const dates=[['сегодня',0],['завтра',1],['послезавтра',2]];
+const dates=[['сегодня',0],['завтра',1],['послезавтра',2],['today',0],['2day',0],['tomorrow',1],['2morrow',1]];
+const weekNames=['неделя','week'];
 const fold=value=>value.toLocaleLowerCase('ru');
 const tokenPattern=()=>/(^|\s)([@#])(?:"([^"\n]+)"|([^\s"]+))(?=\s|$)/gu;
 
@@ -18,10 +19,11 @@ function taskDate(value,day){
 }
 
 export function parseQuickTask(value,projects,day=today()){
- let due='',projectId;
+ let due='',projectId,week=false;
  const title=value.replace(tokenPattern(),(token,_space,symbol,quoted,plain)=>{
   const query=quoted??plain;
   if(symbol==='@'){
+   if(weekNames.includes(fold(query))){week=true;return '';}
    const date=taskDate(query,day);
    if(!date)return token;
    due=date;
@@ -33,7 +35,7 @@ export function parseQuickTask(value,projects,day=today()){
   }
   return '';
  }).trim();
- return {title,due,projectId};
+ return {title,due,projectId,...(week?{week}:{})};
 }
 
 export function quickTaskHTML(){
@@ -63,7 +65,8 @@ export function initQuickTask(form,{projects,context,submit,details}){
  const command=()=>input.value.match(/(?:^|\s)([@#])(?:"([^"]*)|([^\s@#"]*))$/u);
  function read(value){
   const parsed=parseQuickTask(value,projects);
-  return {...parsed,due:parsed.due||selected.get('@')?.id||'',projectId:parsed.projectId??selected.get('#')?.id};
+  return {...parsed,due:parsed.due||selected.get('@')?.id||'',projectId:parsed.projectId??selected.get('#')?.id,
+   week:!!(parsed.week||selected.has('week'))};
  }
  function renderContext(){
   label.replaceChildren();
@@ -71,7 +74,7 @@ export function initQuickTask(form,{projects,context,submit,details}){
   for(const [symbol,option] of selected){
    const chip=document.createElement('button');
    chip.type='button';
-   chip.textContent=symbol+' '+option.name+' ×';
+   chip.textContent=(symbol==='week'?'@':symbol)+' '+option.name+' ×';
    chip.setAttribute('aria-label','Убрать: '+option.name);
    chip.onclick=()=>{selected.delete(symbol);renderContext();input.focus();};
    label.append(chip);
@@ -80,7 +83,7 @@ export function initQuickTask(form,{projects,context,submit,details}){
  function choose(option){
   const match=command();
   if(!match)return;
-  selected.set(match[1],option);
+  selected.set(option.week?'week':match[1],option);
   input.value=input.value.slice(0,match.index).trimEnd();
   renderContext();
   renderOptions();
@@ -95,7 +98,10 @@ export function initQuickTask(form,{projects,context,submit,details}){
   const [,symbol,quoted,plain]=match,query=fold(quoted??plain??'');
   const day=today();
   const date=taskDate(query,day);
-  const choices=symbol==='#'?projects:dates.map(([name,offset])=>({name,id:addDays(day,offset)}));
+  const choices=symbol==='#'?projects:[
+   ...dates.map(([name,offset])=>({name,id:addDays(day,offset)})),
+   ...weekNames.map(name=>({name,week:true}))
+  ];
   options=choices.filter(option=>fold(option.name).includes(query));
   if(symbol==='@'&&date&&!options.length)options.push({name:query,id:date});
   active=Math.min(active,Math.max(0,options.length-1));
@@ -157,7 +163,11 @@ export function initQuickTask(form,{projects,context,submit,details}){
  form.querySelector('[data-quick-details]').onclick=()=>apply(details);
  form.onsubmit=event=>{
   event.preventDefault();
-  if(!menu.hidden&&options.length){choose(options[active]);return;}
+  if(!menu.hidden&&options.length){
+   const match=command(),option=options[active];
+   const exactWeek=option.week&&match&&option.name===fold(match[2]??match[3]??'')&&input.value.slice(0,match.index).trim();
+   if(!exactWeek){choose(option);return;}
+  }
   apply(submit,true);
  };
  renderContext();

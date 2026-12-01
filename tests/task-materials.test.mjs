@@ -27,3 +27,15 @@ test('description links include web URLs, wikilinks and relative Markdown files'
   ['Attachments/Бриф.pdf','Бриф',''],['../Docs/Таблица.pdf','Таблица',''],['https://example.org/report','',').']
  ]);
 });
+
+test('English aliases match the same dates as Russian commands',()=>{
+ for(const name of ['сегодня','today','2day','TODAY'])assert.equal(parseQuickTask('Задача @'+name,[],'2026-12-01').due,'2026-12-01');
+ for(const name of ['завтра','tomorrow','2morrow'])assert.equal(parseQuickTask('Задача @'+name,[],'2026-12-01').due,'2026-12-02');
+});
+
+test('weekly focus commands combine with a due date and a project',()=>{
+ for(const name of ['week','неделя']){
+  const parsed=parseQuickTask('Задача @2morrow @'+name+' #Athena',[{id:'athena',name:'Athena'}],'2026-12-01');
+  assert.deepEqual(parsed,{title:'Задача',due:'2026-12-02',projectId:'athena',week:true});
+ }
+});

@@ -1,4 +1,4 @@
-import {addTaskAttachments,getTaskAttachments} from './task-materials.js';
+import {addTaskAttachments,getTaskAttachments,maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {TASKS_FOLDER,taskNotePath} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
 import {initVimProjectTree} from './vim-project-tree.js';
@@ -329,8 +329,9 @@ function showTask(id=null,defaults={}) {
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy));
   const form=$('#task-form');
   initTaskEditor(form,t.attachments);
-  form.querySelector('#edit-title').addEventListener('blur',()=>{
-   try{applyTaskTitleTokens(form);}catch(e){form.querySelector('#form-error').textContent=e.message;}
+  if(defaults.week)enableWeekFocus(form);
+  form.querySelector('#edit-title').addEventListener('blur',async()=>{
+   try{await applyTaskTitleTokens(form);}catch(e){form.querySelector('#form-error').textContent=e.message;}
   });
   if(defaults.context)$('#edit-title').focus();
 }
@@ -339,6 +340,13 @@ function taskDestination(){
  return page==='today'?'overplan':page==='planner'&&type==='day'?'day':'';
 }
 function addTaskToDestination(candidate,id,destination){
+ if(destination==='week'){
+  const week=period('week',today()),plan=getPlan(candidate,week);
+  if(plan.snapshot?.items.some(item=>item.id===id)||!plan.snapshot&&plan.selected.includes(id))return;
+  if(plan.snapshot)throw new Error('План текущей недели уже зафиксирован. Откройте его для изменений или уберите команду недели.');
+  if(!addJournalTask(candidate,week,id))throw new Error('Эту задачу нельзя добавить в фокус недели.');
+  return;
+ }
  if(destination==='overplan')addOverplan(candidate,today(),id);
  if(destination==='day'){
   const plan=getPlan(candidate,current());
@@ -360,18 +368,18 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,due,projectId:chosen,attachments})=>{
-   showTask(null,{title,due,attachments,projectId:chosen??projectId,areaId,destination});
+  details:({title,due,projectId:chosen,attachments,week})=>{
+   showTask(null,{title,due,attachments,week,projectId:chosen??projectId,areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,due,projectId:chosen,attachments})=>{
+  submit:({title,due,projectId:chosen,attachments,week})=>{
    if(window.nativeSloy?.canWrite===false)return;
    const candidate=clone(state),id=newId('task'),project=chosen??projectId;
    const task={id,blockId:'kt-'+id,title,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:1,due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
    setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
    normalizeState(candidate);
-   addTaskToDestination(candidate,id,destination);
+   addTaskToDestination(candidate,id,week?'week':destination);
    if(!commitTaskChange(candidate))return;
    closeModal();render();toast('Задача сохранена');
   }
@@ -379,11 +387,14 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  return true;
 }
 
-function applyTaskTitleTokens(form){
- const title=form.querySelector('#edit-title');
- if(title.value===title.defaultValue)return title.value.trim();
- const {title:cleaned,due,projectId}=parseQuickTask(title.value,quickTaskProjects());
- if(!cleaned||!due&&!projectId)return cleaned;
+const titleLookups=new WeakMap();
+function enableWeekFocus(form){
+ form.querySelector('#task-week-focus').hidden=false;
+ form.querySelector('#edit-week-focus').checked=true;
+}
+function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachments}){
+ if(!cleaned)return cleaned;
+ title.defaultValue=cleaned;
  title.value=cleaned;
  title.dispatchEvent(new Event('input',{bubbles:true}));
  if(due)form.querySelector('#edit-due').value=due;
@@ -397,8 +408,35 @@ function applyTaskTitleTokens(form){
    form.querySelector('#task-parent-path').textContent=row.querySelector('small').textContent;
   }
  }
+ if(week)enableWeekFocus(form);
+ if(attachments?.length)addTaskAttachments(form,attachments);
  form.querySelector('#form-error').textContent='';
  return cleaned;
+}
+function applyTaskTitleTokens(form){
+ const title=form.querySelector('#edit-title'),value=title.value;
+ if(value===title.defaultValue)return value.trim();
+ const {title:masked,links,marker}=maskQuickLinks(value);
+ const data=parseQuickTask(masked,quickTaskProjects());
+ if(!links.length){
+  if(!data.due&&!data.projectId&&!data.week)return data.title;
+  return applyTitleResult(form,title,data);
+ }
+ const previous=titleLookups.get(form);
+ if(previous?.value===value)return previous.pending;
+ const lookup={value};
+ const error=form.querySelector('#form-error'),message='Получаем заголовок страницы…';
+ error.textContent=message;
+ lookup.pending=resolveQuickLinks(data,links,marker).then(result=>{
+  if(titleLookups.get(form)!==lookup||title.value!==value||!form.isConnected||!form.closest('dialog').open)return null;
+  return applyTitleResult(form,title,result);
+ }).finally(()=>{
+  if(titleLookups.get(form)!==lookup)return;
+  titleLookups.delete(form);
+  if(error.textContent===message)error.textContent='';
+ });
+ titleLookups.set(form,lookup);
+ return lookup.pending;
 }
 
 function canAttachFiles(id){
@@ -420,13 +458,19 @@ export function attachFiles({form,id},links){
  }
 }
 
-function saveTask(event){
+async function saveTask(event){
   event.preventDefault();
+  const form=event.target;
+  if(form.dataset.savingTask)return;
   if(editingTaskContext&&!currentTaskTargets(editingTaskContext)){$('#form-error').textContent='Задача или область больше недоступна для записи.';return;}
   if(window.nativeSloy?.canWrite===false)return;
-  const status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
   try{
-    const title=applyTaskTitleTokens(event.target);
+    const parsed=applyTaskTitleTokens(form);
+    if(typeof parsed!=='string')form.dataset.savingTask='true';
+    const title=typeof parsed==='string'?parsed:await parsed;
+    if(title===null||!form.isConnected||!modal.open||window.nativeSloy?.canWrite===false)return;
+    if(editingTaskContext&&!currentTaskTargets(editingTaskContext))throw new Error('Задача или область больше недоступна для записи.');
+    const status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
     if(!title){$('#form-error').textContent='Введите название.';return;}
     const candidate=clone(state),id=editingId||newId('task');let task=candidate.tasks.find(t=>t.id===id);
     if(!task){task={id,blockId:'kt-'+id,source:window.nativeSloy?taskNotePath(id):$('#edit-source').value.trim().replace(/\.md$/i,'')+'.md',done:false,cancelled:false,completedAt:'',archived:false};candidate.tasks.push(task);}
@@ -440,10 +484,12 @@ function saveTask(event){
     let next;
     if(task.done&&status==='done')task.completedAt=date;
     else next=setTaskStatus(candidate,id,status,date);
-    if(!editingId)addTaskToDestination(candidate,id,editingDestination);
+    if(form.querySelector('#edit-week-focus').checked)addTaskToDestination(candidate,id,'week');
+    else if(!editingId)addTaskToDestination(candidate,id,editingDestination);
     if(!commitTaskChange(candidate))return;
     closeModal();render();toast(next?'Задача сохранена. Следующий экземпляр — '+dateFormat(next.due):'Задача сохранена');
-  }catch(e){$('#form-error').textContent=e.message||'Проверьте данные задачи.';}
+  }catch(e){form.querySelector('#form-error').textContent=e.message||'Проверьте данные задачи.';}
+  finally{delete form.dataset.savingTask;}
 }
 
 function changeTaskDone(id,completeOnly=false,context=taskScreen()){

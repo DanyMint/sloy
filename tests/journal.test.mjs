@@ -24,6 +24,9 @@ test('year focus freezes original project and area names and cannot be edited la
  selectFocus(s,p,'area',a.id);selectFocus(s,p,'project',project.id);plan.goal='Priorities';freezeJournal(s,p,'2026-01-01T00:00:00Z');const saved=clone(plan.snapshot),name=project.name;
  saveProject(s,{...project,name:'Renamed'});a.name='Changed area';plan.goal='New goal';
  assert.deepEqual(plan.snapshot,saved);assert.equal(focusEntities(s,p,'project')[0].name,name);assert.equal(selectFocus(s,p,'area',a.id),false);assert.throws(()=>freezeJournal(s,p));
+ const html=focusPlannerHTML(s,p);
+ assert.doesNotMatch(html,/data-action="export"/);
+ assert.match(html,/data-action="unfreeze"/);
  const md=planMarkdown(s,p);assert.match(md,/Priorities/);assert.ok(md.includes(name));assert.ok(!md.includes('Renamed'));assert.ok(!md.includes(s.tasks[0].title));assert.deepEqual(validateBackup(clone(s)),s);
 });
 test('quarter plans year-focused projects and their children without tasks; frozen labels survive edits',()=>{

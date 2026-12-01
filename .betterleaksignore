@@ -1,0 +1,4 @@
+# The initial Android signing tests use a fake keystore and mock apksigner.
+# Suppress only the two fixture passwords reported in that commit.
+9b89e1d3a591c6ce0bc734cff4e1fad72b014c67:scripts/tests/test_sign_android.py:generic-password:26
+9b89e1d3a591c6ce0bc734cff4e1fad72b014c67:scripts/tests/test_sign_android.py:generic-password:28

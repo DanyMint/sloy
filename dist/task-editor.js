@@ -3,11 +3,11 @@ import {recurrenceLabel} from './recurrence.js';
 
 const completeLabel=value=>value?new Date(value+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}):'';
 
-export function initTaskEditor(form){
+export function initTaskEditor(form,attachments){
  const get=selector=>form.querySelector(selector);
  const panels=[...form.querySelectorAll('[data-task-panel]')];
  const modal=form.closest('dialog'),signal=editorSignal(modal);
- initTaskMaterials(form);
+ initTaskMaterials(form,attachments);
  const title=get('#edit-title');
  const parent=get('#edit-task-parent'),status=get('#edit-status'),completed=get('#edit-completed');
  const filterButtons=[...form.querySelectorAll('[data-parent-filter]')];

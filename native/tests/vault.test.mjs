@@ -140,3 +140,21 @@ test('moving a standalone task to Inbox keeps it out of the area list after reop
  assert.match(inbox.text,/custom: keep-me/);
  assert.match(inbox.text,/Свободный текст Inbox/);
 });
+
+test('attachments round trip as a list property without changing the description',()=>{
+ const files=fixture(),decoded=decodeVault(files),state=structuredClone(decoded.state);
+ const task=state.tasks[0];
+ task.description='';
+ task.attachments=['[[Attachments/A.4 in Excel.png]]','https://example.org/reference'];
+ const written=apply(files,encodeVault(state,decoded));
+ const reopened=decodeVault(written),saved=reopened.state.tasks[0];
+ assert.deepEqual(saved.attachments,task.attachments);
+ assert.equal(saved.description,'');
+ assert.doesNotMatch(written.find(note=>note.path===task.source).text.split('\n---\n')[1],/Attachments\/|example\.org/);
+ assert.equal(encodeVault(reopened.state,reopened).writes.length,0);
+ const edited=structuredClone(reopened.state);
+ edited.tasks[0].attachments=[];
+ const removed=decodeVault(apply(written,encodeVault(edited,reopened)));
+ assert.deepEqual(removed.state.tasks[0].attachments,[]);
+ assert.equal(removed.state.tasks[0].description,'');
+});

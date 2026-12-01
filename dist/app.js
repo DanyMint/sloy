@@ -1,3 +1,4 @@
+import {getTaskAttachments} from './task-materials.js';
 import {TASKS_FOLDER,taskNotePath} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
 import {initVimProjectTree} from './vim-project-tree.js';
@@ -323,10 +324,10 @@ let editingTaskContext=null,archiveTaskContext=null;
 function showTask(id=null,defaults={}) {
   editingTaskContext=defaults.context||null;
   if(!isProjectAvailable(state,id?state.tasks.find(t=>t.id===id)?.projectId:defaults.projectId)){toast('Сначала откройте или восстановите проект.');return;}
-  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',description:defaults.description||'',project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
+  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy));
-  initTaskEditor($('#task-form'));
+  initTaskEditor($('#task-form'),t.attachments);
   if(defaults.context)$('#edit-title').focus();
 }
 
@@ -352,14 +353,14 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,due,projectId:chosen,description})=>{
-   showTask(null,{title,due,description,projectId:chosen??projectId,areaId,destination});
+  details:({title,due,projectId:chosen,attachments})=>{
+   showTask(null,{title,due,attachments,projectId:chosen??projectId,areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,due,projectId:chosen,description})=>{
+  submit:({title,due,projectId:chosen,attachments})=>{
    if(window.nativeSloy?.canWrite===false)return;
    const candidate=clone(state),id=newId('task'),project=chosen??projectId;
-   const task={id,blockId:'kt-'+id,title,description:description||'',source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:1,due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   const task={id,blockId:'kt-'+id,title,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:1,due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
    setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
    normalizeState(candidate);
@@ -381,7 +382,7 @@ function saveTask(event){
     const candidate=clone(state),id=editingId||newId('task');let task=candidate.tasks.find(t=>t.id===id);
     if(!task){task={id,blockId:'kt-'+id,source:window.nativeSloy?taskNotePath(id):$('#edit-source').value.trim().replace(/\.md$/i,'')+'.md',done:false,cancelled:false,completedAt:'',archived:false};candidate.tasks.push(task);}
     const previousRepeat=[task.recurrence,task.repeatEvery||1,task.repeatUnit||'days',task.repeatFrom||'completion',task.due].join('|');
-    Object.assign(task,{title,description:$('#edit-description').value,estimate:Number($('#edit-estimate').value),due:$('#edit-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value});
+    Object.assign(task,{title,description:$('#edit-description').value,attachments:getTaskAttachments(event.target),estimate:Number($('#edit-estimate').value),due:$('#edit-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value});
     if(previousRepeat!==[task.recurrence,task.repeatEvery,task.repeatUnit,task.repeatFrom,task.due].join('|'))task.repeatAnchor=null;
     if(task.recurrence!=='none'&&task.repeatFrom==='due'&&!task.due)task.due=today();
     const [parentKind,...parentId]=$('#edit-task-parent').value.split(':');

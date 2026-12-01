@@ -63,7 +63,7 @@ export async function resolveQuickLinks(parsed,links,marker,lookup=pageTitle){
  }
  title=title.replace(/\s+([.,!?;:])/gu,'$1').replace(/\s+/gu,' ').trim();
  return {...parsed,title:/[\p{L}\p{N}\p{S}]/u.test(title)?title:links[0].url.hostname,
-  description:[...new Map(links.map(link=>[link.url.href,link.address])).values()].join('\n')};
+  attachments:[...new Map(links.map(link=>[link.url.href,link.address])).values()]};
 }
 
 function filePath(link,source){
@@ -78,8 +78,13 @@ function filePath(link,source){
  return pieces.join('/');
 }
 
-export function initTaskMaterials(form){
- const description=form.querySelector('#edit-description'),list=form.querySelector('#task-attachment-list');
+const formAttachments=new WeakMap();
+export const getTaskAttachments=form=>[...(formAttachments.get(form)||[])];
+
+export function initTaskMaterials(form,initialAttachments=[]){
+ const list=form.querySelector('#task-attachment-list');
+ const entries=[...initialAttachments];
+ formAttachments.set(form,entries);
  const editor=form.querySelector('#task-link-editor'),url=form.querySelector('#task-link-url'),label=form.querySelector('#task-link-label');
  const source=form.querySelector('#edit-source'),toggle=form.querySelector('[data-task-link-toggle]');
  const addFile=form.querySelector('[data-task-add-file]'),error=form.querySelector('#task-material-error');
@@ -87,9 +92,16 @@ export function initTaskMaterials(form){
  addFile.hidden=!native;
  function render(){
   list.replaceChildren();
-  const links=materialLinks(description.value);
-  const attachments=new Map(links.map(link=>[link.url?.href||filePath(link,source.value),link]).filter(([path])=>path));
-  for(const [path,link] of attachments){
+  const attachments=new Map();
+  for(const [index,value] of entries.entries()){
+   const link=materialLinks(value)[0];
+   if(!link)continue;
+   const path=link.url?.href||filePath(link,source.value);
+   if(!path)continue;
+   if(!attachments.has(path))attachments.set(path,{link,indices:[]});
+   attachments.get(path).indices.push(index);
+  }
+  for(const [path,{link,indices}] of attachments){
    const row=document.createElement('li'),open=document.createElement(native?'button':'a'),remove=document.createElement('button');
    open.className='task-attachment-name';
    if(native){
@@ -107,17 +119,15 @@ export function initTaskMaterials(form){
    remove.type='button';remove.className='icon-button';remove.textContent='×';
    remove.setAttribute('aria-label','Убрать вложение «'+name+'»');
    remove.onclick=()=>{
-    for(const item of links.filter(item=>(item.url?.href||filePath(item,source.value))===path).reverse()){
-     description.setRangeText((item.label&&item.label!==item.address?item.label:'')+item.suffix,item.start,item.end);
-    }
-    render();description.focus();
+    for(const index of indices.reverse())entries.splice(index,1);
+    render();toggle.focus();
    };
    row.append(open,remove);list.append(row);
   }
   list.hidden=attachments.size===0;
  }
  function appendLink(text){
-  description.value=[description.value.trimEnd(),text].filter(Boolean).join('\n');
+  if(!entries.includes(text))entries.push(text);
   render();
  }
  function showLink(open){
@@ -135,7 +145,6 @@ export function initTaskMaterials(form){
   error.textContent='';url.value='';label.value='';
   showLink(false);
  }
- description.addEventListener('input',render);
  toggle.onclick=()=>showLink(editor.hidden);
  form.querySelector('[data-task-link-cancel]').onclick=()=>{error.textContent='';showLink(false);};
  form.querySelector('[data-task-link-insert]').onclick=insertLink;

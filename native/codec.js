@@ -62,6 +62,7 @@ function readTask(note){
  const completedAt=status==='done'?(line.match(/✅\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||String(meta.completed_at||'')):'';
  const task={id:note.id,title:String(meta.title||nameOf(note)),source:note.path,blockId:line.match(/\^([\w-]+)\s*$/)?.[1]||'sloy-'+hash(note.id),
   project:'Входящие',projectId:null,areaId:null,estimate:0,due,done:status==='done',cancelled:status==='cancelled',completedAt,
+  attachments:Array.isArray(meta.attachments)?meta.attachments.filter(value=>typeof value==='string'):[],
   description:(row?note.body.slice(0,row.index)+note.body.slice(row.index+row[0].length):note.body.replace(/^\r?\n/,'')).replace(/\r?\n$/,'')};
  for(const [key,property] of Object.entries(taskProperties))if(meta[property]!=null)task[key]=meta[property];
  if(status==='someday')task.someday=true;
@@ -73,7 +74,7 @@ function taskText(note,task,binding,parent){
  const status=taskStatus(task),marker=task.done?'x':task.cancelled?'-':
   binding?.marker&&![' ','x','X','-'].includes(binding.marker)?binding.marker:' ';
  const fields={sloy_type:'task',sloy_id:task.id,title:task.title,parent,status,due:task.due||null,
-  sloy_checkbox_due:task.due||null,completed_at:task.completedAt||null};
+  sloy_checkbox_due:task.due||null,completed_at:task.completedAt||null,attachments:task.attachments?.length?task.attachments:undefined};
  for(const [key,property] of Object.entries(taskProperties))fields[property]=task[key]??undefined;
  const line='- ['+marker+'] '+fmt(task.title)+(task.due?' 📅 '+task.due:'')+
   (task.done&&task.completedAt?' ✅ '+task.completedAt:'')+' ^'+task.blockId;
@@ -161,6 +162,7 @@ export function encodeVault(state,decoded,settings={}){
   const note=taskNotes.get(task.id),binding=decoded.bindings.get(task.id);
   const parent=link(paths.get(task.parentTaskId||task.projectId||task.areaId))||task.unresolvedParent||null;
   if(binding&&!binding.needsSync&&JSON.stringify(note.meta.parent??null)===JSON.stringify(parent)&&
+    JSON.stringify(task.attachments||[])===JSON.stringify(binding.task.attachments)&&
     trackedTaskFields.every(key=>task[key]===binding.task[key]||task[key]==null&&binding.task[key]==null))continue;
   writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:taskText(note,task,binding,parent)});
  }

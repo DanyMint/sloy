@@ -6,7 +6,7 @@ import {setTaskStatus,materializeRepeats} from '../../dist/domain.js';
 import {analyticsRows,metricOptions} from '../../.native-web/analytics.js';
 
 const path='Tasks/task-daily.md';
-const source={path,hash:'old',text:'---\nsloy_type: task\nsloy_id: daily\ntitle: Daily\nstatus: todo\ndue: 2026-11-01\nsloy_checkbox_due: 2026-11-01\nrecurrence: daily\nrepeat_from: completion\n---\n<!-- sloy:task:start -->\n- [ ] Daily 📅 2026-11-01 ^daily\n<!-- sloy:task:end -->\n\n[[Attachments/report.pdf]]\n'};
+const source={path,hash:'old',text:'---\nsloy_type: task\nsloy_id: daily\ntitle: Daily\nstatus: todo\ndue: 2026-11-01\nsloy_checkbox_due: 2026-11-01\nrecurrence: daily\nrepeat_from: completion\nattachments: ["[[Attachments/report.pdf]]"]\n---\n<!-- sloy:task:start -->\n- [ ] Daily 📅 2026-11-01 ^daily\n<!-- sloy:task:end -->\n'};
 function apply(files,changes){
  for(const file of changes.writes)files.set(file.path,{...file,hash:file.text});
  for(const file of changes.deletes)files.delete(file.path);
@@ -19,7 +19,8 @@ test('recurrence is deterministic and carries description without an active Obsi
  const second=setTaskStatus(right,'daily','done','2026-11-01');
  assert.equal(first.id,second.id);
  assert.equal(first.due,'2026-11-02');
- assert.equal(first.description,'[[Attachments/report.pdf]]');
+ assert.equal(first.description,'');
+ assert.deepEqual(first.attachments,['[[Attachments/report.pdf]]']);
  assert.equal(materializeRepeats(left,'2026-12-01'),0);
  const files=new Map([[path,source]]);
  apply(files,encodeVault(left,decoded));

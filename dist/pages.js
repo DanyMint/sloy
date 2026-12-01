@@ -104,9 +104,8 @@ export function taskForm(state,t,isNew,completionDay,native=false){
    <div class="task-editor-grid"><button class="field task-editor-parent" type="button" data-editor-open="parent"><span><small>Родитель</small><strong id="task-parent-name">${esc(parent.name)}</strong><small id="task-parent-path">${esc(t.unresolvedParent?'Родитель не найден · '+t.unresolvedParent:parent.path)}</small></span><span aria-hidden="true">›</span></button>
    <section class="task-editor-materials">
     <label class="form-label" for="edit-description">Описание</label>
-    <textarea class="field" id="edit-description" rows="5" placeholder="Добавьте детали задачи или вставьте ссылку">${esc(t.description||'')}</textarea>
+    <textarea class="field" id="edit-description" rows="5" placeholder="Добавьте детали задачи">${esc(t.description||'')}</textarea>
     <h3>Вложения</h3>
-    <p class="form-note">Ссылки из описания появятся здесь.</p>
     <ul id="task-attachment-list" aria-label="Вложения" hidden></ul>
     <div class="task-material-actions">
      <button type="button" class="secondary-button" data-task-link-toggle aria-expanded="false" aria-controls="task-link-editor">+ Ссылка</button>

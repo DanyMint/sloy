@@ -34,7 +34,7 @@ The native app preserves note prose and unknown YAML fields, checks for conflict
 
 ## Get started
 
-For native development, install Node.js 22+, Rust 1.90+, and the platform prerequisites listed in the [setup guide](docs/TAURI.md).
+For native development, install Node.js 22+, Rust 1.94+, and the platform prerequisites listed in the [setup guide](docs/TAURI.md).
 
 ```sh
 npm ci

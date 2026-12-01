@@ -58,6 +58,7 @@ impl KnowledgeTypes {
 pub struct Folders {
     pub areas: String,
     pub projects: String,
+    pub attachments: String,
     pub habits: String,
     pub habit_records: String,
     pub journals: String,
@@ -73,6 +74,7 @@ impl Default for Folders {
         Self {
             areas: "Areas".into(),
             projects: "Projects".into(),
+            attachments: "Attachments".into(),
             habits: "Habits/Definitions".into(),
             habit_records: "Habits/Records".into(),
             journals: "Journals".into(),
@@ -87,19 +89,32 @@ impl Default for Folders {
 }
 impl Folders {
     pub fn validate(&self) -> Result<()> {
-        let dirs = [
+        if self.attachments.split('/').any(|part| {
+            part.starts_with('.')
+                || part.ends_with(['.', ' '])
+                || part
+                    .chars()
+                    .any(|c| c.is_control() || "<>:\"\\|?*[]#^".contains(c))
+        }) {
+            return Err("Недопустимое имя папки вложений".into());
+        }
+        let dirs: [&str; 8] = [
             &self.areas,
             &self.projects,
             &self.habits,
             &self.habit_records,
             &self.journals,
             &self.knowledge,
+            &self.attachments,
+            "Tasks",
         ];
         for d in dirs {
             safe_relative(d)?;
         }
         for (i, a) in dirs.iter().enumerate() {
             for b in dirs.iter().skip(i + 1) {
+                let a = a.to_lowercase();
+                let b = b.to_lowercase();
                 if a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/")) {
                     return Err("Папки сущностей не должны пересекаться".into());
                 }
@@ -135,6 +150,9 @@ impl Folders {
         Ok(())
     }
     fn managed(&self, p: &str) -> bool {
+        if p.starts_with("Tasks/") {
+            return true;
+        }
         [
             &self.areas,
             &self.projects,
@@ -185,7 +203,7 @@ impl DiskFs {
         }
         Ok(Self { root })
     }
-    fn resolve(&self, path: &str) -> Result<PathBuf> {
+    pub fn resolve(&self, path: &str) -> Result<PathBuf> {
         let rel = safe_relative(path)?;
         let mut current = self.root.clone();
         for part in rel.components() {

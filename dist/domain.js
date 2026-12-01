@@ -1,4 +1,4 @@
-import {taskAncestors} from './task-hierarchy.js';
+import {taskAncestors,TASKS_FOLDER,taskNotePath} from './task-hierarchy.js';
 import {validEntityIcon} from './entity-icons.js';
 import {repeatLabels,nextRepeat,validateRepeat} from './recurrence.js';
 export {repeatLabels} from './recurrence.js';
@@ -154,22 +154,40 @@ export function setTaskParent(state,task,kind,id){
     if(!parent||parent===task||taskAncestors(parent,index).includes(task))throw new Error('Выберите задачу вне этой ветки.');
     if(parent.archived&&task.parentTaskId!==id)throw new Error('Сначала восстановите родительскую задачу.');
     attachTask(state,task,parent.projectId,parent.areaId);
-    task.source=parent.source;
     task.parentTaskId=parent.id;
   }else{
     attachTask(state,task,kind==='project'?id:null,kind==='area'?id:null);
     delete task.parentTaskId;
   }
+  delete task.unresolvedParent;
   for(const child of state.tasks){
     if(!child.parentTaskId||!taskAncestors(child,index).includes(task))continue;
     if(child.projectId!==task.projectId){child.kanbanColumnId=null;delete child.kanbanOrder;}
-    Object.assign(child,{projectId:task.projectId,areaId:task.areaId,project:task.project,source:task.source});
+    Object.assign(child,{projectId:task.projectId,areaId:task.areaId,project:task.project});
   }
 }
 export function projectTasks(state,id){const ids=new Set([id,...state.projects.filter(p=>p.parentId===id).map(p=>p.id)]);return state.tasks.filter(t=>isTaskActive(state,t)&&ids.has(t.projectId));}
 export function areaTasks(state,id){return state.tasks.filter(t=>isTaskActive(state,t)&&taskArea(state,t)===id);}
 export function nextDate(date,recurrence){return nextRepeat(date,{recurrence});}
-export function setTaskStatus(state,id,status,date,idFactory=newId){
+function repeatId(task){
+ const previous=task.previousOccurrenceId&&task.id.match(/^repeat-(\d+)-(.+)$/);
+ return previous?'repeat-'+(Number(previous[1])+1)+'-'+previous[2]:'repeat-1-'+task.id;
+}
+function appendOccurrence(state,task,due,anchor,idFactory){
+ const id=idFactory?idFactory('task'):repeatId(task);
+ if(state.tasks.some(item=>item.id===id))throw new Error('Повторяется ID экземпляра.');
+ task.seriesId||=task.id;
+ const next={...task,id,blockId:'kt-'+id.replace(/[^a-zA-Z0-9-]/g,''),due,repeatAnchor:anchor,
+  done:false,cancelled:false,skipped:false,skippedAt:'',completedAt:'',cancelledAt:'',archived:false,
+  nextOccurrenceId:null,previousOccurrenceId:task.id,kanbanColumnId:null};
+ if(task.source.startsWith(TASKS_FOLDER+'/'))next.source=taskNotePath(id);
+ delete next.kanbanOrder;
+ delete next.listOrder;
+ task.nextOccurrenceId=id;
+ state.tasks.push(next);
+ return next;
+}
+export function setTaskStatus(state,id,status,date,idFactory){
   const task=state.tasks.find(t=>t.id===id);if(!task||!['todo','done','cancelled','someday'].includes(status))throw new Error('Задача или статус не найдены.');
   if(!isProjectAvailable(state,task.projectId))throw new Error('Сначала откройте или восстановите проект.');
   if(!validDate(date))throw new Error('Проверьте дату.');
@@ -178,9 +196,7 @@ export function setTaskStatus(state,id,status,date,idFactory=newId){
   if(!task.skipped||!task.archived||status!=='todo'){task.skipped=false;task.skippedAt='';}if(status==='someday'||Object.hasOwn(task,'someday'))task.someday=status==='someday';task.done=status==='done';task.cancelled=status==='cancelled';task.completedAt=task.done?date:'';task.cancelledAt=task.cancelled?date:'';
   let next=null;
   if(task.done&&task.recurrence!=='none'&&!task.nextOccurrenceId){
-    const nextId=idFactory('task');task.seriesId||=task.id;
-    next={...task,id:nextId,blockId:'kt-'+nextId.replace(/[^a-zA-Z0-9-]/g,''),done:false,cancelled:false,skipped:false,skippedAt:'',completedAt:'',cancelledAt:'',due:nextDue,repeatAnchor:task.repeatFrom==='due'?(task.repeatAnchor||task.due||date):null,kanbanColumnId:null,archived:false,nextOccurrenceId:null,previousOccurrenceId:task.id};
-    task.nextOccurrenceId=nextId;state.tasks.push(next);
+    next=appendOccurrence(state,task,nextDue,task.repeatFrom==='due'?(task.repeatAnchor||task.due||date):null,idFactory);
   }
   if(task.cancelled||task.someday)for(const plan of Object.values(state.plans))if(!plan.snapshot)plan.selected=plan.selected.filter(x=>x!==id);
   return next;
@@ -200,24 +216,39 @@ export function importLinks(state,task,existing){
 
 
 // Generate calendar instances on opening/resuming the local app, preserving every old ID.
-export function materializeRepeats(state,day,idFactory=newId){
+export function materializeRepeats(state,day,idFactory){
  if(!validDate(day))throw new Error('Некорректный день повторения.');
- let created=0;
- for(let index=0;index<state.tasks.length;index++){
-  const t=state.tasks[index];if(t.recurrence==='none'||!t.recurrence||t.repeatFrom!=='due'||!t.due||t.nextOccurrenceId||t.cancelled||t.someday||!isTaskActive(state,t)||t.skipped)continue;
-  if(!t.done&&t.due>=day)continue;
-  const due=nextRepeat(t.done?(t.completedAt||t.due):t.due,{...t,repeatFrom:'due'});
-  if(!t.done&&due>day)continue;
-  if(state.tasks.length>=10000)break;
-  const id=idFactory('task');if(state.tasks.some(x=>x.id===id))throw new Error('Повторяется ID экземпляра.');
-  t.seriesId||=t.id;
-  const next={...t,id,blockId:'kt-'+id.replace(/[^a-zA-Z0-9-]/g,''),due,repeatAnchor:t.repeatAnchor||t.due,done:false,cancelled:false,skipped:false,skippedAt:'',completedAt:'',cancelledAt:'',archived:false,nextOccurrenceId:null,previousOccurrenceId:t.id,kanbanColumnId:null};
-  delete next.kanbanOrder;
-  delete next.listOrder;
-  t.nextOccurrenceId=id;state.tasks.push(next);created++;
-  if(t.repeatMissed==='replace')for(const old of state.tasks){if(old.id!==id&&(old.seriesId||old.id)===t.seriesId&&!old.done&&!old.cancelled&&!old.archived&&old.due<due){old.skipped=true;old.skippedAt=due;old.archived=true;}}
+ let changed=0;
+ const successors=new Map();
+ const ids=new Set(state.tasks.map(task=>task.id));
+ for(const task of state.tasks){
+  if(!task.previousOccurrenceId)continue;
+  if(successors.has(task.previousOccurrenceId))throw new Error('У повторения два следующих экземпляра.');
+  successors.set(task.previousOccurrenceId,task);
  }
- return created;
+ for(let index=0;index<state.tasks.length;index++){
+  const task=state.tasks[index],successor=successors.get(task.id);
+  if(successor){
+   if(task.nextOccurrenceId!==successor.id){task.nextOccurrenceId=successor.id;changed++;}
+   continue;
+  }
+  if(task.recurrence==='none'||!task.recurrence||task.cancelled||task.someday||!isTaskActive(state,task)||task.skipped||task.unresolvedParent)continue;
+  if(task.nextOccurrenceId&&ids.has(task.nextOccurrenceId))continue;
+  const scheduled=task.repeatFrom==='due'&&!!task.due;
+  if(!task.done&&(!scheduled||task.due>=day))continue;
+  const base=task.done?(task.completedAt||day):task.due;
+  const due=nextRepeat(base,task);
+  if(!task.done&&due>day)continue;
+  if(state.tasks.length>=10000)break;
+  const next=appendOccurrence(state,task,due,scheduled?(task.repeatAnchor||task.due):null,idFactory);
+  changed++;
+  if(task.repeatMissed==='replace'&&scheduled)for(const old of state.tasks){
+   if(old!==next&&(old.seriesId||old.id)===task.seriesId&&!old.done&&!old.cancelled&&!old.archived&&old.due<due){
+    old.skipped=true;old.skippedAt=due;old.archived=true;
+   }
+  }
+ }
+ return changed;
 }
 
 export function projectPathDraft(state,name,areaId){

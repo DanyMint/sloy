@@ -2,9 +2,9 @@ import {isTaskActive} from './domain.js';
 
 export const canSwipeTask=(state,task)=>!!task&&!task.done&&!task.cancelled&&!task.skipped&&!task.someday&&isTaskActive(state,task);
 export function taskSwipeAttrs(state,task){
- if(!canSwipeTask(state,task))return '';
+ if(!task||!isTaskActive(state,task))return '';
  const id=String(task.id).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- return `data-swipe-task="${id}"`;
+ return `data-task-file-target="${id}"`+(canSwipeTask(state,task)?` data-swipe-task="${id}"`:'');
 }
 export const swipeThreshold=width=>Math.max(64,Math.min(112,width*.24));
 

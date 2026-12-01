@@ -1,3 +1,5 @@
+import {addTaskAttachments,getTaskAttachments,maskQuickLinks,resolveQuickLinks} from './task-materials.js';
+import {TASKS_FOLDER,taskNotePath} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
 import {initVimProjectTree} from './vim-project-tree.js';
 import {initVimNavigation,VIM_HELP_BUTTON_KEY,readVimHelpButton,saveVimHelpButton,vimHelpHTML,vimMenuKey,vimTaskTargets} from './vim-navigation.js';
@@ -5,7 +7,7 @@ import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js'
 import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
 import {initTaskEditor} from './task-editor.js';
-import {initQuickTask,quickTaskHTML} from './quick-task.js';
+import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
 import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView} from './planning-preferences.js';
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskRowHTML} from './weekly-planning.js';
@@ -322,10 +324,15 @@ let editingTaskContext=null,archiveTaskContext=null;
 function showTask(id=null,defaults={}) {
   editingTaskContext=defaults.context||null;
   if(!isProjectAvailable(state,id?state.tasks.find(t=>t.id===id)?.projectId:defaults.projectId)){toast('Сначала откройте или восстановите проект.');return;}
-  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
+  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:1,due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
-  openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today()));
-  initTaskEditor($('#task-form'));
+  openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy));
+  const form=$('#task-form');
+  initTaskEditor(form,t.attachments);
+  if(defaults.week)enableWeekFocus(form);
+  form.querySelector('#edit-title').addEventListener('blur',async()=>{
+   try{await applyTaskTitleTokens(form);}catch(e){form.querySelector('#form-error').textContent=e.message;}
+  });
   if(defaults.context)$('#edit-title').focus();
 }
 
@@ -333,6 +340,13 @@ function taskDestination(){
  return page==='today'?'overplan':page==='planner'&&type==='day'?'day':'';
 }
 function addTaskToDestination(candidate,id,destination){
+ if(destination==='week'){
+  const week=period('week',today()),plan=getPlan(candidate,week);
+  if(plan.snapshot?.items.some(item=>item.id===id)||!plan.snapshot&&plan.selected.includes(id))return;
+  if(plan.snapshot)throw new Error('План текущей недели уже зафиксирован. Откройте его для изменений или уберите команду недели.');
+  if(!addJournalTask(candidate,week,id))throw new Error('Эту задачу нельзя добавить в фокус недели.');
+  return;
+ }
  if(destination==='overplan')addOverplan(candidate,today(),id);
  if(destination==='day'){
   const plan=getPlan(candidate,current());
@@ -341,28 +355,31 @@ function addTaskToDestination(candidate,id,destination){
   addDayTask(candidate,anchor,id);
  }
 }
+function quickTaskProjects(){
+ return state.projects.filter(project=>isProjectAvailable(state,project)).map(project=>({
+  id:project.id,name:project.name,path:state.projects.find(item=>item.id===project.parentId)?.name||state.areas.find(item=>item.id===projectArea(state,project))?.name
+ }));
+}
 function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  if(window.nativeSloy?.canWrite===false)return false;
  if(!isProjectAvailable(state,projectId)){toast('Сначала откройте или восстановите проект.');return false;}
- const projects=state.projects.filter(project=>isProjectAvailable(state,project)).map(project=>({
-  id:project.id,name:project.name,path:state.projects.find(item=>item.id===project.parentId)?.name||state.areas.find(item=>item.id===projectArea(state,project))?.name
- }));
+ const projects=quickTaskProjects();
  const context=projects.find(project=>project.id===projectId)?.name||state.areas.find(area=>area.id===areaId)?.name||'Inbox';
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,due,projectId:chosen})=>{
-   showTask(null,{title,due,projectId:chosen??projectId,areaId,destination});
+  details:({title,due,projectId:chosen,attachments,week})=>{
+   showTask(null,{title,due,attachments,week,projectId:chosen??projectId,areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,due,projectId:chosen})=>{
+  submit:({title,due,projectId:chosen,attachments,week})=>{
    if(window.nativeSloy?.canWrite===false)return;
    const candidate=clone(state),id=newId('task'),project=chosen??projectId;
-   const task={id,blockId:'kt-'+id,title,source:'Задачи.md',estimate:1,due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   const task={id,blockId:'kt-'+id,title,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:1,due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
    setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
    normalizeState(candidate);
-   addTaskToDestination(candidate,id,destination);
+   addTaskToDestination(candidate,id,week?'week':destination);
    if(!commitTaskChange(candidate))return;
    closeModal();render();toast('Задача сохранена');
   }
@@ -370,29 +387,109 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  return true;
 }
 
-function saveTask(event){
+const titleLookups=new WeakMap();
+function enableWeekFocus(form){
+ form.querySelector('#task-week-focus').hidden=false;
+ form.querySelector('#edit-week-focus').checked=true;
+}
+function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachments}){
+ if(!cleaned)return cleaned;
+ title.defaultValue=cleaned;
+ title.value=cleaned;
+ title.dispatchEvent(new Event('input',{bubbles:true}));
+ if(due)form.querySelector('#edit-due').value=due;
+ if(projectId){
+  const option=[...form.querySelectorAll('[name="task-parent-choice"]')].find(input=>input.value==='project:'+projectId);
+  if(option){
+   const row=option.closest('label');
+   form.querySelector('#edit-task-parent').value=option.value;
+   form.dataset.parentChanged='true';
+   form.querySelector('#task-parent-name').textContent=row.querySelector('strong').textContent;
+   form.querySelector('#task-parent-path').textContent=row.querySelector('small').textContent;
+  }
+ }
+ if(week)enableWeekFocus(form);
+ if(attachments?.length)addTaskAttachments(form,attachments);
+ form.querySelector('#form-error').textContent='';
+ return cleaned;
+}
+function applyTaskTitleTokens(form){
+ const title=form.querySelector('#edit-title'),value=title.value;
+ if(value===title.defaultValue)return value.trim();
+ const {title:masked,links,marker}=maskQuickLinks(value);
+ const data=parseQuickTask(masked,quickTaskProjects());
+ if(!links.length){
+  if(!data.due&&!data.projectId&&!data.week)return data.title;
+  return applyTitleResult(form,title,data);
+ }
+ const previous=titleLookups.get(form);
+ if(previous?.value===value)return previous.pending;
+ const lookup={value};
+ const error=form.querySelector('#form-error'),message='Получаем заголовок страницы…';
+ error.textContent=message;
+ lookup.pending=resolveQuickLinks(data,links,marker).then(result=>{
+  if(titleLookups.get(form)!==lookup||title.value!==value||!form.isConnected||!form.closest('dialog').open)return null;
+  return applyTitleResult(form,title,result);
+ }).finally(()=>{
+  if(titleLookups.get(form)!==lookup)return;
+  titleLookups.delete(form);
+  if(error.textContent===message)error.textContent='';
+ });
+ titleLookups.set(form,lookup);
+ return lookup.pending;
+}
+
+function canAttachFiles(id){
+ const task=state.tasks.find(item=>item.id===id);
+ return !!task&&!task.archived&&isProjectAvailable(state,task.projectId);
+}
+export function attachFiles({form,id},links){
+ if(form){addTaskAttachments(form,links);return;}
+ if(!canAttachFiles(id))return;
+ const candidate=clone(state),task=candidate.tasks.find(item=>item.id===id);
+ task.attachments=[...new Set([...(task.attachments||[]),...links])];
+ if(commitTaskChange(candidate)){
+  const editor=$('#modal[open] #task-form');
+  if(editor&&editingId===id){
+   addTaskAttachments(editor,links);
+   if(editingTaskContext)editingTaskContext.screenState=state;
+  }
+  render();
+ }
+}
+
+async function saveTask(event){
   event.preventDefault();
+  const form=event.target;
+  if(form.dataset.savingTask)return;
   if(editingTaskContext&&!currentTaskTargets(editingTaskContext)){$('#form-error').textContent='Задача или область больше недоступна для записи.';return;}
   if(window.nativeSloy?.canWrite===false)return;
-  const title=$('#edit-title').value.trim(),status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
-  if(!title){$('#form-error').textContent='Введите название.';return;}
   try{
+    const parsed=applyTaskTitleTokens(form);
+    if(typeof parsed!=='string')form.dataset.savingTask='true';
+    const title=typeof parsed==='string'?parsed:await parsed;
+    if(title===null||!form.isConnected||!modal.open||window.nativeSloy?.canWrite===false)return;
+    if(editingTaskContext&&!currentTaskTargets(editingTaskContext))throw new Error('Задача или область больше недоступна для записи.');
+    const status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
+    if(!title){$('#form-error').textContent='Введите название.';return;}
     const candidate=clone(state),id=editingId||newId('task');let task=candidate.tasks.find(t=>t.id===id);
-    if(!task){task={id,blockId:'kt-'+id,source:$('#edit-source').value.trim().replace(/\.md$/i,'')+'.md',done:false,cancelled:false,completedAt:'',archived:false};candidate.tasks.push(task);}
+    if(!task){task={id,blockId:'kt-'+id,source:window.nativeSloy?taskNotePath(id):$('#edit-source').value.trim().replace(/\.md$/i,'')+'.md',done:false,cancelled:false,completedAt:'',archived:false};candidate.tasks.push(task);}
     const previousRepeat=[task.recurrence,task.repeatEvery||1,task.repeatUnit||'days',task.repeatFrom||'completion',task.due].join('|');
-    Object.assign(task,{title,estimate:Number($('#edit-estimate').value),due:$('#edit-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value});
+    Object.assign(task,{title,description:$('#edit-description').value,attachments:getTaskAttachments(event.target),estimate:Number($('#edit-estimate').value),due:$('#edit-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value});
     if(previousRepeat!==[task.recurrence,task.repeatEvery,task.repeatUnit,task.repeatFrom,task.due].join('|'))task.repeatAnchor=null;
     if(task.recurrence!=='none'&&task.repeatFrom==='due'&&!task.due)task.due=today();
     const [parentKind,...parentId]=$('#edit-task-parent').value.split(':');
-    setTaskParent(candidate,task,parentKind,parentId.join(':'));
+    if(!task.unresolvedParent||event.target.dataset.parentChanged)setTaskParent(candidate,task,parentKind,parentId.join(':'));
     normalizeState(candidate);
     let next;
     if(task.done&&status==='done')task.completedAt=date;
     else next=setTaskStatus(candidate,id,status,date);
-    if(!editingId)addTaskToDestination(candidate,id,editingDestination);
+    if(form.querySelector('#edit-week-focus').checked)addTaskToDestination(candidate,id,'week');
+    else if(!editingId)addTaskToDestination(candidate,id,editingDestination);
     if(!commitTaskChange(candidate))return;
     closeModal();render();toast(next?'Задача сохранена. Следующий экземпляр — '+dateFormat(next.due):'Задача сохранена');
-  }catch(e){$('#form-error').textContent=e.message||'Проверьте данные задачи.';}
+  }catch(e){form.querySelector('#form-error').textContent=e.message||'Проверьте данные задачи.';}
+  finally{delete form.dataset.savingTask;}
 }
 
 function changeTaskDone(id,completeOnly=false,context=taskScreen()){

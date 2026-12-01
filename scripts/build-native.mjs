@@ -11,14 +11,11 @@ replace("function saveState() {try {localStorage.setItem(STORAGE_KEY,JSON.string
 replace("normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();","normalizeState(state);renderSidebar();");
 replace(' restoreSections();\n restoreMenu?.();'," restoreSections();window.nativeSloy.rendered({page,type,anchor,state});\n restoreMenu?.();");
 replace("if(event.key===STORAGE_KEY&&event.newValue)","if(false&&event.key===STORAGE_KEY&&event.newValue)");
-replace("\nrender();","\nwindow.nativeSloy.bind({get:()=>state,set:(next,{refresh=true,reset=false}={})=>{state=next;undoHistory.rebase(state,{reset});if(refresh)render();},record:()=>undoHistory.record(state),navigate:navigatePage,toast});\nrender();");
+replace("\nrender();","\nwindow.nativeSloy.bind({get:()=>state,set:(next,{refresh=true,reset=false}={})=>{state=next;undoHistory.rebase(state,{reset});if(refresh)render();},record:()=>undoHistory.record(state),navigate:navigatePage,toast,canAttachFiles,attachFiles});\nrender();");
 app=app.replace('materializeRepeats(state,today());persist();','persist();');
 await writeFile(new URL('app.js',out),app);
 let model=await readSource(new URL('model.js',out));model=model.replace("timeZone:'Asia/Aqtobe'","timeZone:window.nativeSloy?.settings?.folders?.timezone||'Asia/Aqtobe'");await writeFile(new URL('model.js',out),model);
 let wellness=await readSource(new URL('wellness.js',out));wellness=wellness.replace("timeZone:'Asia/Aqtobe'","timeZone:window.nativeSloy?.settings?.folders?.timezone||'Asia/Aqtobe'");await writeFile(new URL('wellness.js',out),wellness);
-let domain=await readSource(new URL('domain.js',out));domain=domain.replace("  validateRepeat(task);\n  const nextDue=","  if(status==='done'&&!task.done&&task.nativeRecurrenceRule)throw new Error('Это правило повторения редактируется в Obsidian Tasks: '+task.nativeRecurrenceRule);\n  if(task.done&&status==='done')return null;\n  validateRepeat(task);\n  const nextDue=");
-domain=domain.replace('next={...task,id:nextId,',"next={...task,id:nextId,nativeTaskId:nextId.replace(/[^a-zA-Z0-9]/g,''),");
-domain=domain.replace("export function materializeRepeats(state,day,idFactory=newId){","export function materializeRepeats(state,day,idFactory=newId){return 0;\n");await writeFile(new URL('domain.js',out),domain);
 let html=await readSource(new URL('index.html',out));html=html.replace('<script type="module" src="app.js"></script>','<link rel="stylesheet" href="native.css"><script type="module" src="platform.js"></script>');await writeFile(new URL('index.html',out),html);await cp(new URL('native/native.css',root),new URL('native.css',out));
 await build({entryPoints:[fileURLToPath(new URL('native/runtime.js',root))],outfile:fileURLToPath(new URL('platform.js',out)),bundle:true,external:['./app.js'],format:'esm',target:'es2022',minify:true});
 console.log('Native frontend prepared. Original dist/ unchanged.');

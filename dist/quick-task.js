@@ -1,7 +1,9 @@
+import {maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {addDays,today} from './model.js';
 import {validDay} from './wellness.js';
 
-const dates=[['сегодня',0],['завтра',1],['послезавтра',2]];
+const dates=[['сегодня',0],['завтра',1],['послезавтра',2],['today',0],['2day',0],['tomorrow',1],['2morrow',1]];
+const weekNames=['неделя','week'];
 const fold=value=>value.toLocaleLowerCase('ru');
 const tokenPattern=()=>/(^|\s)([@#])(?:"([^"\n]+)"|([^\s"]+))(?=\s|$)/gu;
 
@@ -17,10 +19,11 @@ function taskDate(value,day){
 }
 
 export function parseQuickTask(value,projects,day=today()){
- let due='',projectId;
+ let due='',projectId,week=false;
  const title=value.replace(tokenPattern(),(token,_space,symbol,quoted,plain)=>{
   const query=quoted??plain;
   if(symbol==='@'){
+   if(weekNames.includes(fold(query))){week=true;return '';}
    const date=taskDate(query,day);
    if(!date)return token;
    due=date;
@@ -32,7 +35,7 @@ export function parseQuickTask(value,projects,day=today()){
   }
   return '';
  }).trim();
- return {title,due,projectId};
+ return {title,due,projectId,...(week?{week}:{})};
 }
 
 export function quickTaskHTML(){
@@ -60,9 +63,10 @@ export function initQuickTask(form,{projects,context,submit,details}){
  const selected=new Map();
  let options=[],active=0;
  const command=()=>input.value.match(/(?:^|\s)([@#])(?:"([^"]*)|([^\s@#"]*))$/u);
- function read(){
-  const parsed=parseQuickTask(input.value,projects);
-  return {...parsed,due:parsed.due||selected.get('@')?.id||'',projectId:parsed.projectId??selected.get('#')?.id};
+ function read(value){
+  const parsed=parseQuickTask(value,projects);
+  return {...parsed,due:parsed.due||selected.get('@')?.id||'',projectId:parsed.projectId??selected.get('#')?.id,
+   week:!!(parsed.week||selected.has('week'))};
  }
  function renderContext(){
   label.replaceChildren();
@@ -70,7 +74,7 @@ export function initQuickTask(form,{projects,context,submit,details}){
   for(const [symbol,option] of selected){
    const chip=document.createElement('button');
    chip.type='button';
-   chip.textContent=symbol+' '+option.name+' ×';
+   chip.textContent=(symbol==='week'?'@':symbol)+' '+option.name+' ×';
    chip.setAttribute('aria-label','Убрать: '+option.name);
    chip.onclick=()=>{selected.delete(symbol);renderContext();input.focus();};
    label.append(chip);
@@ -79,7 +83,7 @@ export function initQuickTask(form,{projects,context,submit,details}){
  function choose(option){
   const match=command();
   if(!match)return;
-  selected.set(match[1],option);
+  selected.set(option.week?'week':match[1],option);
   input.value=input.value.slice(0,match.index).trimEnd();
   renderContext();
   renderOptions();
@@ -94,7 +98,10 @@ export function initQuickTask(form,{projects,context,submit,details}){
   const [,symbol,quoted,plain]=match,query=fold(quoted??plain??'');
   const day=today();
   const date=taskDate(query,day);
-  const choices=symbol==='#'?projects:dates.map(([name,offset])=>({name,id:addDays(day,offset)}));
+  const choices=symbol==='#'?projects:[
+   ...dates.map(([name,offset])=>({name,id:addDays(day,offset)})),
+   ...weekNames.map(name=>({name,week:true}))
+  ];
   options=choices.filter(option=>fold(option.name).includes(query));
   if(symbol==='@'&&date&&!options.length)options.push({name:query,id:date});
   active=Math.min(active,Math.max(0,options.length-1));
@@ -131,17 +138,37 @@ export function initQuickTask(form,{projects,context,submit,details}){
    input.focus();
   };
  }
- function apply(action){
-  try{action(read());}catch(errorValue){error.textContent=errorValue.message;}
+ let pending=false,revision=0;
+ input.addEventListener('input',()=>revision++);
+ async function apply(action,requireTitle=false){
+  if(pending)return;
+  const initial=input.value,startRevision=revision;
+  try{
+   const {title,links,marker}=maskQuickLinks(initial);
+   const data=read(title);
+   if(requireTitle&&!data.title)throw new Error('Введите название.');
+   if(!links.length){action(data);return;}
+   pending=true;
+   error.textContent='Получаем заголовок страницы…';
+   const result=await resolveQuickLinks(data,links,marker);
+   if(!form.isConnected||!form.closest('dialog').open||input.value!==initial||startRevision!==revision)return;
+   error.textContent='';
+   action(result);
+  }catch(errorValue){error.textContent=errorValue.message;}
+  finally{
+   pending=false;
+   if(error.textContent==='Получаем заголовок страницы…')error.textContent='';
+  }
  }
  form.querySelector('[data-quick-details]').onclick=()=>apply(details);
  form.onsubmit=event=>{
   event.preventDefault();
-  if(!menu.hidden&&options.length){choose(options[active]);return;}
-  apply(data=>{
-   if(!data.title)throw new Error('Введите название.');
-   submit(data);
-  });
+  if(!menu.hidden&&options.length){
+   const match=command(),option=options[active];
+   const exactWeek=option.week&&match&&option.name===fold(match[2]??match[3]??'')&&input.value.slice(0,match.index).trim();
+   if(!exactWeek){choose(option);return;}
+  }
+  apply(submit,true);
  };
  renderContext();
  input.focus();

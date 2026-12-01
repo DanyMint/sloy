@@ -40,6 +40,40 @@ impl AndroidVault {
             .resolve_file_uri(&self.root, path)
             .map_err(|e| e.to_string())
     }
+    #[cfg(target_os = "android")]
+    pub fn copy_attachment(&self, folder: &str, picked: &FsUri) -> Result<String> {
+        use crate::attachments::safe_name;
+        let fs = self.app.android_fs();
+        let name = safe_name(fs.get_metadata(picked).map_err(|e| e.to_string())?.name());
+        let path = format!("{folder}/{name}");
+        safe_relative(&path)?;
+        let mut input = fs.open_file_readable(picked).map_err(|e| e.to_string())?;
+        let (target, relative) = fs
+            .create_new_file_and_return_relative_path(&self.root, &path, None)
+            .map_err(|e| e.to_string())?;
+        let copied = fs
+            .open_file_writable(&target)
+            .map_err(|e| e.to_string())
+            .and_then(|mut output| {
+                std::io::copy(&mut input, &mut output)
+                    .and_then(|_| output.sync_all())
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = copied {
+            let _ = fs.remove_file(&target);
+            return Err(e);
+        }
+        Ok(relative.to_string_lossy().into_owned())
+    }
+    #[cfg(target_os = "android")]
+    pub fn open_attachment(&self, path: &str) -> Result<()> {
+        let uri = self.resolve(path)?;
+        self.app
+            .android_fs()
+            .opener()
+            .open_file(&uri)
+            .map_err(|e| e.to_string())
+    }
     fn walk(&self, uri: &FsUri, prefix: &str, out: &mut Vec<Entry>) -> Result<()> {
         for e in self
             .app

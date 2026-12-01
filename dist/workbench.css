@@ -211,6 +211,10 @@
 }
 .task-attachment-actions>summary{display:grid;place-items:center;cursor:pointer;list-style:none}
 .task-attachment-actions>summary::-webkit-details-marker{display:none}
-#task-attachment-list li:has(.task-attachment-actions[open]){align-items:start}
-.task-attachment-options{display:flex;flex-direction:column;gap:4px;margin-top:4px}
-.task-attachment-options button{min-height:36px;text-align:start}
+.task-attachment-actions{position:relative}
+.task-attachment-actions[open]{z-index:2}
+.task-attachment-actions[open]>summary{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent-text)}
+.task-attachment-options{position:absolute;inset-inline-end:0;top:calc(100% + 4px);box-sizing:border-box;width:156px;padding:4px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 24px #30283b38}
+.task-attachment-actions.opens-above>.task-attachment-options{top:auto;bottom:calc(100% + 4px)}
+.task-attachment-options>.secondary-button{display:block;width:100%;min-height:37px;padding:7px 10px;border:0;border-radius:6px;background:transparent;font-size:13px;color:var(--ink);text-align:start}
+.task-attachment-options>.secondary-button:hover,.task-attachment-options>.secondary-button:focus-visible{background:var(--accent-soft);color:var(--accent-text)}

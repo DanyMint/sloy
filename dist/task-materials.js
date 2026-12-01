@@ -81,8 +81,10 @@ function filePath(link,source){
 const formAttachments=new WeakMap();
 export const getTaskAttachments=form=>[...(formAttachments.get(form)||[])];
 
-export function initTaskMaterials(form,initialAttachments=[]){
- const list=form.querySelector('#task-attachment-list');
+export function initTaskMaterials(form,initialAttachments=[],signal){
+ const list=form.querySelector('#task-attachment-list'),dialog=form.closest('dialog');
+ const heading=form.querySelector('[data-task-panel="main"] .task-editor-heading');
+ const footer=form.querySelector('[data-task-panel="main"] .task-editor-footer');
  const entries=[...initialAttachments];
  formAttachments.set(form,entries);
  const editor=form.querySelector('#task-link-editor'),url=form.querySelector('#task-link-url'),label=form.querySelector('#task-link-label');
@@ -92,6 +94,35 @@ export function initTaskMaterials(form,initialAttachments=[]){
  let editingPath=null;
  addFile.hidden=!native;
  const targetOf=link=>link.url?.href||filePath(link,source.value);
+ const openActions=()=>list.querySelector('.task-attachment-actions[open]');
+ function positionActions(){
+  const actions=openActions();
+  if(!actions)return;
+  const trigger=actions.querySelector('summary').getBoundingClientRect();
+  const menu=actions.querySelector('.task-attachment-options');
+  const frame=dialog.getBoundingClientRect();
+  const top=Math.max(0,frame.top,getComputedStyle(heading).position==='sticky'?heading.getBoundingClientRect().bottom:0);
+  const bottom=Math.min(innerHeight,frame.bottom,getComputedStyle(footer).position==='sticky'?footer.getBoundingClientRect().top:innerHeight);
+  if(trigger.bottom<=top||trigger.top>=bottom){actions.open=false;return;}
+  const below=bottom-trigger.bottom-8,above=trigger.top-top-8;
+  const opensAbove=below<menu.scrollHeight+2&&above>below;
+  actions.classList.toggle('opens-above',opensAbove);
+  menu.style.maxHeight=Math.max(0,opensAbove?above:below)+'px';
+ }
+ dialog.addEventListener('scroll',positionActions,{signal,passive:true});
+ window.addEventListener('resize',positionActions,{signal});
+ form.addEventListener('pointerdown',event=>{
+  const actions=openActions();
+  if(actions&&!actions.contains(event.target))actions.open=false;
+ });
+ form.addEventListener('keydown',event=>{
+  const actions=openActions();
+  if(event.key!=='Escape'||!actions)return;
+  event.preventDefault();
+  event.stopPropagation();
+  actions.open=false;
+  actions.querySelector('summary').focus();
+ });
  function render(){
   list.replaceChildren();
   const attachments=new Map();
@@ -108,6 +139,7 @@ export function initTaskMaterials(form,initialAttachments=[]){
    const actions=document.createElement('details'),trigger=document.createElement('summary'),buttons=document.createElement('div');
    actions.className='task-attachment-actions';
    actions.setAttribute('name','task-attachment-actions');
+   actions.addEventListener('toggle',positionActions);
    trigger.className='icon-button';trigger.textContent='⋯';
    trigger.setAttribute('aria-label','Действия для «'+nameOf(link,path)+'»');
    buttons.className='task-attachment-options';

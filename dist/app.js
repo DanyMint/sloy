@@ -1,6 +1,6 @@
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
 import {initVimProjectTree} from './vim-project-tree.js';
-import {initVimNavigation,readVimPreference,saveVimPreference,vimHelpHTML,vimMenuKey,vimTaskTargets} from './vim-navigation.js';
+import {initVimNavigation,VIM_HELP_BUTTON_KEY,readVimHelpButton,saveVimHelpButton,vimHelpHTML,vimMenuKey,vimTaskTargets} from './vim-navigation.js';
 import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js';
 import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
@@ -38,7 +38,7 @@ const query=new URLSearchParams(location.search);
 let type=['day','week','quarter','year'].includes(query.get('view'))?query.get('view'):query.get('view')==='month'?'quarter':'day';
 if(query.get('page')==='diary')type='day';
 let anchor=/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')||'')&&!Number.isNaN(dateOf(query.get('date')).getTime())?query.get('date'):today();
-let timeFormat=readTimeFormat(),vimEnabled=readVimPreference();
+let timeFormat=readTimeFormat(),vimHelpButton=readVimHelpButton();
 let weeklyView=readWeeklyView(),weeklyScope='all';
 let search='',filter='all',toastTimer,editingId=null;
 let page=['today','planner','zones','projects','areas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
@@ -55,7 +55,7 @@ try{for(const key of Object.keys(collectionViews))if(localStorage.getItem('kontu
 const desktopTasks={selection:new Set(),modes:new Map()};
 const desktopPointer=matchMedia('(any-pointer: fine)');
 const undoHistory=createUndoHistory();
-const collectionContext=()=>({page,entityId,layout:scopeLayouts[entityId]||'table',desktopTasks:desktopPointer.matches||vimEnabled?desktopTasks:null,selection:desktopTasks.selection,vim:vimEnabled,drag:desktopPointer.matches});
+const collectionContext=()=>({page,entityId,layout:scopeLayouts[entityId]||'table',desktopTasks,selection:desktopTasks.selection,vim:true,drag:desktopPointer.matches});
 function navigatePage(next,id=''){vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page=next;entityId=id;history.replaceState(null,'','?page='+page+(id?'&entity='+encodeURIComponent(id):'')+'&view='+type+'&date='+(page==='habits'?logDate:page==='analytics'?analyticsContext.anchor:anchor));render();window.scrollTo({top:0,behavior:'instant'});}
 const projectCatalog=()=>page==='projects'&&!entityId;
 function renderSidebar(){
@@ -75,13 +75,13 @@ function render(){
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки'}[page])+' — Sloy';
  if(page==='today')$('#today-view').innerHTML=todayHTML(state);
  else if(page==='planner')renderPlanner();
- else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderWeeklyViewSetting();renderTimeFormat();$('#vim-navigation').checked=vimEnabled;}
+ else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderWeeklyViewSetting();renderTimeFormat();}
  else if(wellnessPage())renderWellness();
  else if(['projects','areas'].includes(page)){
   $('#collection-view').innerHTML=scopeHTML(state,collectionContext());
   if(desktopTasks.selection.size){
    const rowIds=new Set(scopeTaskRows().map(row=>row.dataset.taskId));
-   for(const id of desktopTasks.selection)if(!rowIds.has(id)&&!(vimEnabled&&isVimScopeTask(state.tasks.find(task=>task.id===id))))desktopTasks.selection.delete(id);
+   for(const id of desktopTasks.selection)if(!rowIds.has(id)&&!isVimScopeTask(state.tasks.find(task=>task.id===id)))desktopTasks.selection.delete(id);
   }
  }
  restoreSections();
@@ -435,7 +435,6 @@ document.addEventListener('click',event=>{
   else if(action==='show-vim-help')showVimHelp(true);
   else if(action==='cycle-scope-subtasks'){
    vim.endRange();
-   if(!vimEnabled)desktopTasks.selection.clear();
    desktopTasks.modes.set(id,((desktopTasks.modes.get(id)||0)+1)%3);
    render();
    [...document.querySelectorAll('[data-action="cycle-scope-subtasks"]')].find(item=>item.dataset.id===id)?.focus({preventScroll:true});
@@ -531,9 +530,9 @@ document.addEventListener('input',event=>{const {id,value}=event.target;
   else if(id==='reflection'){const p=current();editDayField(p.key+':reflection',next=>{getPlan(next,p).reflection=value;});}
 });
 document.addEventListener('change',event=>{const {id,value}=event.target;
-  if(id==='vim-navigation'){
-   if(saveVimPreference(event.target.checked))vimEnabled=event.target.checked;else toast('Не удалось сохранить режим навигации.');
-   event.target.checked=vimEnabled;
+  if(id==='vim-help-button'){
+   if(saveVimHelpButton(event.target.checked))vimHelpButton=event.target.checked;else toast('Не удалось сохранить настройку кнопки справки.');
+   renderVimHelpButton();
   }else if(event.target.name==='time-format'){if(saveTimeFormat(value))timeFormat=value;else toast('Не удалось сохранить формат времени.');renderTimeFormat();}
   else if(event.target.name==='weekly-source-view'){const next=normalizeWeeklyView(value);if(saveWeeklyView(next)){weeklyView=next;toast('Вид недельного списка сохранён');}else toast('Не удалось сохранить вид списка в этом браузере.');renderWeeklyViewSetting();}
   else if(event.target.dataset.kanbanMove){try{const next=moveKanbanTask(state,event.target.dataset.kanbanMove,value,today(),null,undefined,entityId);persist();render();toast(next?'Выполнено. Следующий экземпляр — '+dateFormat(next.due):'Карточка перемещена');}catch(e){toast(e.message);}}
@@ -549,12 +548,21 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
   else if(id==='plan-capacity'){getPlan(state,current()).capacity=Math.min(8760,Math.max(0,Number(value)||0));persist();render();}
 });
 modal.addEventListener('click',event=>{if(event.target===modal){const r=modal.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeModal();}});
+function renderVimHelpButton(){
+ $('#sidebar-vim-help').hidden=!vimHelpButton;
+ $('#vim-help-button').checked=vimHelpButton;
+}
+
 window.addEventListener('storage',event=>{
+ if(event.key===VIM_HELP_BUTTON_KEY||event.key===null){
+  vimHelpButton=readVimHelpButton();
+  renderVimHelpButton();
+ }
  if(event.key===STORAGE_KEY&&event.newValue){
   try{
    state=validateBackup(JSON.parse(event.newValue));undoHistory.rebase(state,{reset:true});
    const focused=document.activeElement;
-   const typing=vimEnabled&&modal.open&&modal.contains(focused)&&
+   const typing=modal.open&&modal.contains(focused)&&
     focused.matches('textarea,input:not([type=checkbox],[type=radio]),[contenteditable]');
    if(!typing||!(taskModalOrigin||$('#task-form')&&(editingTaskContext||!editingId)))closeModal();
    render();toast('Данные обновлены в другой вкладке');
@@ -567,7 +575,7 @@ document.addEventListener('keydown',event=>{
  const active=document.activeElement,menu=active?.closest('[data-weekly-menu],#task-filter-menu');
  if(menu?.open){
   menu.open=false;menu.querySelector('summary')?.focus();
-  if(vimEnabled)event.preventDefault();
+  event.preventDefault();
  }else closeWeeklyMenus();
 });
 function scopeDestination(kind,id){
@@ -681,7 +689,7 @@ function undoChange(){
  toast(entry.message||'Последнее изменение отменено');
 }
 window.addEventListener('keydown',event=>{
- if(!undoHistory.available||window.nativeSloy?.canWrite===false||event.defaultPrevented||event.repeat||(!event.ctrlKey&&!event.metaKey)||event.shiftKey||event.altKey||(event.code!=='KeyZ'&&(vimEnabled||event.key.toLowerCase()!=='z'))||event.target.closest?.('textarea,[contenteditable],input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit])'))return;
+ if(!undoHistory.available||window.nativeSloy?.canWrite===false||event.defaultPrevented||event.repeat||(!event.ctrlKey&&!event.metaKey)||event.shiftKey||event.altKey||event.code!=='KeyZ'||event.target.closest?.('textarea,[contenteditable],input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit])'))return;
  event.preventDefault();
  event.stopImmediatePropagation();
  undoChange();
@@ -753,7 +761,7 @@ function commitTaskChange(candidate,options){
 
 function openExistingTask(id,context){
  if(!taskAccess(context)||!state.tasks.some(task=>task.id===id))return;
- const fromVimList=vimEnabled&&context.origin?.closest('[data-vim-list]');
+ const fromVimList=context.origin?.closest('[data-vim-list]');
  showTask(id,{context:context.ids?context:fromVimList?{...context,ids:[id]}:null});
 }
 
@@ -907,7 +915,6 @@ function executeTaskMenu(command,context){
 }
 
 function taskMenuShortcut(command,context){
- if(!vimEnabled)return;
  const action=command.id==='toggle-done'?'complete':command.id;
  const {ids,usesSelection}=vimTaskTargets(action,context.rowId,desktopTasks.selection);
  if(ids.length!==context.ids.length||ids.some(id=>!context.ids.includes(id))||command.done&&usesSelection)return;
@@ -918,7 +925,7 @@ const closeTaskMenu=initTaskContextMenu({describe:describeTaskMenu,execute:execu
  shortcut:taskMenuShortcut,onOpen:()=>vim.resetPrefix()});
 
 function focusCollection(id){
- if(vim.focusList(id)||!vimEnabled)return;
+ if(vim.focusList(id))return;
  const heading=$('#collection-view h1');
  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
 }
@@ -968,7 +975,7 @@ function runVimCommand(command,row,options){
 }
 
 const vimTree=initVimProjectTree({
- enabled:()=>vimEnabled,toggle:toggleTree,
+ toggle:toggleTree,
  reveal:()=>{
   if(matchMedia('(max-width:680px)').matches){
    if(!projectCatalog())navigatePage('projects');
@@ -996,7 +1003,7 @@ const vimTree=initVimProjectTree({
 });
 
 const vim=initVimNavigation({
- enabled:()=>vimEnabled,scope:()=>JSON.stringify([page,entityId]),
+ scope:()=>JSON.stringify([page,entityId]),
  selection:()=>desktopTasks.selection,setSelection:ids=>{desktopTasks.selection=ids;},
  run:runVimCommand,help:showVimHelp,search:searchWorkspace,hint:$('#vim-prefix-hint'),explorer:vimTree,
  navigate:destination=>{
@@ -1005,6 +1012,7 @@ const vim=initVimNavigation({
  }
 });
 
+renderVimHelpButton();
 enableHabitHold(openHabitEntry);
 enableTaskSwipe({canComplete:(id,row)=>window.nativeSloy?.canWrite!==false&&!row.closest('[data-vault-readonly]')&&canSwipeTask(state,state.tasks.find(t=>t.id===id)),onComplete:id=>changeTaskDone(id,true)});
 render();

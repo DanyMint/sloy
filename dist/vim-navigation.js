@@ -1,4 +1,4 @@
-const preferenceKey='sloy-vim-navigation';
+export const VIM_HELP_BUTTON_KEY='sloy-vim-help-button';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
 const interactive='button,a[href],summary,[role="button"],[role="link"],[role="checkbox"]';
 const customControl='[role="combobox"],[role="listbox"],[role="slider"],[role="spinbutton"],[role="tab"],[role="grid"],[role="tree"],[data-vim-ignore]';
@@ -34,12 +34,12 @@ const movement=new Set(['up','down','left','right','first','last']);
 const groupCommands=new Set(['move','plan','complete']);
 const visible=node=>!!node?.getClientRects().length&&!node.closest('[inert]');
 
-export function readVimPreference(){
- try{return localStorage.getItem(preferenceKey)==='on';}catch{return false;}
+export function readVimHelpButton(){
+ try{return localStorage.getItem(VIM_HELP_BUTTON_KEY)!=='off';}catch{return true;}
 }
 
-export function saveVimPreference(enabled){
- try{localStorage.setItem(preferenceKey,enabled?'on':'off');return true;}catch{return false;}
+export function saveVimHelpButton(enabled){
+ try{localStorage.setItem(VIM_HELP_BUTTON_KEY,enabled?'on':'off');return true;}catch{return false;}
 }
 
 export function vimMenuKey(id){
@@ -94,10 +94,10 @@ export function rangeSelection(ids,anchor,end,base){
  return new Set([...base,...ids.slice(Math.min(first,last),Math.max(first,last)+1)]);
 }
 
-export function initVimNavigation({enabled,scope,selection,setSelection,run,navigate,help,search,hint,explorer}){
+export function initVimNavigation({scope,selection,setSelection,run,navigate,help,search,hint,explorer}){
  const activeByScope=new Map(),settingsDrafts=new WeakMap();
  let range=null,prefix='',timer;
- const list=()=>enabled()?document.querySelector('#collection-view:not([hidden]) [data-vim-list]'):null;
+ const list=()=>document.querySelector('#collection-view:not([hidden]) [data-vim-list]');
  const rows=()=>[...list()?.querySelectorAll(rowsSelector)||[]].filter(visible);
  const resetPrefix=()=>{
   prefix='';clearTimeout(timer);hint.hidden=true;
@@ -193,7 +193,6 @@ export function initVimNavigation({enabled,scope,selection,setSelection,run,navi
  window.addEventListener('blur',resetPrefix);
  document.addEventListener('compositionstart',resetPrefix);
  document.addEventListener('toggle',event=>{
-  if(!enabled())return;
   if(event.target.open&&event.target.matches('dialog,[data-weekly-menu],#task-filter-menu'))resetPrefix();
   if(event.target.matches('details')&&list()?.contains(event.target))refresh(null);
  },true);
@@ -202,7 +201,6 @@ export function initVimNavigation({enabled,scope,selection,setSelection,run,navi
   main.tabIndex=-1;main.focus({preventScroll:true});
  };
  document.addEventListener('keydown',event=>{
-  if(!enabled())return;
   const {target}=event,command=vimKey(event,prefix),wasPrefixed=prefix;
   if([...document.querySelectorAll(layers)].some(visible)){
    if(command==='escape'&&target.matches('.task-destination-picker input[type="search"]')){

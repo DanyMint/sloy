@@ -88,21 +88,29 @@ export function initTaskMaterials(form,initialAttachments=[]){
  const editor=form.querySelector('#task-link-editor'),url=form.querySelector('#task-link-url'),label=form.querySelector('#task-link-label');
  const source=form.querySelector('#edit-source'),toggle=form.querySelector('[data-task-link-toggle]');
  const addFile=form.querySelector('[data-task-add-file]'),error=form.querySelector('#task-material-error');
- const native=window.nativeSloy;
+ const native=window.nativeSloy,saveLink=form.querySelector('[data-task-link-insert]');
+ let editingPath=null;
  addFile.hidden=!native;
+ const targetOf=link=>link.url?.href||filePath(link,source.value);
  function render(){
   list.replaceChildren();
   const attachments=new Map();
   for(const [index,value] of entries.entries()){
    const link=materialLinks(value)[0];
    if(!link)continue;
-   const path=link.url?.href||filePath(link,source.value);
+   const path=targetOf(link);
    if(!path)continue;
    if(!attachments.has(path))attachments.set(path,{link,indices:[]});
    attachments.get(path).indices.push(index);
   }
   for(const [path,{link,indices}] of attachments){
-   const row=document.createElement('li'),open=document.createElement(native?'button':'a'),remove=document.createElement('button');
+   const row=document.createElement('li'),open=document.createElement(native?'button':'a');
+   const actions=document.createElement('details'),trigger=document.createElement('summary'),buttons=document.createElement('div');
+   actions.className='task-attachment-actions';
+   actions.setAttribute('name','task-attachment-actions');
+   trigger.className='icon-button';trigger.textContent='⋯';
+   trigger.setAttribute('aria-label','Действия для «'+nameOf(link,path)+'»');
+   buttons.className='task-attachment-options';
    open.className='task-attachment-name';
    if(native){
     open.type='button';
@@ -111,28 +119,42 @@ export function initTaskMaterials(form,initialAttachments=[]){
      catch(e){error.textContent=String(e);}
     };
    }else if(link.url){open.href=path;open.target='_blank';open.rel='noopener noreferrer';}
-   const name=link.label||(link.url?link.address:path.split('/').at(-1));
-   open.textContent=name;
+   open.textContent=nameOf(link,path);
    const detail=document.createElement('small');
    detail.textContent=link.url?.hostname||path;
    open.append(detail);
-   remove.type='button';remove.className='icon-button';remove.textContent='×';
-   remove.setAttribute('aria-label','Убрать вложение «'+name+'»');
-   remove.onclick=()=>{
+   function action(text,run){
+    const button=document.createElement('button');
+    button.type='button';button.className='secondary-button';button.textContent=text;
+    button.onclick=()=>{actions.open=false;run();};
+    buttons.append(button);
+   }
+   if(link.url)action('Изменить',()=>showLink(true,link,path));
+   action('Убрать',()=>{
     for(const index of indices.reverse())entries.splice(index,1);
+    if(editingPath===path)showLink(false);
     render();toggle.focus();
-   };
-   row.append(open,remove);list.append(row);
+   });
+   actions.append(trigger,buttons);
+   row.append(open,actions);list.append(row);
   }
   list.hidden=attachments.size===0;
+ }
+ function nameOf(link,path){
+  return link.label||(link.url?link.address:path.split('/').at(-1));
  }
  function appendLink(text){
   if(!entries.includes(text))entries.push(text);
   render();
  }
- function showLink(open){
+ function showLink(open,link,path=null){
+  editingPath=path;
   editor.hidden=!open;
-  toggle.setAttribute('aria-expanded',String(open));
+  toggle.setAttribute('aria-expanded',String(open&&!path));
+  url.value=link?.address||'';
+  label.value=link?.label||'';
+  saveLink.textContent=path?'Сохранить ссылку':'Добавить ссылку';
+  error.textContent='';
   (open?url:toggle).focus();
   if(open&&matchMedia('(max-width:650px)').matches)editor.scrollIntoView({block:'nearest'});
  }
@@ -141,13 +163,22 @@ export function initTaskMaterials(form,initialAttachments=[]){
   if(!address){error.textContent='Введите ссылку HTTP или HTTPS.';url.focus();return;}
   const name=label.value.trim().replace(/[[\]\r\n]/g,' ');
   const href=address.href.replace(/[()]/g,char=>encodeURIComponent(char));
-  appendLink(name?'['+name+']('+href+')':href);
-  error.textContent='';url.value='';label.value='';
+  const entry=name?'['+name+']('+href+')':href;
+  if(editingPath){
+   const indices=[];
+   for(const [index,value] of entries.entries()){
+    const link=materialLinks(value)[0];
+    if(link&&targetOf(link)===editingPath)indices.push(index);
+   }
+   for(const index of indices.slice(1).reverse())entries.splice(index,1);
+   entries[indices[0]]=entry;
+   render();
+  }else appendLink(entry);
   showLink(false);
  }
  toggle.onclick=()=>showLink(editor.hidden);
- form.querySelector('[data-task-link-cancel]').onclick=()=>{error.textContent='';showLink(false);};
- form.querySelector('[data-task-link-insert]').onclick=insertLink;
+ form.querySelector('[data-task-link-cancel]').onclick=()=>showLink(false);
+ saveLink.onclick=insertLink;
  editor.addEventListener('keydown',event=>{
   if(event.key!=='Enter'||event.target.tagName!=='INPUT')return;
   event.preventDefault();insertLink();

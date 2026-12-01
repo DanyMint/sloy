@@ -209,3 +209,8 @@
  #task-form [data-task-panel="main"] .task-editor-heading{position:sticky;top:0;padding:12px 0 6px;background:var(--surface);z-index:1}
  #task-form [data-task-panel="main"] .task-editor-footer{position:sticky;bottom:0;padding:10px 0 max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface);z-index:1}
 }
+.task-attachment-actions>summary{display:grid;place-items:center;cursor:pointer;list-style:none}
+.task-attachment-actions>summary::-webkit-details-marker{display:none}
+#task-attachment-list li:has(.task-attachment-actions[open]){align-items:start}
+.task-attachment-options{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.task-attachment-options button{min-height:36px;text-align:start}

@@ -3,9 +3,27 @@ import assert from 'node:assert/strict';
 import {normalizeState,projectPathDraft,saveProject} from '../dist/domain.js';
 import {workspaceSearchKey,workspaceSearchResults} from '../dist/workspace-search.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
-import {rangeSelection,recoverActiveId,vimHelpHTML,vimKey,vimMenuKey,vimTaskTargets} from '../dist/vim-navigation.js';
+import {rangeSelection,readVimHelpButton,recoverActiveId,saveVimHelpButton,vimHelpHTML,vimKey,vimMenuKey,vimTaskTargets} from '../dist/vim-navigation.js';
 
 const key=(code,key,extra={})=>({code,key,...extra});
+
+test('the sidebar help button defaults to visible independently of the old Vim preference',t=>{
+ const storage=new Map([['sloy-vim-navigation','off']]);
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ t.after(()=>{
+  if(previous)Object.defineProperty(globalThis,'localStorage',previous);
+  else Reflect.deleteProperty(globalThis,'localStorage');
+ });
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+  getItem:key=>storage.get(key)??null,
+  setItem:(key,value)=>storage.set(key,value)
+ }});
+ assert.equal(readVimHelpButton(),true);
+ assert.equal(saveVimHelpButton(false),true);
+ assert.equal(readVimHelpButton(),false);
+ assert.equal(saveVimHelpButton(true),true);
+ assert.equal(readVimHelpButton(),true);
+});
 
 test('physical letter keys work in either layout and only shifted G goes to the end',()=>{
  assert.equal(vimKey(key('KeyJ','о')),'down');

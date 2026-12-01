@@ -2,7 +2,7 @@ const treeSelector='#sidebar-tree,#zones-tree';
 const rowSelector='[data-tree-open]';
 const shown=node=>!!node?.getClientRects().length&&!node.closest('[inert]');
 
-export function initVimProjectTree({enabled,reveal,toggle,create}){
+export function initVimProjectTree({reveal,toggle,create}){
  const cursors=new Map();
  const treeOf=target=>target?.closest(treeSelector);
  const rows=tree=>[...tree.querySelectorAll(rowSelector)].filter(shown);
@@ -15,7 +15,7 @@ export function initVimProjectTree({enabled,reveal,toggle,create}){
  }
  function snapshot(){
   const target=document.activeElement,tree=treeOf(target);
-  if(!enabled()||!tree)return null;
+  if(!tree)return null;
   return {id:tree.id,key:target.closest(rowSelector)?.dataset.key||cursors.get(tree.id)};
  }
  function restore(saved){
@@ -47,7 +47,7 @@ export function initVimProjectTree({enabled,reveal,toggle,create}){
  }
  document.addEventListener('focusin',event=>{
   const row=event.target.closest(rowSelector),tree=treeOf(row);
-  if(enabled()&&tree)cursors.set(tree.id,row.dataset.key);
+  if(tree)cursors.set(tree.id,row.dataset.key);
  });
  return {active:target=>!!treeOf(target),enter,run,snapshot,restore,focus};
 }

@@ -1,3 +1,4 @@
+import {maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {addDays,today} from './model.js';
 import {validDay} from './wellness.js';
 
@@ -60,8 +61,8 @@ export function initQuickTask(form,{projects,context,submit,details}){
  const selected=new Map();
  let options=[],active=0;
  const command=()=>input.value.match(/(?:^|\s)([@#])(?:"([^"]*)|([^\s@#"]*))$/u);
- function read(){
-  const parsed=parseQuickTask(input.value,projects);
+ function read(value){
+  const parsed=parseQuickTask(value,projects);
   return {...parsed,due:parsed.due||selected.get('@')?.id||'',projectId:parsed.projectId??selected.get('#')?.id};
  }
  function renderContext(){
@@ -131,17 +132,33 @@ export function initQuickTask(form,{projects,context,submit,details}){
    input.focus();
   };
  }
- function apply(action){
-  try{action(read());}catch(errorValue){error.textContent=errorValue.message;}
+ let pending=false,revision=0;
+ input.addEventListener('input',()=>revision++);
+ async function apply(action,requireTitle=false){
+  if(pending)return;
+  const initial=input.value,startRevision=revision;
+  try{
+   const {title,links,marker}=maskQuickLinks(initial);
+   const data=read(title);
+   if(requireTitle&&!data.title)throw new Error('Введите название.');
+   if(!links.length){action(data);return;}
+   pending=true;
+   error.textContent='Получаем заголовок страницы…';
+   const result=await resolveQuickLinks(data,links,marker);
+   if(!form.isConnected||!form.closest('dialog').open||input.value!==initial||startRevision!==revision)return;
+   error.textContent='';
+   action(result);
+  }catch(errorValue){error.textContent=errorValue.message;}
+  finally{
+   pending=false;
+   if(error.textContent==='Получаем заголовок страницы…')error.textContent='';
+  }
  }
  form.querySelector('[data-quick-details]').onclick=()=>apply(details);
  form.onsubmit=event=>{
   event.preventDefault();
   if(!menu.hidden&&options.length){choose(options[active]);return;}
-  apply(data=>{
-   if(!data.title)throw new Error('Введите название.');
-   submit(data);
-  });
+  apply(submit,true);
  };
  renderContext();
  input.focus();

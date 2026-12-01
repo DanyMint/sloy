@@ -276,3 +276,38 @@ fn old_index_schema_is_upgraded_and_rebuilt_from_markdown() {
     assert!(report.full);
     assert_eq!(report.knowledge_by_type["2026-11-01"]["quotes"], 1);
 }
+
+#[test]
+fn task_notes_are_indexed_and_attachments_stay_out_of_the_index() {
+    let dir = tempdir().unwrap();
+    let fs = DiskFs::new(dir.path()).unwrap();
+    let mut db = database(&dir.path().join("index.sqlite")).unwrap();
+    let cfg = Folders::default();
+    fs.write("Tasks/task-one.md", b"task note").unwrap();
+    fs.write("Attachments/file.md", b"attached text").unwrap();
+    let first = scan(&fs, &mut db, &cfg, false, true).unwrap();
+    assert_eq!(first.documents.len(), 1);
+    assert_eq!(first.documents[0].path, "Tasks/task-one.md");
+
+    fs.write("Tasks/task-one.md", b"externally changed note")
+        .unwrap();
+    let changed = scan(&fs, &mut db, &cfg, false, false).unwrap();
+    assert_eq!(changed.documents.len(), 1);
+    assert_eq!(changed.documents[0].text, "externally changed note");
+
+    fs.trash("Tasks/task-one.md").unwrap();
+    let deleted = scan(&fs, &mut db, &cfg, false, false).unwrap();
+    assert_eq!(deleted.deleted_paths, ["Tasks/task-one.md"]);
+    assert!(Folders {
+        attachments: "Tasks/Files".into(),
+        ..cfg.clone()
+    }
+    .validate()
+    .is_err());
+    assert!(Folders {
+        attachments: "../Files".into(),
+        ..cfg
+    }
+    .validate()
+    .is_err());
+}

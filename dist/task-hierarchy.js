@@ -15,3 +15,11 @@ export function plannedTaskHours(items,tasks){
  const covered=new Set(items.flatMap(task=>tasks?taskAncestors(task,index).map(parent=>parent.id):task.ancestorTaskIds||[]));
  return items.reduce((sum,item)=>sum+(covered.has(item.id)?0:Number(item.estimate)||0),0);
 }
+
+export const TASKS_FOLDER='Tasks';
+
+export function taskNotePath(id){
+ const filename=/^[a-zA-Z0-9_-]{1,150}$/.test(id)?'task-'+id:'task-~'+Array.from(new TextEncoder().encode(id),byte=>byte.toString(16).padStart(2,'0')).join('');
+ if(filename.length>235)throw new Error('Слишком длинный ID задачи.');
+ return TASKS_FOLDER+'/'+filename+'.md';
+}

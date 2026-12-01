@@ -1,4 +1,5 @@
 mod android_fs;
+mod attachments;
 use serde::{Deserialize, Serialize};
 use sloy_core::{
     storage::{self, Changes, Folders, VaultFs},
@@ -226,6 +227,17 @@ fn open_obsidian(app: tauri::AppHandle, url: String) -> Result<(), String> {
     }
     app.opener().open_url(url, None::<&str>).map_err(error)
 }
+#[tauri::command]
+async fn task_link_html(url: String) -> Option<String> {
+    sloy_core::page_preview::page_html(&url).await
+}
+#[tauri::command]
+fn open_task_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Поддерживаются ссылки HTTP и HTTPS".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(error)
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -274,6 +286,10 @@ pub fn run() {
             vault_commit,
             syncthing_sync,
             vault_recovery,
+            attachments::pick_task_attachment,
+            attachments::open_task_attachment,
+            task_link_html,
+            open_task_link,
             open_obsidian
         ])
         .run(tauri::generate_context!())

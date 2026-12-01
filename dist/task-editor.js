@@ -1,3 +1,4 @@
+import {initTaskMaterials} from './task-materials.js';
 import {recurrenceLabel} from './recurrence.js';
 
 const completeLabel=value=>value?new Date(value+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}):'';
@@ -6,6 +7,7 @@ export function initTaskEditor(form){
  const get=selector=>form.querySelector(selector);
  const panels=[...form.querySelectorAll('[data-task-panel]')];
  const modal=form.closest('dialog'),signal=editorSignal(modal);
+ initTaskMaterials(form);
  const title=get('#edit-title');
  const parent=get('#edit-task-parent'),status=get('#edit-status'),completed=get('#edit-completed');
  const filterButtons=[...form.querySelectorAll('[data-parent-filter]')];
@@ -76,6 +78,7 @@ export function initTaskEditor(form){
    if(!choice||choice.closest('.task-parent-option').hidden)return;
    const row=choice.closest('label');
    parent.value=choice.value;
+   form.dataset.parentChanged='true';
    get('#task-parent-name').textContent=row.querySelector('strong').textContent;
    get('#task-parent-path').textContent=row.querySelector('small').textContent;
   }else if(current==='status'){
@@ -112,7 +115,7 @@ export function initTaskEditor(form){
   if(event.target===search)updateParents();
  });
  form.addEventListener('submit',event=>{
-  if(current==='main')return;
+  if(current==='main'&&!form.dataset.copyingAttachment)return;
   event.preventDefault();
   event.stopPropagation();
  });

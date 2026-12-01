@@ -6,13 +6,13 @@ import {setTaskStatus,materializeRepeats} from '../../dist/domain.js';
 import {analyticsRows,metricOptions} from '../../.native-web/analytics.js';
 
 const path='Tasks/task-daily.md';
-const source={path,hash:'old',text:'---\nsloy_type: task\nsloy_id: daily\ntitle: Daily\nstatus: todo\ndue: 2026-11-01\nsloy_checkbox_due: 2026-11-01\nrecurrence: daily\nrepeat_from: completion\nattachments: ["[[Attachments/report.pdf]]"]\n---\n<!-- sloy:task:start -->\n- [ ] Daily 📅 2026-11-01 ^daily\n<!-- sloy:task:end -->\n'};
+const source={path,hash:'old',text:'---\nsloy_type: task\nsloy_id: daily\ntitle: Daily\nstatus: todo\ndue: 2026-11-01\nrecurrence: daily\nrepeat_from: completion\nattachments: ["[[Attachments/report.pdf]]"]\n---\n'};
 function apply(files,changes){
  for(const file of changes.writes)files.set(file.path,{...file,hash:file.text});
  for(const file of changes.deletes)files.delete(file.path);
 }
 
-test('recurrence is deterministic and carries description without an active Obsidian Tasks rule',()=>{
+test('recurrence is deterministic and copies attachment Properties without duplicating the task in the body',()=>{
  const decoded=decodeVault([source]);
  const left=structuredClone(decoded.state),right=structuredClone(decoded.state);
  const first=setTaskStatus(left,'daily','done','2026-11-01');
@@ -27,17 +27,17 @@ test('recurrence is deterministic and carries description without an active Obsi
  const read=decodeVault([...files.values()]).state;
  assert.equal(read.tasks.length,2);
  assert.equal(read.tasks.find(t=>t.id===first.id).previousOccurrenceId,'daily');
- for(const file of files.values())assert.doesNotMatch(file.text,/🔁/);
+ for(const file of files.values())assert.equal(file.text.split('\n---\n')[1],'');
 });
 
-test('Obsidian completion and due changes synchronize without overwriting the next occurrence',async()=>{
+test('external completion and due Properties synchronize without overwriting the next occurrence',async()=>{
  const files=new Map([[path,source]]);
  const engine=new VaultEngine({
   scan:async()=>({full:true,documents:[...files.values()],knowledge:{}}),
   commit:async changes=>apply(files,changes)
  },{today:()=> '2026-11-03'});
  await engine.reconcile();
- const external={...source,hash:'external',text:source.text.replace('- [ ] Daily 📅 2026-11-01','- [x] Daily 📅 2026-11-02 ✅ 2026-11-03')};
+ const external={...source,hash:'external',text:source.text.replace('status: todo\ndue: 2026-11-01','status: done\ndue: 2026-11-02\ncompleted_at: 2026-11-03')};
  files.set(path,external);
  await engine.reconcile();
  const original=engine.state.tasks.find(task=>task.id==='daily');

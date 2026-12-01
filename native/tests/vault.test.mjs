@@ -5,18 +5,17 @@ import {validateBackup,comparison,freezePlan,period,getPlan} from '../../dist/mo
 import {setTaskParent,setTaskStatus,compareTaskListOrder,rememberTaskListOrder,reorderTaskList,reorderAreas} from '../../dist/domain.js';
 const document=(path,text)=>({path,text,hash:'hash-'+path});
 function taskDocument(id,title,parent='',description='',properties=''){
- return document('Tasks/task-'+id+'.md','---\nsloy_type: task\nsloy_id: '+id+'\ntitle: '+title+'\nparent: '+JSON.stringify(parent)+'\nstatus: todo\n'+properties+'---\n<!-- sloy:task:start -->\n- [ ] '+title+
- (properties.includes('due: 2026-11-01')?' 📅 2026-11-01':'')+' ^'+id+'\n<!-- sloy:task:end -->\n'+(description?'\n'+description+'\n':''));
+ return document('Tasks/task-'+id+'.md','---\nsloy_type: task\nsloy_id: '+id+'\ntitle: '+title+'\nparent: '+JSON.stringify(parent)+'\nstatus: todo\n'+properties+'---\n'+(description?'\n'+description+'\n':''));
 }
 const fixture=()=>[
  document('Areas/Work.md','---\nsloy_type: area\nsloy_id: work\nname: Работа\ncustom: keep-me\n---\n# Работа\n\nСвободный текст.\n'),
  document('Projects/Root.md','---\nsloy_type: project\nsloy_id: root\nname: Большая цель\nparent: "[[Areas/Work]]"\n---\n# Большая цель\n'),
  document('Projects/Child.md','---\nsloy_type: project\nsloy_id: child\nname: Квартальная цель\nparent: "[[Projects/Root]]"\n---\n# Квартальная цель\n\n- [ ] Свободный чекбокс проекта\n'),
- taskDocument('abc123','Сделать шаг','[[Projects/Child]]','Свободный текст перед.\n\n[[Attachments/Документ.pdf]]\n\nСвободный текст после.\n\n~~~md\n- [ ] Это пример, не задача\n~~~','custom: keep-task\nestimate: 2\ndue: 2026-11-01\nsloy_checkbox_due: 2026-11-01\n')];
+ taskDocument('abc123','Сделать шаг','[[Projects/Child]]','Свободный текст перед.\n\n[[Attachments/Документ.pdf]]\n\nСвободный текст после.\n\n~~~md\n- [ ] Это пример, не задача\n~~~','custom: keep-task\nestimate: 2\ndue: 2026-11-01\n')];
 
 const apply=(docs,changes)=>{const map=new Map(docs.map(d=>[d.path,d]));for(const p of changes.deletes)map.delete(p.path);for(const w of changes.writes)map.set(w.path,{...w,hash:'new-'+w.path});return [...map.values()];};
 test('task notes decode ownership; prose and unrelated checkboxes stay outside the task index',()=>{const d=decodeVault(fixture());assert.equal(d.state.tasks.length,1);assert.equal(d.state.projects[1].parentId,'root');assert.equal(d.state.projects[1].areaId,'work');assert.equal(d.state.tasks[0].projectId,'child');});
-test('editing a task preserves description, arbitrary Properties, due date and stable identity',()=>{const docs=fixture(),d=decodeVault(docs),s=structuredClone(d.state);s.tasks[0].done=true;s.tasks[0].completedAt='2026-11-01';const c=encodeVault(s,d),next=apply(docs,c),t=decodeVault(next).state.tasks[0];assert.equal(t.id,s.tasks[0].id);assert.equal(t.done,true);const body=next.find(n=>n.path==='Tasks/task-abc123.md').text;assert.match(body,/Свободный текст перед/);assert.match(body,/Свободный текст после/);assert.match(body,/📅 2026-11-01/);assert.match(body,/custom: keep-task/);assert.match(t.description,/Документ.pdf/);assert.match(next.find(n=>n.path==='Areas/Work.md').text,/custom: keep-me/);});
+test('editing a task preserves description, arbitrary Properties, due date and stable identity',()=>{const docs=fixture(),d=decodeVault(docs),s=structuredClone(d.state);s.tasks[0].done=true;s.tasks[0].completedAt='2026-11-01';const c=encodeVault(s,d),next=apply(docs,c),t=decodeVault(next).state.tasks[0];assert.equal(t.id,s.tasks[0].id);assert.equal(t.done,true);const body=next.find(n=>n.path==='Tasks/task-abc123.md').text;assert.match(body,/Свободный текст перед/);assert.match(body,/Свободный текст после/);assert.match(body,/due: 2026-11-01/);assert.match(body,/custom: keep-task/);assert.match(t.description,/Документ.pdf/);assert.match(next.find(n=>n.path==='Areas/Work.md').text,/custom: keep-me/);});
 test('writing twice stabilizes and does not duplicate tasks',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state),first=apply(fixture(),encodeVault(s,d)),next=decodeVault(first);assert.equal(encodeVault(next.state,next).writes.length,0);assert.equal(next.state.tasks.length,1);});
 test('sidebar area order survives out-of-order Markdown scans and can be undone',()=>{
  const docs=[...fixture(),document('Areas/Home.md','---\nsloy_type: area\nsloy_id: home\nname: Дом\n---\n# Дом\n')];
@@ -157,4 +156,20 @@ test('attachments round trip as a list property without changing the description
  const removed=decodeVault(apply(written,encodeVault(edited,reopened)));
  assert.deepEqual(removed.state.tasks[0].attachments,[]);
  assert.equal(removed.state.tasks[0].description,'');
+});
+
+test('reconciliation removes the old managed checkbox and keeps user-authored Markdown',async()=>{
+ const task=taskDocument('old','Old','','- [ ] Personal checklist', 'sloy_checkbox_due: 2026-11-01\ndue: 2026-11-01\n');
+ task.text=task.text.replace('\n\n- [ ] Personal','\n<!-- sloy:task:start -->\n- [x] Old 📅 2026-11-01 ✅ 2026-11-02 ^old\n<!-- sloy:task:end -->\n\n- [ ] Personal');
+ let files=[task];
+ const engine=new VaultEngine({
+  scan:async()=>({full:true,documents:files,knowledge:{}}),
+  commit:async changes=>{files=apply(files,changes);}
+ },{today:()=> '2026-11-02'});
+ await engine.reconcile();
+ assert.equal(engine.state.tasks[0].done,true);
+ assert.equal(engine.state.tasks[0].completedAt,'2026-11-02');
+ assert.equal(engine.state.tasks[0].description,'- [ ] Personal checklist');
+ assert.doesNotMatch(files[0].text,/sloy:task|sloy_checkbox_due|\^old/);
+ assert.match(files[0].text,/status: done/);
 });

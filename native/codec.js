@@ -47,11 +47,10 @@ const taskProperties={
 };
 const trackedTaskFields=['title','blockId','done','cancelled','someday','skipped','due','completedAt','description',...Object.keys(taskProperties)];
 const taskStart='<!-- sloy:task:start -->',taskEnd='<!-- sloy:task:end -->';
-const taskMarker=new RegExp('^'+taskStart+'\\r?\\n([^\\r\\n]*)\\r?\\n'+taskEnd+'(?:\\r?\\n){0,2}','m');
+const taskMarker=new RegExp('^'+taskStart+'\\r?\\n([^\\r\\n]*)\\r?\\n'+taskEnd+'(?:\\r?\\n){0,2}');
 function readTask(note){
  const row=note.body.match(taskMarker);
  const checkbox=row?.[1].match(/^- \[([^\]])\] (.*)$/);
- if((note.body.includes(taskStart)||note.body.includes(taskEnd))&&!checkbox)throw new Error(note.path+': повреждён чекбокс задачи');
  const marker=checkbox?.[1],line=checkbox?.[2]||'',meta=note.meta;
  const propertyDue=String(meta.due||'');
  const checkboxDue=line.match(/📅\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';
@@ -63,23 +62,18 @@ function readTask(note){
  const task={id:note.id,title:String(meta.title||nameOf(note)),source:note.path,blockId:line.match(/\^([\w-]+)\s*$/)?.[1]||'sloy-'+hash(note.id),
   project:'Входящие',projectId:null,areaId:null,estimate:0,due,done:status==='done',cancelled:status==='cancelled',completedAt,
   attachments:Array.isArray(meta.attachments)?meta.attachments.filter(value=>typeof value==='string'):[],
-  description:(row?note.body.slice(0,row.index)+note.body.slice(row.index+row[0].length):note.body.replace(/^\r?\n/,'')).replace(/\r?\n$/,'')};
+  description:(checkbox?note.body.slice(row[0].length):note.body.replace(/^\r?\n/,'')).replace(/\r?\n$/,'')};
  for(const [key,property] of Object.entries(taskProperties))if(meta[property]!=null)task[key]=meta[property];
  if(status==='someday')task.someday=true;
  if(status==='skipped'){task.skipped=true;task.archived=true;}
- return {task,marker,needsSync:!!checkbox&&(status!==meta.status||completedAt!==String(meta.completed_at||'')||due!==propertyDue||due!==checkboxDue)};
+ return {task,needsSync:!!checkbox||Object.hasOwn(meta,'sloy_checkbox_due')||task.done&&!completedAt};
 }
 function taskStatus(task){return task.done?'done':task.cancelled?'cancelled':task.skipped?'skipped':task.someday?'someday':'todo';}
-function taskText(note,task,binding,parent){
- const status=taskStatus(task),marker=task.done?'x':task.cancelled?'-':
-  binding?.marker&&![' ','x','X','-'].includes(binding.marker)?binding.marker:' ';
- const fields={sloy_type:'task',sloy_id:task.id,title:task.title,parent,status,due:task.due||null,
-  sloy_checkbox_due:task.due||null,completed_at:task.completedAt||null,attachments:task.attachments?.length?task.attachments:undefined};
+function taskText(note,task,parent){
+ const fields={sloy_type:'task',sloy_id:task.id,title:task.title,parent,status:taskStatus(task),due:task.due||null,
+  sloy_checkbox_due:undefined,completed_at:task.completedAt||null,attachments:task.attachments?.length?task.attachments:undefined};
  for(const [key,property] of Object.entries(taskProperties))fields[property]=task[key]??undefined;
- const line='- ['+marker+'] '+fmt(task.title)+(task.due?' 📅 '+task.due:'')+
-  (task.done&&task.completedAt?' ✅ '+task.completedAt:'')+' ^'+task.blockId;
- const block=taskStart+'\n'+line+'\n'+taskEnd+'\n';
- const body=block+(task.description?'\n'+task.description+'\n':'');
+ const body=task.description?'\n'+task.description+'\n':'';
  return patched(parseNote(note),fields,body);
 }
 export function decodeVault(documents,settings={}){
@@ -164,7 +158,7 @@ export function encodeVault(state,decoded,settings={}){
   if(binding&&!binding.needsSync&&JSON.stringify(note.meta.parent??null)===JSON.stringify(parent)&&
     JSON.stringify(task.attachments||[])===JSON.stringify(binding.task.attachments)&&
     trackedTaskFields.every(key=>task[key]===binding.task[key]||task[key]==null&&binding.task[key]==null))continue;
-  writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:taskText(note,task,binding,parent)});
+  writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:taskText(note,task,parent)});
  }
  for(const [id,b] of decoded.bindings){
   if(['area','project','habit'].includes(b.kind)&&!entityNotes.has(id)||b.kind==='task'&&!taskNotes.has(id)){

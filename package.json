@@ -21,7 +21,7 @@
     "check": "npm run check:static && npm run check:tests"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.6",
+    "@tauri-apps/cli": "^2.13.0",
     "esbuild": "^0.28.2",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",

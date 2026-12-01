@@ -329,7 +329,7 @@ function showTask(id=null,defaults={}) {
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy));
   const form=$('#task-form');
   initTaskEditor(form,t.attachments);
-  if(!id)form.querySelector('#edit-title').addEventListener('blur',()=>{
+  form.querySelector('#edit-title').addEventListener('blur',()=>{
    try{applyTaskTitleTokens(form);}catch(e){form.querySelector('#form-error').textContent=e.message;}
   });
   if(defaults.context)$('#edit-title').focus();
@@ -381,6 +381,7 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
 
 function applyTaskTitleTokens(form){
  const title=form.querySelector('#edit-title');
+ if(title.value===title.defaultValue)return title.value.trim();
  const {title:cleaned,due,projectId}=parseQuickTask(title.value,quickTaskProjects());
  if(!cleaned||!due&&!projectId)return cleaned;
  title.value=cleaned;
@@ -391,6 +392,7 @@ function applyTaskTitleTokens(form){
   if(option){
    const row=option.closest('label');
    form.querySelector('#edit-task-parent').value=option.value;
+   form.dataset.parentChanged='true';
    form.querySelector('#task-parent-name').textContent=row.querySelector('strong').textContent;
    form.querySelector('#task-parent-path').textContent=row.querySelector('small').textContent;
   }
@@ -424,7 +426,7 @@ function saveTask(event){
   if(window.nativeSloy?.canWrite===false)return;
   const status=$('#edit-status').value,date=status==='done'?$('#edit-completed').value:today();
   try{
-    const title=editingId?$('#edit-title').value.trim():applyTaskTitleTokens(event.target);
+    const title=applyTaskTitleTokens(event.target);
     if(!title){$('#form-error').textContent='Введите название.';return;}
     const candidate=clone(state),id=editingId||newId('task');let task=candidate.tasks.find(t=>t.id===id);
     if(!task){task={id,blockId:'kt-'+id,source:window.nativeSloy?taskNotePath(id):$('#edit-source').value.trim().replace(/\.md$/i,'')+'.md',done:false,cancelled:false,completedAt:'',archived:false};candidate.tasks.push(task);}

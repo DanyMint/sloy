@@ -100,7 +100,7 @@ export function taskForm(state,t,isNew,completionDay,native=false){
   <input type="hidden" id="edit-task-parent" value="${esc(parent.value)}"><input type="hidden" id="edit-status" value="${status}">
   <section data-task-panel="main">
    <header class="task-editor-heading"><h2>${isNew?'Новая задача':'Редактировать задачу'}</h2><button class="icon-button" type="button" data-editor-open="actions" aria-label="Действия">⋯</button></header>
-   <label class="form-label" for="edit-title">Название</label><textarea id="edit-title" class="field task-editor-title" rows="1" maxlength="1000" placeholder="$"+"{isNew?'Название задачи @сегодня':''}" required>${esc(t.title)}</textarea>
+   <label class="form-label" for="edit-title">Название</label><textarea id="edit-title" class="field task-editor-title" rows="1" maxlength="1000" placeholder="Название задачи @сегодня" required>${esc(t.title)}</textarea>
    <div class="task-editor-grid"><button class="field task-editor-parent" type="button" data-editor-open="parent"><span><small>Родитель</small><strong id="task-parent-name">${esc(parent.name)}</strong><small id="task-parent-path">${esc(t.unresolvedParent?'Родитель не найден · '+t.unresolvedParent:parent.path)}</small></span><span aria-hidden="true">›</span></button>
    <section class="task-editor-materials">
     <label class="form-label" for="edit-description">Описание</label>

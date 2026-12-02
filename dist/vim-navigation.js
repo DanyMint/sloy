@@ -97,7 +97,8 @@ export function rangeSelection(ids,anchor,end,base){
 export function initVimNavigation({scope,selection,setSelection,run,navigate,help,search,hint,explorer}){
  const activeByScope=new Map(),settingsDrafts=new WeakMap();
  let range=null,prefix='',timer;
- const list=()=>document.querySelector('#collection-view:not([hidden]) [data-vim-list]');
+ const list=()=>[...document.querySelectorAll('main [data-vim-list]')].find(visible);
+ const rowKey=row=>row?.closest('[data-task-list]')?.dataset.taskList+'|'+row?.dataset.taskId;
  const rows=()=>[...list()?.querySelectorAll(rowsSelector)||[]].filter(visible);
  const resetPrefix=()=>{
   prefix='';clearTimeout(timer);hint.hidden=true;
@@ -106,13 +107,13 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   const container=list();
   if(!container)return;
   const selected=selection(),count=container.parentElement.querySelector('[data-vim-count]');
-  count.textContent='Выбрано: '+selected.size;
+  if(count)count.textContent='Выбрано: '+selected.size;
   for(const row of container.querySelectorAll(rowsSelector))row.classList.toggle('is-task-selected',selected.has(row.dataset.taskId));
  };
  function activate(row,{focus=false,scroll=false}={}){
   const container=list();
   if(!container)return;
-  if(row)activeByScope.set(scope(),row.dataset.taskId);
+  if(row)activeByScope.set(scope(),rowKey(row));
   for(const item of container.querySelectorAll(rowsSelector))item.classList.toggle('is-vim-active',item===row);
   if(focus&&(row||container)!==document.activeElement)(row||container).focus({preventScroll:true});
   if(scroll)row?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -121,18 +122,18 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   const container=list(),target=document.activeElement;
   if(!container)return null;
   const row=target?.closest(rowsSelector);
-  return {scope:scope(),active:activeByScope.get(scope()),ids:rows().map(item=>item.dataset.taskId),owned:container.contains(target),
-   rowId:row?.dataset.taskId,
+  return {scope:scope(),active:activeByScope.get(scope()),ids:rows().map(rowKey),owned:container.contains(target),
+   rowId:rowKey(row),
    control:row&&row!==target?[...row.querySelectorAll(interactive)].indexOf(target):-1,
    focused:target};
  }
  function refresh(before,{restore=false}={}){
   const container=list();
   if(!container){range=null;return;}
-  const shown=rows(),ids=shown.map(row=>row.dataset.taskId),sameScope=before?.scope===scope();
+  const shown=rows(),ids=shown.map(rowKey),sameScope=before?.scope===scope();
   if(range&&(range.scope!==scope()||!ids.includes(range.anchor)))range=null;
   const id=recoverActiveId(sameScope?before.ids:[],ids,sameScope?before.active??activeByScope.get(scope()):activeByScope.get(scope()));
-  const row=shown.find(item=>item.dataset.taskId===id);
+  const row=shown.find(item=>rowKey(item)===id);
   const focused=document.activeElement;
   const lostFocus=focused===document.body||focused===container||!visible(focused);
   const takeFocus=sameScope&&before.owned&&(lostFocus||restore&&focused===before.focused);
@@ -144,7 +145,7 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   status();
  }
  function move(command){
-  const shown=rows(),row=shown.find(item=>item.dataset.taskId===activeByScope.get(scope()));
+  const shown=rows(),row=shown.find(item=>rowKey(item)===activeByScope.get(scope()));
   const index=shown.indexOf(row);
   if(index<0)return false;
   let target;
@@ -168,15 +169,16 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   if(!target)return false;
   activate(target,{focus:true,scroll:true});
   if(range&&['up','down'].includes(command)){
-   setSelection(rangeSelection(shown.map(item=>item.dataset.taskId),range.anchor,target.dataset.taskId,range.base));
+   const keys=rangeSelection(shown.map(rowKey),range.anchor,rowKey(target),[]);
+   setSelection(new Set([...range.base,...shown.filter(item=>keys.has(rowKey(item))).map(item=>item.dataset.taskId)]));
    status();
   }
   return true;
  }
- function focusList(id=activeByScope.get(scope())){
+ function focusList(id){
   if(!list())return false;
   const shown=rows();
-  activate(shown.find(row=>row.dataset.taskId===id)||shown[0],{focus:true,scroll:true});
+  activate(shown.find(row=>id?row.dataset.taskId===id:rowKey(row)===activeByScope.get(scope()))||shown[0],{focus:true,scroll:true});
   return true;
  }
  document.addEventListener('focusin',event=>{
@@ -224,7 +226,7 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(event.repeat&&event.code==='Space'&&(wasPrefixed==='space'||target.matches(rowsSelector)))event.preventDefault();
    return;
   }
-  const container=list(),inList=container?.contains(target),row=rows().find(item=>item.dataset.taskId===activeByScope.get(scope()));
+  const container=list(),inList=container?.contains(target),row=rows().find(item=>rowKey(item)===activeByScope.get(scope()));
   const onControl=target.closest(interactive),inTree=explorer.active(target);
   if(event.repeat&&!movement.has(command))return;
   if(command==='escape'){
@@ -255,7 +257,7 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(range)range=null;
    else{
     const id=row.dataset.taskId;
-    range={scope:scope(),anchor:id,base:new Set(selection())};
+    range={scope:scope(),anchor:rowKey(row),base:new Set(selection())};
     setSelection(rangeSelection([id],id,id,range.base));
     status();
    }

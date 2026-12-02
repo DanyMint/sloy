@@ -206,19 +206,12 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
 #task-list .weekly-outside-shell{border-top:1px solid var(--line);padding-top:7px;margin-top:9px}
 #task-list .weekly-outside-shell>.weekly-group-actions{top:7px}
 #task-list details.weekly-outside{border:0;padding:0;margin:0}
-#task-list .weekly-project .weekly-task-row,#task-list .weekly-outside .weekly-task-row,#task-list .weekly-task-row{display:flex;align-items:center;gap:10px;padding:11px 0;min-height:49px;box-sizing:border-box}
-#task-list .weekly-task-row .task-body{min-width:0;flex:1}
-#task-list .weekly-task-row .task-title{font-size:12px;line-height:1.55;text-align:left;white-space:normal;overflow-wrap:anywhere}
-#task-list .weekly-task-row .task-meta{font-size:10px;line-height:1.6;gap:5px;flex-wrap:wrap;margin-top:3px}
-.weekly-task-estimate{font-size:10px;white-space:nowrap;color:var(--secondary);flex-shrink:0}
-#task-list .weekly-task-row .select-task{width:28px;height:28px;flex-shrink:0;font-size:15px}
 .weekly-task-project{font-size:inherit;color:var(--secondary);text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0}
 .weekly-task-project:hover{color:var(--accent-text)}
 .weekly-outside-tag{color:var(--faint)}
 .weekly-source-tabs{display:flex;align-items:stretch;padding:3px;border:1px solid var(--line);border-radius:8px;margin:4px 0 6px;background:var(--field)}
 .weekly-source-tabs button{flex:1;min-width:0;padding:8px 6px;min-height:34px;font-size:10px;color:var(--secondary);border-radius:5px;white-space:nowrap}
 .weekly-source-tabs button[aria-pressed="true"]{color:var(--accent-text);background:var(--accent-soft)}
-.weekly-flat-list .weekly-task-row:first-child{border-top:0}
 #planner-view[data-view="week"] .live-footer{justify-content:flex-start}
 @media(max-width:680px){
  #planner-view[data-view="week"] .task-filter-menu>summary{width:44px;height:44px}
@@ -230,7 +223,5 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
  .weekly-group-actions>.icon-button,.weekly-project-menu>summary{width:44px;height:44px;border-color:transparent}
  .weekly-menu-popover{top:46px;max-width:64vw}
  .weekly-menu-popover button{min-height:44px}
- #task-list .weekly-task-row .select-task{width:44px;height:44px}
- #task-list .weekly-project .weekly-task-row,#task-list .weekly-outside .weekly-task-row,#task-list .weekly-task-row{gap:6px;min-height:57px;padding:6px 0}
  .weekly-source-tabs button{min-height:40px;padding:8px 3px;font-size:10px}
 }

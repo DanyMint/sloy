@@ -134,13 +134,17 @@ export function rememberTaskListOrder(state,task){
  scope.forEach((item,index)=>{item.listOrder=index;});
  return scope.length;
 }
-export function reorderTaskList(state,siblingIds,ids,targetId,after){
+export function reorderedTaskIds(siblingIds,ids,targetId,after){
  const moving=new Set(ids),remaining=siblingIds.filter(id=>!moving.has(id));
  const index=remaining.indexOf(targetId);
- if(index<0||!ids.length||ids.some(id=>!siblingIds.includes(id)))return false;
+ if(index<0||!ids.length||ids.some(id=>!siblingIds.includes(id)))return null;
  const next=[...remaining];
  next.splice(index+Number(after),0,...ids);
- if(next.every((id,position)=>id===siblingIds[position]))return false;
+ return next.every((id,position)=>id===siblingIds[position])?null:next;
+}
+export function reorderTaskList(state,siblingIds,ids,targetId,after){
+ const next=reorderedTaskIds(siblingIds,ids,targetId,after);
+ if(!next)return false;
  const tasks=new Map(state.tasks.map(task=>[task.id,task]));
  rememberTaskListOrder(state,tasks.get(targetId));
  const slots=siblingIds.map(id=>tasks.get(id).listOrder).sort((a,b)=>a-b);

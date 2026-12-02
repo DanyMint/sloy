@@ -6,7 +6,7 @@ import {plannedDates,overdueTasks,addOverplan,dayStartPage} from '../dist/day-fl
 import {materializeRepeats,setTaskStatus,normalizeState,canDeferStandaloneTask} from '../dist/domain.js';
 import {saveHabit,setHabitValue} from '../dist/wellness.js';
 import {defaultBoard,applyBoard,moveKanbanTask,boardConfig} from '../dist/kanban.js';
-import {scopeHTML,sidebarTreeHTML} from '../dist/workspace-v2.js';
+import {scopeHTML,sidebarTreeHTML,todayHTML,overdueHTML} from '../dist/workspace-v2.js';
 import {areaOptions,taskForm} from '../dist/pages.js';
 import {moveTaskRoots,taskBranchSelection} from '../dist/task-commands.js';
 const empty=()=>{const s=seedState();s.plans={};for(const t of s.tasks){t.done=false;t.completedAt='';t.due='';}return s;};
@@ -151,4 +151,24 @@ test('the task editor offers Inbox in the area filter for new and saved tasks',(
  assert.match(areaChoices(newTask,true),/value="" checked><span><strong>Inbox<\/strong>/);
  assert.match(areaChoices(savedTask,false),/value="" ><span><strong>Inbox<\/strong>/);
  assert.ok(areaChoices(savedTask,false).includes(`value="area:${area.id}" checked`));
+});
+
+test('today and overdue lists use the same task controls as project lists',()=>{
+ const state=empty(),day=today(),task=state.tasks[0],child=state.tasks[1],extra=state.tasks[2],due=state.tasks[3];
+ Object.assign(child,{parentTaskId:task.id,projectId:task.projectId});
+ due.due=addDays(day,-1);
+ state.tasks=[task,child,extra,due];
+ const p=period('day',day),plan=journalPlan(state,p);
+ plan.direct=[task.id,child.id];addDayTask(state,day,task.id);addDayTask(state,day,child.id);freezeJournal(state,p);
+ addOverplan(state,day,extra.id);
+ const interaction={drag:true,selection:new Set([child.id]),modes:new Map()};
+ const todayView=todayHTML(state,interaction);
+ assert.match(todayView,/data-action="cycle-scope-subtasks"/);
+ assert.match(todayView,/class="flow-task[^"]*is-task-selected"[^>]*data-task-id/);
+ assert.equal((todayView.match(/data-task-menu-trigger/g)||[]).length,3);
+ const overdue=overdueHTML(state,day,interaction);
+ assert.match(overdue,/data-task-menu-trigger/);
+ assert.doesNotMatch(overdue,/data-action="add-day-task"/);
+ state.tasks=state.tasks.filter(t=>t.id!==task.id);
+ assert.match(todayHTML(state,interaction),/исходная задача отсутствует/);
 });

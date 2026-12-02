@@ -222,3 +222,8 @@
 .task-attachment-actions.opens-above>.task-attachment-options{top:auto;bottom:calc(100% + 4px)}
 .task-attachment-options>.secondary-button{display:block;width:100%;min-height:37px;padding:7px 10px;border:0;border-radius:6px;background:transparent;font-size:13px;color:var(--ink);text-align:start}
 .task-attachment-options>.secondary-button:hover,.task-attachment-options>.secondary-button:focus-visible{background:var(--accent-soft);color:var(--accent-text)}
+
+#planner-view [data-task-list="journal-plan"]>.scope-branch{margin-inline:22px}
+#planner-view .live-panel[data-source-view="day"] #task-list>.scope-branch{margin-inline:22px}
+#planner-view .flow-task>.status-inline{white-space:normal;text-align:end}
+#planner-view .flow-task>.task-menu-trigger,#today-view .flow-task>.task-menu-trigger{flex-shrink:0}

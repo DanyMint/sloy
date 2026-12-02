@@ -2,13 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {seedState,period,clone,validateBackup} from '../dist/model.js';
 import {selectFocus,freezeJournal,journalPlan,addJournalTask} from '../dist/journal.js';
-import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskRowHTML} from '../dist/weekly-planning.js';
+import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML} from '../dist/weekly-planning.js';
 import {WEEKLY_VIEW_KEY,readWeeklyView,saveWeeklyView} from '../dist/planning-preferences.js';
 import {saveProject,setProjectCompleted} from '../dist/domain.js';
 import {taskForm} from '../dist/pages.js';
 const day='2026-10-31';
 function fixture(){const s=seedState();s.plans={};const year=period('year',day),quarter=period('quarter',day);selectFocus(s,year,'project',s.projects[0].id);freezeJournal(s,year);selectFocus(s,quarter,'project',s.projects[0].id);freezeJournal(s,quarter);return s;}
-const taskMarkup=(s,ids=[],frozen=false)=>(t,options)=>weeklyTaskRowHTML(s,t,{...options,selected:ids.includes(t.id),frozen});
+const taskMarkup=(s,ids=[],frozen=false)=>(tasks,options)=>weeklyTaskListHTML(s,tasks,{...options,selected:new Set(ids),frozen});
 
 test('weekly view preference persists separately, recovers from invalid values and reports unavailable storage',()=>{
  const values=new Map([['kontur-planner-v1','unchanged-task-data']]),storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
@@ -40,8 +40,25 @@ test('compact projects have one creation entry point, accessible context menu an
  assert.ok(taskForm(s,{...s.tasks[0],done:false},true).includes('id="edit-recurrence"'));
  setProjectCompleted(s,empty.id,true,day);html=weeklySourcesHTML(weeklyPlanningContext(s,day),taskMarkup(s));assert.ok(!html.includes('data-project="'+empty.id+'"'));assert.ok(html.includes('Завершён'));
 });
-test('weekly rows preserve task editing, repeat metadata, selection and drag without completion checkboxes',()=>{
- const s=fixture(),task={...s.tasks[6],title:'<img src=x>',recurrence:'weekly'},html=weeklyTaskRowHTML(s,task,{selected:true,flat:true});
- assert.ok(html.includes('draggable="true"'));assert.ok(html.includes('data-drag-source="journal"'));assert.ok(html.includes('data-action="select-task"'));assert.ok(html.includes('aria-pressed="true"'));assert.ok(html.includes('data-action="edit-task"'));assert.ok(html.includes('data-action="open-project"'));assert.ok(html.includes('Еженедельно'));assert.ok(!html.includes('toggle-done'));assert.ok(!html.includes('<img'));assert.ok(html.includes('&lt;img'));
- const cancelled=weeklyTaskRowHTML(s,{...task,cancelled:true});assert.ok(!cancelled.includes('data-action="select-task"'));assert.ok(!cancelled.includes('draggable="true"'));
+test('weekly rows share task controls and keep the plan action separate',()=>{
+ const s=fixture(),task={...s.tasks[6],title:'<img src=x>',recurrence:'weekly'};
+ const html=weeklyTaskListHTML(s,[task],{selected:new Set([task.id]),flat:true,interaction:{drag:true}});
+ for(const control of ['data-task-menu-trigger','data-drag-handle','data-action="toggle-done"','data-action="select-task"','data-action="edit-task"','data-action="open-project"','data-action="edit-repeat"','Еженедельно'])assert.ok(html.includes(control));
+ assert.match(html,/data-action="select-task"[^>]*aria-pressed="true"/);
+ assert.doesNotMatch(html,/<img/);assert.match(html,/&lt;img/);
+ const frozen=weeklyTaskListHTML(s,[task],{frozen:true,interaction:{drag:true}});
+ assert.doesNotMatch(frozen,/data-action="select-task"/);
+ assert.match(frozen,/data-task-menu-trigger/);
+ const historical=weeklyTaskListHTML(s,[{...task,cancelled:true}]);
+ assert.doesNotMatch(historical,/data-action="select-task"|data-task-menu-trigger|data-drag-handle/);
+});
+
+test('weekly sources apply project list order within each project',()=>{
+ const s=fixture(),[first,other,second]=s.tasks;
+ Object.assign(first,{listOrder:1});
+ Object.assign(second,{projectId:first.projectId,listOrder:0});
+ Object.assign(other,{projectId:s.projects[1].id,listOrder:0});
+ const html=weeklyTaskListHTML(s,[first,other,second]);
+ assert.ok(html.indexOf(second.title)<html.indexOf(other.title));
+ assert.ok(html.indexOf(other.title)<html.indexOf(first.title));
 });

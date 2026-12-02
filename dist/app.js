@@ -10,24 +10,24 @@ import {initTaskEditor} from './task-editor.js';
 import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
 import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView,ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum} from './planning-preferences.js';
-import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskRowHTML} from './weekly-planning.js';
+import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML} from './weekly-planning.js';
 import {initVaultPicker} from './vault-picker.js';
 import {initSelectMenus} from './select-menu.js';
 import {initMobileShell} from './mobile-shell.js';
-import {enableTaskSwipe,canSwipeTask,taskSwipeAttrs} from './task-swipe.js';
+import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
 import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
-import {dayStartPage,addOverplan} from './day-flow.js';
+import {dayStartPage,addOverplan,isDayEligible} from './day-flow.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
 import {boardConfig,boardSettingsHTML,applyBoard,moveKanbanTask} from './kanban.js';
-import {dragHandleHTML,enableTaskDragging} from './drag-drop.js';
-import {recurrenceLabel} from './recurrence.js';
+import {enableTaskDragging} from './drag-drop.js';
+import {taskBranches,taskListHTML,taskListScope,tasksInScopeOrder} from './task-rows.js';
 import {journalPlan as getPlan,freezeJournal as freezePlan,weeklyTasks,selectJournalTask,selectFocus,addDayTask,addJournalTask,unifyDayReflection,unfreezeJournal} from './journal.js';
 import {focusPlannerHTML,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
 import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
-import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderTaskList} from './domain.js';
-import {entityForm,taskForm,statusBadge,subtasksHTML} from './pages.js';
+import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isTaskPlannable,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderedTaskIds,reorderTaskList} from './domain.js';
+import {entityForm,taskForm,subtasksHTML} from './pages.js';
 import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,validateBackup,seedState} from './model.js';
 const $=s=>document.querySelector(s);
 initSelectMenus();
@@ -58,6 +58,7 @@ try{for(const key of Object.keys(collectionViews))if(localStorage.getItem('kontu
 const desktopTasks={selection:new Set(),modes:new Map()};
 const desktopPointer=matchMedia('(any-pointer: fine)');
 const undoHistory=createUndoHistory();
+const taskInteraction=()=>({...desktopTasks,drag:desktopPointer.matches});
 const collectionContext=()=>({page,entityId,layout:scopeLayouts[entityId]||'table',desktopTasks,selection:desktopTasks.selection,vim:true,drag:desktopPointer.matches});
 function navigatePage(next,id=''){vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page=next;entityId=id;history.replaceState(null,'','?page='+page+(id?'&entity='+encodeURIComponent(id):'')+'&view='+type+'&date='+(page==='habits'?logDate:page==='analytics'?analyticsContext.anchor:anchor));render();window.scrollTo({top:0,behavior:'instant'});}
 const projectCatalog=()=>page==='projects'&&!entityId;
@@ -73,20 +74,17 @@ function restoreSections(){document.querySelectorAll('[data-collapse-key]').forE
 function render(){
  const vimBefore=vim.snapshot();
  const restoreMenu=closeTaskMenu(false);
+ $('#today-view').toggleAttribute('data-task-selection',page==='today'&&desktopPointer.matches);
+ $('#planner-view').toggleAttribute('data-task-selection',page==='planner'&&desktopPointer.matches);
  normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();
  $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки'}[page])+' — Sloy';
- if(page==='today')$('#today-view').innerHTML=todayHTML(state);
+ if(page==='today')$('#today-view').innerHTML=todayHTML(state,taskInteraction());
  else if(page==='planner')renderPlanner();
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderWeeklyViewSetting();renderEstimateMinimums();renderTimeFormat();}
  else if(wellnessPage())renderWellness();
- else if(['projects','areas'].includes(page)){
-  $('#collection-view').innerHTML=scopeHTML(state,collectionContext());
-  if(desktopTasks.selection.size){
-   const rowIds=new Set(scopeTaskRows().map(row=>row.dataset.taskId));
-   for(const id of desktopTasks.selection)if(!rowIds.has(id)&&!isVimScopeTask(state.tasks.find(task=>task.id===id)))desktopTasks.selection.delete(id);
-  }
- }
+ else if(['projects','areas'].includes(page))$('#collection-view').innerHTML=scopeHTML(state,collectionContext());
+ pruneTaskSelection();
  refreshOpenTaskEstimate();
  restoreSections();
  restoreMenu?.();
@@ -118,7 +116,7 @@ function renderWellness(){const scroll=window.scrollY,scroller=$('.habit-week-sc
 function navigateDay(day){if(!validDay(day))return;if(page==='planner'){navigate(type,day);return;}logDate=day;history.replaceState(null,'','?page='+page+'&date='+day);renderWellness();}
 function habitDay(){if($('#habit-entry-form'))return habitEntryDate;if(page==='today'||page==='habits')return today();if(page==='planner'&&type==='day')return anchor;throw new Error('Откройте страницу дня.');}
 function renderPlannerHabits(){$('#planner-habits').hidden=true;$('#planner-habits').innerHTML='';}
-function refreshHabits(){if(page==='today'){$('#today-view').innerHTML=todayHTML(state);restoreSections();}else if(page==='habits')renderWellness();}
+function refreshHabits(){if(page==='today')render();else if(page==='habits')renderWellness();}
 function showHabit(id='',preset=''){if(page!=='habits')return;openModal(habitForm(state.habits.find(h=>h.id===id)||{},preset));}
 function saveHabitForm(event){event.preventDefault();if(page!=='habits')return;try{saveHabit(state,{id:event.target.dataset.id,name:$('#habit-name').value,unit:$('#habit-unit').value,step:$('#habit-step').value,target:$('#habit-target').value,icon:$('#habit-form input[name="habit-icon"]:checked')?.value||''},today());persist();closeModal();refreshHabits();toast('Привычка сохранена');}catch(e){$('#habit-error').textContent=e.message;}}
 function saveHabitEntry(event){event.preventDefault();try{setHabitValue(state,event.target.dataset.id,habitDay(),$('#habit-amount').value);persist();closeModal();refreshHabits();toast('Результат дня сохранён');}catch(e){$('#habit-error').textContent=e.message;}}
@@ -231,10 +229,10 @@ function toast(message,undo=false,openProjectId) {
  toastTimer=setTimeout(()=>{notice.classList.remove('show');notice.querySelectorAll('button').forEach(button=>button.remove());},undo?8000:4200);
 }
 function current() {return period(type,anchor);}
-function navigate(nextType,nextAnchor=anchor) {vim.resetPrefix();vim.endRange();mobileShell.close();page='planner';entityId='';type=nextType;anchor=nextAnchor;logDate=nextAnchor;search='';filter='all';weeklyScope='all';$('#task-search').value='';$('#task-filter').value='all';history.replaceState(null,'','?view='+type+'&date='+anchor);render();}
+function navigate(nextType,nextAnchor=anchor) {vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page='planner';entityId='';type=nextType;anchor=nextAnchor;logDate=nextAnchor;search='';filter='all';weeklyScope='all';$('#task-search').value='';$('#task-filter').value='all';history.replaceState(null,'','?view='+type+'&date='+anchor);render();}
 function showPeriodJump(){openModal('<h2>Выбрать период</h2><form id="period-jump-form"><label class="form-label" for="jump-date">Дата</label><input class="field" id="jump-date" type="date" required value="'+anchor+'"><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit">Перейти</button></div></form>');}
 function projectPill(project) {const colors={Athena:'purple','Система':'green','Обучение':'blue','Личное':'orange','Карьера':'blue'};return '<span class="project-pill" data-color="'+(colors[project]||'purple')+'">'+esc(project)+'</span>';}
-function meta(t,includeSource=false) {return projectPill(t.project)+(t.estimate?'<span>·</span><span>'+number(t.estimate)+' ч</span>':'')+(t.due?'<span>·</span><span class="due '+(!t.done&&!t.cancelled&&t.due<today()?'overdue':'')+'">'+dateFormat(t.due)+'</span>':'')+(includeSource?'<span>·</span><span>'+esc(t.source)+'</span>':'');}
+function meta(t,showEstimate=true) {return projectPill(t.project)+(showEstimate&&t.estimate?'<span>·</span><span>'+number(t.estimate)+' ч</span>':'')+(t.due?'<span>·</span><span class="due '+(!t.done&&!t.cancelled&&t.due<today()?'overdue':'')+'">'+dateFormat(t.due)+'</span>':'');}
 function liveStatus(live,p) {
   if(!live)return ['Нет исходной задачи','orange'];
   if(live.cancelled)return ['Отменена','orange'];
@@ -258,11 +256,12 @@ function renderPlanner() {
   const labels={year:'Год',quarter:'Квартал',week:'Неделя',day:'День'};
   $('#period-path').innerHTML=Object.entries(names).map(([key,name])=>'<button data-action="period-type" data-type="'+key+'" aria-label="'+labels[key]+': '+name+'" title="'+labels[key]+'. Нажмите ещё раз для выбора даты" class="'+(type===key?'current':'')+'" '+(type===key?'aria-current="page"':'')+'>'+(key==='quarter'?'<span class="period-label-full">'+name+'</span><span class="period-label-short" aria-hidden="true">'+name.replace('квартал','кв.')+'</span>':name)+'</button>').join('<span aria-hidden="true">›</span>');
   $('#planner-view').dataset.view=type;
+  $('#planner-view').toggleAttribute('data-vim-list',type==='day'||type==='week');
   renderPeriodSelector();
   $('#planner-diary').innerHTML='';
   if(type==='day')unifyDayReflection(state,anchor);
   renderPlannerHabits();
-  $('#planner-overdue').innerHTML=type==='day'?overdueHTML(state,anchor):'';
+  $('#planner-overdue').innerHTML=type==='day'?overdueHTML(state,anchor,taskInteraction()):'';
   $('#journal-focus').innerHTML=['year','quarter'].includes(type)?focusPlannerHTML(state,p):'';
   const projectHorizon=['year','quarter'].includes(type);
   $('.board').hidden=projectHorizon;
@@ -281,13 +280,13 @@ function renderPlanner() {
     {label:'Сделано вне плана',icon:'↗',value:c.extras.length,unit:plural(c.extras.length,['задача','задачи','задач']),desc:'видно в факте, не меняет план'}
   ];
   $('#metrics').innerHTML=metrics.map(m=>'<div class="metric"><div class="metric-label"><span class="metric-icon">'+m.icon+'</span>'+m.label+'</div><div class="metric-number">'+m.value+'<span>'+m.unit+'</span></div><div class="metric-desc">'+m.desc+(m.progress!==undefined?'<span class="tiny-progress"><i style="width:'+m.progress+'%"></i></span>':'')+'</div></div>').join('');
-  $('#plan-content').innerHTML='<div class="panel-header"><div class="panel-heading"><div><h2>'+(frozen?'Зафиксированный план':type==='day'?'План дня':'Собираем план')+'</h2><p>'+(type==='day'?'Первоначальный план дня':frozen?'То, что вы решили в начале периода':'Что действительно важно в этом периоде')+'</p></div></div><span class="badge '+(frozen?'frozen':'')+'">'+(frozen?'◈ Зафиксирован':'Черновик')+'</span></div><div class="focus-block"><div class="focus-label"><span>◎</span> ФОКУС ПЕРИОДА</div>'+(frozen?'<div class="focus-text">'+esc(plan.snapshot.goal||'Фокус не задан')+'</div>':'<textarea id="plan-goal" aria-label="Фокус периода" placeholder="Какой результат сделает этот период удачным?" maxlength="2000">'+esc(plan.goal)+'</textarea>')+'</div><div class="plan-list-label"><span>'+(frozen?'ПЛАН НА СТАРТЕ':'ЗАДАЧИ В ПЛАНЕ')+'</span><span>'+(frozen?'ФАКТ':'ОЦЕНКА')+'</span></div><div id="plan-task-list" class="plan-task-list" tabindex="0" aria-label="Задачи в плане">'+ (c.total?c.rows.map((row,index)=>planRow(row,index,p,frozen)).join(''):'<div class="empty-state"><span class="empty-symbol">⊹</span>Оставьте в плане главное<p>Выберите задачи из списка.<br>Статусы выполнения останутся общими для всех периодов.</p></div>')+'</div><div class="plan-footer"><div class="capacity-row"><span>'+number(c.hours)+' ч из '+number(capacity)+' ч доступны</span>'+(frozen?'<span>'+Math.round(c.hours/Math.max(capacity,1)*100)+'% загрузки</span>':'<label>Ёмкость <input id="plan-capacity" type="number" min="0" max="8760" step="0.5" aria-label="Доступно часов" value="'+capacity+'"> ч</label>')+'</div><div class="capacity-bar '+(c.hours>capacity?'over':'')+'"><i style="width:'+Math.min(c.hours/Math.max(capacity,1)*100,100)+'%"></i></div>'+(frozen?'<div class="frozen-footer"><span>◈ '+dateFormat(plan.snapshot.at.slice(0,10),{day:'numeric',month:'short',year:'numeric'})+' · '+c.total+' '+plural(c.total,['задача','задачи','задач'])+'</span><button class="text-button" data-action="unfreeze">Снять фиксацию</button></div>':'<button class="primary-button wide" data-action="freeze" '+(!c.total&&!focusCount(state,p)&&type!=='day'?'disabled':'')+'><span>◇</span> Зафиксировать план</button><p class="button-caption">Состав и оценки сохранятся. Статусы останутся живыми.</p>')+'</div>';
-  const dropPanel=$('.plan-panel');if(!frozen)dropPanel.setAttribute('data-drop-plan','');else dropPanel.removeAttribute('data-drop-plan');
+  $('#plan-content').innerHTML='<div class="panel-header"><div class="panel-heading"><div><h2>'+(frozen?'Зафиксированный план':type==='day'?'План дня':'Собираем план')+'</h2><p>'+(type==='day'?'Первоначальный план дня':frozen?'То, что вы решили в начале периода':'Что действительно важно в этом периоде')+'</p></div></div><span class="badge '+(frozen?'frozen':'')+'">'+(frozen?'◈ Зафиксирован':'Черновик')+'</span></div><div class="focus-block"><div class="focus-label"><span>◎</span> ФОКУС ПЕРИОДА</div>'+(frozen?'<div class="focus-text">'+esc(plan.snapshot.goal||'Фокус не задан')+'</div>':'<textarea id="plan-goal" aria-label="Фокус периода" placeholder="Какой результат сделает этот период удачным?" maxlength="2000">'+esc(plan.goal)+'</textarea>')+'</div><div class="plan-list-label"><span>'+(frozen?'ПЛАН НА СТАРТЕ':'ЗАДАЧИ В ПЛАНЕ')+'</span><span>'+(frozen?'ФАКТ':'ОЦЕНКА')+'</span></div><div id="plan-task-list" data-task-list="journal-plan" class="plan-task-list" tabindex="0" aria-label="Задачи в плане">'+ (c.total?journalPlanRows(c.rows,p,frozen):'<div class="empty-state"><span class="empty-symbol">⊹</span>Оставьте в плане главное<p>Выберите задачи из списка.<br>Статусы выполнения останутся общими для всех периодов.</p></div>')+'</div><div class="plan-footer"><div class="capacity-row"><span>'+number(c.hours)+' ч из '+number(capacity)+' ч доступны</span>'+(frozen?'<span>'+Math.round(c.hours/Math.max(capacity,1)*100)+'% загрузки</span>':'<label>Ёмкость <input id="plan-capacity" type="number" min="0" max="8760" step="0.5" aria-label="Доступно часов" value="'+capacity+'"> ч</label>')+'</div><div class="capacity-bar '+(c.hours>capacity?'over':'')+'"><i style="width:'+Math.min(c.hours/Math.max(capacity,1)*100,100)+'%"></i></div>'+(frozen?'<div class="frozen-footer"><span>◈ '+dateFormat(plan.snapshot.at.slice(0,10),{day:'numeric',month:'short',year:'numeric'})+' · '+c.total+' '+plural(c.total,['задача','задачи','задач'])+'</span><button class="text-button" data-action="unfreeze">Снять фиксацию</button></div>':'<button class="primary-button wide" data-action="freeze" '+(!c.total&&!focusCount(state,p)&&type!=='day'?'disabled':'')+'><span>◇</span> Зафиксировать план</button><p class="button-caption">Состав и оценки сохранятся. Статусы останутся живыми.</p>')+'</div>';
+  $('.plan-panel').toggleAttribute('data-drop-plan',!frozen);
   $('#live-count').textContent=state.tasks.filter(t=>isTaskActive(state,t)).length;
   $('#live-footnote').textContent=frozen?'Состав плана зафиксирован':'Нажмите +, чтобы включить в план';
   renderTasks();$('#task-list').scrollTop=liveScroll;$('#plan-task-list').scrollTop=planScroll;
   const dayExtras=[...c.extras,...(plan.overplan||[]).map(id=>state.tasks.find(t=>t.id===id)).filter(t=>t&&!c.extras.some(e=>e.id===t.id))];
-  $('#reflection-section').innerHTML=type==='day'?'<section class="reflection-section" aria-label="Итоги и рефлексия"><div><div class="reflection-title"><span>↳</span> Вне плана <span class="count">'+dayExtras.length+'</span></div>'+(dayExtras.length?'<div class="extra-items">'+dayExtras.map(t=>'<div class="extra-item"><span>'+(t.done?'✓':'○')+'</span>'+esc(t.title)+'<span class="muted-tag">'+(t.done?(t.completedAt?dateFormat(t.completedAt):'Выполнена без даты'):t.skipped?'Пропущена':t.cancelled?'Отменена':'Не выполнена')+'</span></div>').join('')+'</div>':'<div class="no-extras">Здесь появятся задачи, выполненные в этом периоде<br>и не включённые в исходный план.</div>')+'</div><div class="day-reflection"><div class="reflection-title"><span>✎</span> Что беру с собой дальше</div><textarea id="reflection" aria-label="Что беру с собой дальше" maxlength="20000" placeholder="Что получилось? Что перенести? Что изменить?">'+esc(plan.reflection)+'</textarea>'+plannerDiaryHTML(state,anchor,timeFormat)+'</div></section>':'';
+  $('#reflection-section').innerHTML=type==='day'?'<section class="reflection-section" aria-label="Итоги и рефлексия"><div><div class="reflection-title"><span>↳</span> Вне плана <span class="count">'+dayExtras.length+'</span></div>'+(dayExtras.length?'<div class="extra-items" data-task-list="journal-extras">'+taskListHTML(state,dayExtras,taskInteraction(),task=>({action:`<span class="muted-tag">${task.done?(task.completedAt?dateFormat(task.completedAt):'Выполнена без даты'):task.skipped?'Пропущена':task.cancelled?'Отменена':'Не выполнена'}</span>`}))+'</div>':'<div class="no-extras">Здесь появятся задачи, выполненные в этом периоде<br>и не включённые в исходный план.</div>')+'</div><div class="day-reflection"><div class="reflection-title"><span>✎</span> Что беру с собой дальше</div><textarea id="reflection" aria-label="Что беру с собой дальше" maxlength="20000" placeholder="Что получилось? Что перенести? Что изменить?">'+esc(plan.reflection)+'</textarea>'+plannerDiaryHTML(state,anchor,timeFormat)+'</div></section>':'';
   $('#period-chart').innerHTML=taskChartHTML(c,frozen);
   $('.journal-stats-heading h2').textContent=type==='day'?'Итоги дня':type==='week'?'Итоги недели':'Итоги квартала';
   $('.journal-stats-heading>span').textContent=frozen?'По зафиксированному плану':'По текущему черновику';
@@ -295,11 +294,23 @@ function renderPlanner() {
   if(type==='day'){const empty=$('#plan-content .empty-state');if(empty)empty.innerHTML='Выберите задачи на день<p>Перетащите задачи из недельного плана или нажмите +.</p>';}
 }
 function plural(n,forms){return forms[n%10===1&&n%100!==11?0:[2,3,4].includes(n%10)&&![12,13,14].includes(n%100)?1:2];}
-function planRow({item,live,liveEstimate,changed,done},index,p,frozen) {
-  const [status,color]=liveStatus(live,p);
-  return '<div class="plan-row" '+taskSwipeAttrs(state,live)+'>'+'<span class="plan-index '+(done?'done':'')+'">'+(done?'✓':String(index+1).padStart(2,'0'))+'</span>'+ '<div class="plan-row-body">'+(type==='day'&&live?'<button class="plan-task-title '+(done?'is-done':'')+'" data-action="edit-task" data-id="'+esc(item.id)+'">'+esc(item.title)+'</button>':'<div class="plan-task-title '+(done?'is-done':'')+'">'+esc(item.title)+'</div>')+'<div class="task-meta">'+meta(item)+(frozen&&live?.completedAt?'<span>·</span><span>'+dateFormat(live.completedAt)+'</span>':'')+'</div>'+(frozen&&changed?'<div class="change-note">Изменено в живой задаче: '+esc(live.title!==item.title?live.title:'оценка или срок')+(liveEstimate!==item.estimate?' · '+number(liveEstimate)+' ч':'')+(live.due!==item.due?' · срок '+(live.due?dateFormat(live.due):'убран'):'')+(live.project!==item.project?' · '+esc(live.project):'')+'</div>':'')+'</div><div class="plan-right">'+(frozen?'<span class="status-inline '+color+'">'+status+'</span>':'<span>'+number(item.estimate)+' ч</span><button class="remove-selection" data-action="select-task" data-id="'+esc(item.id)+'" aria-label="Убрать из плана: '+esc(item.title)+'">×</button>')+'</div></div>';
+function journalPlanRows(rows,p,frozen){
+ const byId=new Map(rows.map(row=>[row.item.id,row]));
+ const status=live=>{
+  const [label,color]=liveStatus(live,p);
+  return `<span class="status-inline ${color}">${label}</span>`;
+ };
+ const liveTasks=rows.flatMap(row=>row.live?[row.live]:[]);
+ const {roots,renderBranch}=taskBranches(state,liveTasks,{...taskInteraction(),options:live=>{
+  const {item,liveEstimate,changed}=byId.get(live.id);
+  const dates=frozen&&live.completedAt?`<span>·</span><span>${dateFormat(live.completedAt)}</span>`:'';
+  const changes=frozen&&changed?`<div class="change-note">Изменено в живой задаче: ${esc(live.title!==item.title?live.title:'оценка или срок')}${liveEstimate!==item.estimate?' · '+number(liveEstimate)+' ч':''}${live.due!==item.due?' · срок '+(live.due?dateFormat(live.due):'убран'):''}${live.project!==item.project?' · '+esc(live.project):''}</div>`:'';
+  const action=frozen?status(live):`<div class="plan-right"><span>${number(item.estimate)} ч</span><button class="remove-selection" data-action="select-task" data-id="${esc(item.id)}" aria-label="Убрать из плана: ${esc(item.title)}">×</button></div>`;
+  return {title:item.title,meta:`<div class="task-meta">${meta(item,frozen)}${dates}</div>${changes}`,action};
+ }});
+ const rootTasks=new Set(roots(liveTasks));
+ return rows.map(({item,live})=>live?(rootTasks.has(live)?renderBranch(live):''):`<div class="plan-row"><div class="plan-row-body"><div class="plan-task-title">${esc(item.title)}</div><div class="task-meta">${meta(item)}</div></div>${status(null)}</div>`).join('');
 }
-function journalTaskRow(t,ids,frozen,estimate){return '<div class="task-row" '+taskSwipeAttrs(state,t)+' '+(!frozen&&!t.cancelled?'data-drag-task="'+esc(t.id)+'" data-drag-source="journal"':'')+'>'+(!frozen&&!t.cancelled?dragHandleHTML(true):'')+'<button class="task-check '+(t.done?'checked':'')+'" data-action="toggle-done" data-id="'+esc(t.id)+'" aria-label="'+(t.done?'Вернуть в работу: ':'Завершить: ')+esc(t.title)+'" aria-pressed="'+t.done+'" '+(t.cancelled||type==='day'?'disabled':'')+'>'+ (t.cancelled?'−':t.done?'✓':'')+'</button><div class="task-body"><button class="task-title '+(t.done?'completed':'')+'" data-action="edit-task" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="task-meta">'+meta({...t,estimate})+(t.recurrence!=='none'?'<span class="repeat-pill">↻ '+recurrenceLabel(t)+'</span>':'')+(t.cancelled?statusBadge(t):'')+'</div></div>'+(frozen?(ids.has(t.id)?'<span class="selected-indicator">в плане</span>':''):t.cancelled?statusBadge(t):'<button class="select-task '+(ids.has(t.id)?'selected':'')+'" data-action="select-task" data-id="'+esc(t.id)+'" aria-label="'+(ids.has(t.id)?'Убрать из плана: ':'Включить в план: ')+esc(t.title)+'" aria-pressed="'+ids.has(t.id)+'">'+(ids.has(t.id)?'✓':'+')+'</button>')+'</div>';}
 function renderTasks(){
  const p=current(),plan=getPlan(state,p),frozen=!!plan.snapshot,ids=new Set(frozen?plan.snapshot.items.map(t=>t.id):plan.selected),day=type==='day';
  const pool=day?weeklyTasks(state,anchor):state.tasks.filter(t=>isTaskActive(state,t)&&!t.someday);
@@ -319,16 +330,22 @@ function renderTasks(){
  $('#live-footnote').hidden=!day;
  $('#live-footnote').textContent=frozen?'Состав плана зафиксирован':'Перетащите в план или нажмите +';
  const totals=taskEstimateTotals(state.tasks),effective=t=>totals.get(t.id)??t.estimate;
- const renderRow=t=>journalTaskRow(t,ids,frozen,effective(t));
  if(!day){
   $('#task-list').setAttribute('aria-label','Фокусные проекты квартала и живые задачи');
-  $('#task-list').innerHTML=weeklySourcesHTML(weeklyPlanningContext(state,anchor,{search,filter,selected:[...ids]}),(t,options)=>weeklyTaskRowHTML(state,t,{...options,selected:ids.has(t.id),frozen,estimate:effective(t)}),{view:weeklyView,scope:weeklyScope});
+  $('#task-list').innerHTML=weeklySourcesHTML(weeklyPlanningContext(state,anchor,{search,filter,selected:[...ids]}),(tasks,options)=>weeklyTaskListHTML(state,tasks,{...options,selected:ids,frozen,estimate:effective,interaction:taskInteraction()}),{view:weeklyView,scope:weeklyScope});
  }else{
   const tasks=pool.filter(t=>!ids.has(t.id)&&(!search||(t.title+' '+t.project).toLowerCase().includes(search.toLowerCase()))&&(filter==='all'||filter==='open'&&!t.done&&!t.cancelled||filter==='done'&&t.done||filter==='cancelled'&&t.cancelled||filter==='selected'&&ids.has(t.id)));
   $('#task-list').setAttribute('aria-label','Задачи из недельного плана');
-  $('#task-list').innerHTML=tasks.length?tasks.map(renderRow).join(''):'<div class="empty-state">'+(search||filter!=='all'?'Ничего не найдено':'Все задачи недели уже выбраны или неделя ещё пуста')+'<p>'+(search||filter!=='all'?'Измените запрос или фильтр.':'Сначала добавьте задачи в план недели.')+'</p><button class="secondary-button" data-action="period-type" data-type="week">Открыть неделю</button></div>';
+  $('#task-list').innerHTML=tasks.length?taskListHTML(state,tasksInScopeOrder(tasks),taskInteraction(),task=>({estimate:effective(task),action:`<button class="select-task" data-action="select-task" data-id="${esc(task.id)}" aria-label="Включить в план: ${esc(task.title)}" aria-pressed="false">+</button>`})):'<div class="empty-state">'+(search||filter!=='all'?'Ничего не найдено':'Все задачи недели уже выбраны или неделя ещё пуста')+'<p>'+(search||filter!=='all'?'Измените запрос или фильтр.':'Сначала добавьте задачи в план недели.')+'</p><button class="secondary-button" data-action="period-type" data-type="week">Открыть неделю</button></div>';
  }
  restoreSections();
+}
+function refreshTaskSources(){
+ const before=vim.snapshot();
+ closeTaskMenu(false);
+ renderTasks();
+ pruneTaskSelection();
+ vim.refresh(before);
 }
 function closeWeeklyMenus(except=null){document.querySelectorAll('[data-weekly-menu],#task-filter-menu').forEach(menu=>{if(menu!==except&&(menu.id!=='task-filter-menu'||type==='week'))menu.open=false;});}
 function openModal(html){
@@ -564,8 +581,8 @@ async function saveTask(event){
 function changeTaskDone(id,completeOnly=false,context=taskScreen()){
  if(!taskAccess(context)||context.ids&&!currentTaskTargets(context))return;
  const task=state.tasks.find(t=>t.id===id);
- if(!task||!completionTargets(state,[task],{completeOnly}).length)return;
- const date=page==='planner'&&type==='day'?anchor:today();
+ if(!task||!completionTargets(state,[task],{completeOnly,native:!!window.nativeSloy}).length)return;
+ const date=today();
  let next;
  try{
   const {candidate,next:occurrence}=completeTasks(state,[task],date);
@@ -597,10 +614,11 @@ document.addEventListener('click',event=>{
   else if(action==='undo-task-move')undoChange();
   else if(action==='show-vim-help')showVimHelp(true);
   else if(action==='cycle-scope-subtasks'){
+   const list=button.closest('[data-task-list]')?.dataset.taskList;
    vim.endRange();
    desktopTasks.modes.set(id,((desktopTasks.modes.get(id)||0)+1)%3);
    render();
-   [...document.querySelectorAll('[data-action="cycle-scope-subtasks"]')].find(item=>item.dataset.id===id)?.focus({preventScroll:true});
+   findTaskRow(id,list)?.querySelector('[data-action="cycle-scope-subtasks"]')?.focus({preventScroll:true});
   }
   else if(action==='mobile-menu-open')mobileShell.open();
   else if(action==='mobile-menu-close')mobileShell.close();
@@ -654,7 +672,7 @@ document.addEventListener('click',event=>{
   else if(action==='cancel-task'){setTaskStatus(state,id,'cancelled',today());persist();render();toast('Задача отменена. Вернуть в работу можно в её карточке.');}
   else if(action==='close-modal'){if(!button.closest('#task-form')||!returnToParentTask())closeModal();}
   else if(action==='select-period'){if(button.getAttribute('aria-pressed')!=='true')navigate(type,button.dataset.date);}
-  else if(action==='weekly-source-scope'){weeklyScope=['focus','outside','all'].includes(button.dataset.scope)?button.dataset.scope:'all';$('#task-list').scrollTop=0;renderTasks();}
+  else if(action==='weekly-source-scope'){weeklyScope=['focus','outside','all'].includes(button.dataset.scope)?button.dataset.scope:'all';$('#task-list').scrollTop=0;refreshTaskSources();}
   else if(action==='week-quarter')navigate('quarter');
   else if(action==='quarter-year')navigate('year');
   else if(action==='period-type'){if(type===button.dataset.type)showPeriodJump();else navigate(button.dataset.type);}
@@ -684,7 +702,7 @@ document.addEventListener('submit',event=>{if(event.target.id==='obsidian-settin
 document.addEventListener('input',event=>{const {id,value}=event.target;
   if(event.target.dataset.columnField&&kanbanDraft){kanbanDraft.columns[Number(event.target.closest('[data-column-index]').dataset.columnIndex)][event.target.dataset.columnField]=value;}
   else if(event.target.dataset.boardField&&kanbanDraft)kanbanDraft.fields[event.target.dataset.boardField]=event.target.checked;
-  else if(id==='task-search'){search=value;renderTasks();}
+  else if(id==='task-search'){search=value;refreshTaskSources();}
   else if(id==='edit-estimate'&&event.target.hasAttribute('aria-invalid')){event.target.removeAttribute('aria-invalid');$('#form-error').textContent='';}
   else if(id==='plan-goal'){getPlan(state,current()).goal=value;persist();}
   else if(id==='reflection'){const p=current();editDayField(p.key+':reflection',next=>{getPlan(next,p).reflection=value;});}
@@ -710,7 +728,7 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
   else if(id.startsWith('analytics-')){const key=id.replace('analytics-','');if(key==='date'&&!validDay(value))return;analyticsContext[key==='date'?'anchor':key]=key==='span'?Number(value):value;renderWellness();}
   else if(id==='entity-parent'){const p=state.projects.find(p=>p.id===value);$('#entity-area').disabled=!!p;if(p)$('#entity-area').value=p.areaId||'';}
   else if(id==='diary-date'&&validDay(value))navigateDay(value);
-  else if(id==='task-filter'){filter=value;renderTasks();closeWeeklyMenus();}
+  else if(id==='task-filter'){filter=value;refreshTaskSources();closeWeeklyMenus();}
   else if(id==='plan-capacity'){getPlan(state,current()).capacity=Math.min(8760,Math.max(0,Number(value)||0));persist();render();}
 });
 modal.addEventListener('click',event=>{if(event.target===modal){const r=modal.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeModal();}});
@@ -796,9 +814,29 @@ function dropTaskBranch(parentId,ids,target){
  desktopTasks.modes.set(parentId,0);
  render();
 }
-function dropTaskOrder(targetId,ids,siblingIds,after){
- const candidate=clone(state);
- if(!reorderTaskList(candidate,siblingIds,ids,targetId,after))return;
+function planTaskOrder(target){
+ const list=target.closest('[data-task-list]')?.dataset.taskList;
+ if(list==='today-overplan')return {periodKey:'day:'+today(),field:'overplan'};
+ if(list==='journal-plan'&&!getPlan(state,current()).snapshot)return {periodKey:current().key,field:'selected'};
+ return null;
+}
+function orderableTaskSiblings(target,ids){
+ if(window.nativeSloy?.canWrite===false||target.closest('[data-vault-readonly]'))return [];
+ if(target.closest('#collection-view')||planTaskOrder(target))return ids;
+ if(!target.closest('[data-task-list="journal-source"],[data-task-list="overdue"]'))return [];
+ const scope=taskListScope(state.tasks.find(task=>task.id===target.dataset.taskId));
+ const inScope=new Set(state.tasks.filter(task=>taskListScope(task)===scope).map(task=>task.id));
+ return ids.filter(id=>inScope.has(id));
+}
+function dropTaskOrder(targetId,ids,siblingIds,after,target){
+ const candidate=clone(state),order=planTaskOrder(target);
+ if(order){
+  const next=reorderedTaskIds(siblingIds,ids,targetId,after);
+  if(!next)return;
+  const plan=candidate.plans[order.periodKey],siblings=new Set(siblingIds);
+  let index=0;
+  plan[order.field]=plan[order.field].map(id=>siblings.has(id)?next[index++]:id);
+ }else if(!reorderTaskList(candidate,siblingIds,ids,targetId,after))return;
  if(finishTaskMove(candidate,'Порядок задач изменён',{message:'Изменение порядка отменено'}))render();
 }
 function dropTasksWithStatus(ids,target,status){
@@ -870,8 +908,15 @@ window.addEventListener('keydown',event=>{
 const taskCount=count=>count+' '+plural(count,['задача','задачи','задач']);
 enableTaskDragging({
  canDrop:(drag,target)=>{
-  if(target.hasAttribute('data-drop-parent'))return drag.source==='scope'&&desktopPointer.matches&&window.nativeSloy?.canWrite!==false&&movableRoots(state,target.dataset.dropParent,drag.ids).length>0;
-  if(target.hasAttribute('data-drop-plan'))return page==='planner'&&['day','week'].includes(type)&&drag.source==='journal'&&!target.closest('[data-vault-readonly]')&&!getPlan(state,current()).snapshot;
+  if(target.hasAttribute('data-drop-parent'))return drag.source==='scope'&&desktopPointer.matches&&window.nativeSloy?.canWrite!==false&&!target.closest('[data-vault-readonly]')&&movableRoots(state,target.dataset.dropParent,drag.ids).length>0;
+  if(target.hasAttribute('data-drop-plan')){
+   if(page!=='planner'||!['day','week'].includes(type)||drag.source!=='scope'||window.nativeSloy?.canWrite===false||target.closest('[data-vault-readonly]'))return false;
+   const p=current(),plan=getPlan(state,p);
+   return !plan.snapshot&&drag.ids.some(id=>!plan.selected.includes(id))&&drag.ids.every(id=>{
+    const task=state.tasks.find(task=>task.id===id);
+    return task&&isTaskPlannable(state,task)&&(p.type==='week'||plan.selected.includes(id)||isDayEligible(state,p.start,id));
+   });
+  }
   return page==='projects'&&scopeLayouts[entityId]==='kanban'&&drag.source==='kanban';
  },
  scopeSelection:()=>desktopTasks.selection,
@@ -890,14 +935,27 @@ enableTaskDragging({
   !!position&&id!=='__inbox'&&id!==entity.id:!!projectTreeDestination(state,entity.id,kind,id)),
  onEntityDrop:dropEntity,
  onOrderDrop:dropTaskOrder,
- canReorder:()=>window.nativeSloy?.canWrite!==false,
- onPlanDrop:id=>{if(addJournalTask(state,current(),id)){persist();render();toast('Задача в плане');}},
+ orderableSiblings:orderableTaskSiblings,
+ onPlanDrop:ids=>{
+  const candidate=clone(state),p=current();
+  let count=0;
+  for(const id of ids)if(addJournalTask(candidate,p,id))count++;
+  if(count&&finishTaskMove(candidate,'Добавлено: '+taskCount(count),{message:'Добавление в план отменено'}))render();
+ },
  onColumnDrop:(id,column,before)=>{const next=moveKanbanTask(state,id,column,today(),before,undefined,entityId);persist();render();if(next)toast('Следующий экземпляр — '+dateFormat(next.due));},
  onError:toast
 });
-const scopeTaskRows=()=>[...document.querySelectorAll('#collection-view [data-task-menu-row]')];
-const findScopeTaskRow=id=>scopeTaskRows().find(row=>row.dataset.taskId===id);
-const taskScreen=(origin=null)=>({page,entityId,origin,screenState:state});
+const taskScreenElement=()=>$(page==='today'?'#today-view':page==='planner'?'#planner-view':'#collection-view');
+const taskRows=()=>taskScreenElement().hidden?[]:[...taskScreenElement().querySelectorAll('[data-task-menu-row]')].filter(row=>!row.closest('[hidden]'));
+const findTaskRow=(id,list)=>taskRows().find(row=>row.dataset.taskId===id&&row.closest('[data-task-list]')?.dataset.taskList===list);
+const taskScreenKey=()=>JSON.stringify([page,entityId,page==='planner'?current().key:null]);
+const taskScreen=(origin=null)=>({key:taskScreenKey(),origin,screenState:state});
+
+function pruneTaskSelection(){
+ if(!desktopTasks.selection.size)return;
+ const rowIds=new Set(taskRows().map(row=>row.dataset.taskId));
+ for(const id of desktopTasks.selection)if(!rowIds.has(id)&&!isVimScopeTask(state.tasks.find(task=>task.id===id)))desktopTasks.selection.delete(id);
+}
 
 function isVimScopeTask(task){
  return task&&!task.archived&&(task.someday||task.recurrence==='none'||!task.done&&!task.cancelled&&!task.skipped)&&
@@ -905,7 +963,7 @@ function isVimScopeTask(task){
 }
 
 function taskAccess(context){
- return !!context&&context.page===page&&context.entityId===entityId&&window.nativeSloy?.canWrite!==false&&
+ return !!context&&context.key===taskScreenKey()&&window.nativeSloy?.canWrite!==false&&
   !context.origin?.closest('[data-vault-readonly]');
 }
 
@@ -914,7 +972,7 @@ function currentTaskTargets(context){
  const tasks=context.ids.map(id=>state.tasks.find(task=>task.id===id));
  if(tasks.some(task=>!task||!isTaskActive(state,task)))return null;
  if(context.rowId||context.vim){
-  const rows=new Map(scopeTaskRows().map(row=>[row.dataset.taskId,row]));
+  const rows=new Map(taskRows().map(row=>[row.dataset.taskId,row]));
   if(tasks.some(task=>{
    const row=rows.get(task.id);
    return row?row.closest('[data-vault-readonly]'):!context.vim||!isVimScopeTask(task);
@@ -997,9 +1055,10 @@ async function deleteTaskSelection(context){
 }
 
 function restoreTaskMenuFocus(context){
- if(modal.open||page!==context.page||entityId!==context.entityId)return;
- const row=findScopeTaskRow(context.rowId);
- const fallback=$('#collection-view .scope-actions [data-action="new-task"]')||$('#collection-view .scope-heading h1');
+ if(modal.open||context.key!==taskScreenKey())return;
+ const row=findTaskRow(context.rowId,context.list);
+ const screen=taskScreenElement();
+ const fallback=screen.querySelector('.scope-actions [data-action="new-task"]')||screen.querySelector('h1');
  if(fallback&&!fallback.matches('button'))fallback.tabIndex=-1;
  const origin=context.origin;
  const replacement=context.fromTrigger?row?.querySelector('[data-task-menu-trigger]'):row;
@@ -1029,7 +1088,7 @@ function taskMoveOptions(ids){
 
 function describeTaskMenu(row,origin,ids=taskMenuTargets(row.dataset.taskId,desktopTasks.selection),{keyboard=false,completeSelection=false}={}){
  const rowId=row?.dataset.taskId;
- const context={...taskScreen(origin),rowId,ids,fromTrigger:origin.hasAttribute('data-task-menu-trigger'),day:today(),vim:keyboard};
+ const context={...taskScreen(origin),rowId,list:row?.closest('[data-task-list]')?.dataset.taskList,ids,fromTrigger:origin.hasAttribute('data-task-menu-trigger'),day:today(),vim:keyboard};
  const tasks=currentTaskTargets(context);
  if(!tasks)return null;
  const group=ids.length>1,finishGroup=group||completeSelection,task=tasks[0],commands=[];
@@ -1078,7 +1137,7 @@ function executeTaskMenu(command,context){
    if(tasks[0].done===command.done)changeTaskDone(id,false,context);else unavailable();
   }else if(command.id==='select'||command.id==='clear-selection'){
    if(command.id==='select')desktopTasks.selection.add(context.rowId);else desktopTasks.selection.clear();
-   for(const row of scopeTaskRows())row.classList.toggle('is-task-selected',desktopTasks.selection.has(row.dataset.taskId));
+   for(const row of taskRows())row.classList.toggle('is-task-selected',desktopTasks.selection.has(row.dataset.taskId));
    vim.endRange();vim.status();
   }else if(command.id==='complete'){
    const eligible=completionTargets(state,tasks,{completeOnly:true,native:!!window.nativeSloy});
@@ -1165,7 +1224,7 @@ function runVimCommand(command,row,options){
  }
  const {ids,usesSelection}=vimTaskTargets(command,row?.dataset.taskId,desktopTasks.selection);
  if(!ids.length)return false;
- const origin=row||$('#collection-view [data-vim-list]');
+ const origin=row||taskScreenElement();
  const details=describeTaskMenu(row,origin,ids,{keyboard:true,completeSelection:command==='complete'&&usesSelection});
  const action=details?.commands.find(item=>item.id===(command==='complete'&&!usesSelection?'toggle-done':command));
  if(!action)return false;
@@ -1202,7 +1261,7 @@ const vimTree=initVimProjectTree({
 });
 
 const vim=initVimNavigation({
- scope:()=>JSON.stringify([page,entityId]),
+ scope:taskScreenKey,
  selection:()=>desktopTasks.selection,setSelection:ids=>{desktopTasks.selection=ids;},
  run:runVimCommand,help:showVimHelp,search:searchWorkspace,hint:$('#vim-prefix-hint'),explorer:vimTree,
  navigate:destination=>{
@@ -1227,5 +1286,5 @@ function showRepeat(id){
  openModal('<h2>Настройка повторения</h2><p class="modal-description">'+esc(clicked.title)+'</p><form id="repeat-settings-form"><label class="form-label" for="repeat-due">Ближайший срок</label><input class="field" type="date" id="repeat-due" value="'+esc(leaf.due||today())+'" required>'+repeatForm(leaf)+'<div class="error-text" id="repeat-error" role="alert"></div><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit">Сохранить повторение</button></div></form>');
 }
 function saveRepeat(event){event.preventDefault();try{const copy=clone(state),t=copy.tasks.find(t=>t.id===editingRepeatId);Object.assign(t,{due:$('#repeat-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value,repeatAnchor:null});state=validateBackup(copy);materializeRepeats(state,today());persist();closeModal();render();toast('Повторение сохранено');}catch(e){$('#repeat-error').textContent=e.message;}}
-function checkNewDay(){if(document.hidden||today()===appDay)return;appDay=today();mobileShell.close();analyticsDemoState=null;try{localStorage.setItem('kontur-open-day',appDay);}catch{}if(modal.open)closeModal();anchor=appDay;type='day';logDate=appDay;page=dayStartPage(state,appDay);history.replaceState(null,'','?page='+page+'&view=day&date='+appDay);render();}
+function checkNewDay(){if(document.hidden||today()===appDay)return;appDay=today();mobileShell.close();analyticsDemoState=null;try{localStorage.setItem('kontur-open-day',appDay);}catch{}if(modal.open)closeModal();anchor=appDay;type='day';logDate=appDay;page=dayStartPage(state,appDay);desktopTasks.selection.clear();history.replaceState(null,'','?page='+page+'&view=day&date='+appDay);render();}
 document.addEventListener('visibilitychange',checkNewDay);window.addEventListener('focus',checkNewDay);setInterval(checkNewDay,30000);

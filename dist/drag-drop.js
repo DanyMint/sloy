@@ -3,7 +3,7 @@ export function dragHandleHTML(native=false){
 }
 
 // The + buttons and column selects remain keyboard/touch alternatives.
-export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,canReorder,describeParentDrop,scopeSelection,onScopeSelect,onError}){
+export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,orderableSiblings,describeParentDrop,scopeSelection,onScopeSelect,onError}){
  let drag=null,highlight=null,highlightPosition=null;
  const sidebarRow=element=>element.closest('#sidebar-tree .space-tree-row,#zones-tree .space-tree-row');
  const treeEntity=row=>row.querySelector('[data-tree-open]').dataset;
@@ -41,6 +41,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  let gesture=null,skipClick=false,anchor=null;
  const visibleRows=scope=>[...scope.querySelectorAll('[data-drop-parent]')].filter(row=>row.getClientRects().length);
  const rowId=row=>row.dataset.dropParent;
+ const identifyRow=row=>[row.closest('[data-task-list]')?.dataset.taskList,rowId(row)].join('|');
  const select=(scope,ids)=>{
   onScopeSelect(ids);
   for(const row of visibleRows(scope))row.classList.toggle('is-task-selected',ids.has(rowId(row)));
@@ -65,6 +66,8 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    const source=gesture.row.closest('[data-drop-task-status]');
    return source&&canDropScope('project',id,gesture.ids,true)?{target:subproject,destination:{kind:'project',id}}:null;
   }
+  const plan=element.closest('[data-drop-plan]');
+  if(plan&&!plan.contains(gesture.row)&&canDrop(gesture,plan))return {target:plan};
   const section=element.closest('[data-drop-task-status]');
   const status=section?.dataset.dropTaskStatus;
   const target=findTarget(element);
@@ -75,16 +78,17 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   if(section?.closest('[data-task-selection]')===gesture.scope&&
    (status==='someday'||!onTask||edge)&&canDropStatus(gesture.ids,section,status))return {target:section,status};
   if(!target){
-   if(status==='someday')return null;
+   if(!collection||status==='someday')return null;
    const background=element===collection?.parentElement||element.closest('#collection-view')===collection&&!element.closest('.flow-task,button,summary,a,input,textarea,select');
    return background&&canDropScope('background',null,gesture.ids)?{target:gesture.scope,destination:{kind:'background'}}:null;
   }
   if(!onTask||target.closest('[data-task-selection]')!==gesture.scope)return null;
   if(edge){
-   const siblings=[...target.parentElement.parentElement.children]
+   const rows=[...target.parentElement.parentElement.children]
     .map(branch=>branch.querySelector(':scope > [data-task-id]'))
-    .filter(row=>row&&row.dataset.taskParent===target.dataset.taskParent).map(row=>row.dataset.taskId);
-   if(canReorder()&&!gesture.ids.includes(rowId(target))&&gesture.ids.every(id=>siblings.includes(id))){
+    .filter(row=>row?.hasAttribute('data-drop-parent')&&row.dataset.taskParent===target.dataset.taskParent);
+   const siblings=orderableSiblings(target,rows.map(rowId));
+   if(siblings.includes(rowId(target))&&!gesture.ids.includes(rowId(target))&&gesture.ids.every(id=>siblings.includes(id))){
     return {target,position:fraction<.25?'before':'after',siblings};
    }
   }
@@ -106,7 +110,8 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    if(completed.entity)onEntityDrop(completed.entity,target.destination.kind,target.destination.id,target.position);
    else if(target.status)onStatusDrop(completed.ids,target.target,target.status);
    else if(target.destination)onScopeDrop(target.destination.kind,target.destination.id,completed.ids,target.destination.kind!=='background');
-   else if(target.position)onOrderDrop(id,completed.ids,target.siblings,target.position==='after');
+   else if(target.target.hasAttribute('data-drop-plan'))onPlanDrop(completed.ids);
+   else if(target.position)onOrderDrop(id,completed.ids,target.siblings,target.position==='after',target.target);
    else onParentDrop(id,completed.ids,target.target);
   }catch(error){onError(error.message);}
  }
@@ -122,34 +127,35 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    return;
   }
   const scope=event.target.closest('[data-task-selection]');
-  if(!scope||event.target.closest('input,select,textarea,a,summary,button:not(.task-title),[contenteditable]'))return;
+  if(!scope||event.target.closest('[data-vault-readonly],input,select,textarea,a,summary,button:not(.task-title),[contenteditable]'))return;
   const row=event.target.closest('[data-drop-parent]');
-  if(!row&&event.target.closest('.flow-task'))return;
+  if(!row&&(event.target.closest('.flow-task')||!scope.closest('#collection-view')&&!event.target.closest('[data-task-list]')))return;
   const previous=new Set(scopeSelection());
   const toggle=event.ctrlKey||event.metaKey;
   const id=row&&rowId(row);
-  const rows=visibleRows(scope).map(rowId);
+  const positions=visibleRows(scope);
+  const rows=[...new Set(positions.map(rowId))];
   if(row&&(toggle||event.shiftKey)){
    event.preventDefault();
    skipClick=true;
    let ids=new Set(previous);
    if(event.shiftKey){
-    const start=anchor?.scope===scope?rows.indexOf(anchor.id):-1;
-    const end=rows.indexOf(id);
-    const range=start<0?[id]:rows.slice(Math.min(start,end),Math.max(start,end)+1);
+    const start=anchor?.scope===scope?positions.findIndex(item=>identifyRow(item)===anchor.key):-1;
+    const end=positions.indexOf(row);
+    const range=start<0?[id]:positions.slice(Math.min(start,end),Math.max(start,end)+1).map(rowId);
     ids=new Set(toggle?[...previous,...range]:range);
-    if(start<0)anchor={scope,id};
+    if(start<0)anchor={scope,key:identifyRow(row)};
    }else{
     if(ids.has(id))ids.delete(id);else ids.add(id);
-    anchor={scope,id};
+    anchor={scope,key:identifyRow(row)};
    }
    select(scope,ids);
    return;
   }
-  if(row&&!handle){anchor={scope,id};select(scope,new Set());return;}
+  if(row&&!handle){anchor={scope,key:identifyRow(row)};select(scope,new Set());return;}
   const ids=row?(previous.has(id)?rows.filter(item=>previous.has(item)):[id]):[];
   gesture={scope,row,ids,source:'scope',previous,toggle,pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
-  if(row)anchor={scope,id};
+  if(row)anchor={scope,key:identifyRow(row)};
   else event.preventDefault();
  },true);
  document.addEventListener('pointermove',event=>{
@@ -190,7 +196,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   }
   select(scope,selected);
   const first=visibleRows(scope).find(item=>selected.has(rowId(item)));
-  if(first)anchor={scope,id:rowId(first)};
+  if(first)anchor={scope,key:identifyRow(first)};
  });
  document.addEventListener('pointerup',event=>{
   if(!gesture||gesture.pointerId!==event.pointerId)return;
@@ -240,7 +246,6 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   event.preventDefault();const current=drag;clearNativeDrag();
   try{
    if(drop.destination)onScopeDrop(drop.destination.kind,drop.destination.id,[current.id],true);
-   else if(drop.target.hasAttribute('data-drop-plan'))onPlanDrop(current.id);
    else onColumnDrop(current.id,drop.target.dataset.dropColumn,event.target.closest('[data-card-id]')?.dataset.cardId);
   }catch(e){onError(e.message);}
  });

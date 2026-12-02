@@ -106,7 +106,7 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
 #plan-content{display:flex;flex-direction:column;min-height:0;height:100%}
 #plan-content>.panel-header,#plan-content>.focus-block,#plan-content>.plan-list-label,#plan-content>.plan-footer,.live-panel>.panel-header,.live-panel>.task-tools,.live-panel>.live-footer,.quarter-board .panel-header,.quarter-board .focus-block,.quarter-board .plan-footer{flex-shrink:0}
 #plan-content>.focus-block textarea,.quarter-plan-panel .focus-block textarea{max-height:86px}
-#planner-view .plan-task-list,#planner-view .live-panel #task-list,.quarter-catalog-scroll,.quarter-focus-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior-y:contain}
+#planner-view .plan-task-list,#planner-view .live-panel #task-list,.quarter-catalog-scroll,.quarter-focus-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
 #planner-view .plan-task-list:focus-visible,.quarter-catalog-scroll:focus-visible,.quarter-focus-scroll:focus-visible{outline:2px solid var(--accent-border);outline-offset:-2px}
 .quarter-board{margin-top:24px}
 .quarter-catalog-panel>.panel-header .text-button{font-size:10px;white-space:nowrap}
@@ -134,7 +134,7 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
 @media(max-width:680px),(max-width:900px) and (pointer:coarse){
  #planner-view .board>.panel,.quarter-board>.panel,#plan-content{height:auto}
  #planner-view .plan-task-list,#planner-view .live-panel #task-list,.quarter-catalog-scroll,.quarter-focus-scroll{
-  flex:none;max-height:none;overflow:visible;scrollbar-gutter:auto;overscroll-behavior-y:auto
+  flex:none;max-height:none;overflow:visible;overscroll-behavior-y:auto
  }
 }
 

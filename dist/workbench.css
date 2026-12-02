@@ -124,6 +124,7 @@
 .task-subtasks li{border-top:1px solid var(--line);padding:6px 0;min-height:48px}
 .task-subtasks .task-title{flex:1;min-width:0;text-align:left;font-size:15px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
 .task-subtasks .task-check{flex:none;position:relative}
+.task-subtask-estimate{flex:none;color:var(--secondary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .task-subtasks .task-check::after{content:'';position:absolute;inset:-8px}
 .task-subtasks li.is-swiping{background:transparent}
 .task-parent-link{display:block}
@@ -137,6 +138,9 @@
 .task-editor-parent{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;margin:12px 0;min-height:64px;overflow-wrap:anywhere}
 .task-editor-parent strong,.task-editor-parent small,.task-parent-option strong,.task-parent-option small{display:block}
 .task-editor-parent small,.task-parent-option small{color:var(--secondary);font-size:12px}
+#edit-estimate[readonly]{background:var(--subtle)}
+#task-form .task-estimate-hint{margin:5px 0 0;font-size:11px}
+:is(#settings-view,#task-form) .field[aria-invalid=true]{border-color:var(--cancel)}
 .task-editor-rows,.task-completed{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--subtle)}
 .task-editor-row,.task-status-option{display:flex;width:100%;align-items:center;gap:8px;padding:10px 12px;min-height:44px;background:none;border:0;color:var(--text);text-align:left;text-decoration:none}
 .task-editor-row+.task-editor-row,.task-status-option+.task-status-option{border-top:1px solid var(--line)}

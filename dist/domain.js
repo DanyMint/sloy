@@ -220,7 +220,6 @@ export function materializeRepeats(state,day,idFactory){
  if(!validDate(day))throw new Error('Некорректный день повторения.');
  let changed=0;
  const successors=new Map();
- const ids=new Set(state.tasks.map(task=>task.id));
  for(const task of state.tasks){
   if(!task.previousOccurrenceId)continue;
   if(successors.has(task.previousOccurrenceId))throw new Error('У повторения два следующих экземпляра.');
@@ -233,7 +232,8 @@ export function materializeRepeats(state,day,idFactory){
    continue;
   }
   if(task.recurrence==='none'||!task.recurrence||task.cancelled||task.someday||!isTaskActive(state,task)||task.skipped||task.unresolvedParent)continue;
-  if(task.nextOccurrenceId&&ids.has(task.nextOccurrenceId))continue;
+  // A recorded successor may have been deleted from the vault.
+  if(task.nextOccurrenceId)continue;
   const scheduled=task.repeatFrom==='due'&&!!task.due;
   if(!task.done&&(!scheduled||task.due>=day))continue;
   const base=task.done?(task.completedAt||day):task.due;

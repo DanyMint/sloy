@@ -30,6 +30,7 @@ function saveDayEdits(){
  dayEdits.clear();
 }
 const native={editDayField,
+ flush:()=>engine.flush(),
  pickAttachment:()=>invoke('pick_task_attachment',{vaultPath:settings.vaultPath}),
  openAttachment:path=>invoke('open_task_attachment',{vaultPath:settings.vaultPath,path}),
  openLink:url=>invoke('open_task_link',{url}),

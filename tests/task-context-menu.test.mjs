@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeState} from '../dist/domain.js';
+import {normalizeState,materializeRepeats,setTaskStatus} from '../dist/domain.js';
 import {clone,period} from '../dist/model.js';
 import {freezeJournal} from '../dist/journal.js';
 import {createUndoHistory} from '../dist/undo-history.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
 import {orderTaskCommands} from '../dist/task-context-menu.js';
-import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
+import {taskMenuTargets,completionTargets,completeTasks,deleteTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
 
 const day='2026-11-27';
 const fixture=()=>normalizeState({version:1,areas:[{id:'zone',name:'Зона',description:''}],
@@ -33,6 +33,33 @@ test('list rows expose a touch trigger and escape task titles',()=>{
 test('pins reorder only available commands using stable IDs',()=>{
  const commands=[{id:'open'},{id:'move'},{id:'plan'}];
  assert.deepEqual(orderTaskCommands(commands,['absent','plan','move']).map(item=>item.id),['plan','move','open']);
+});
+
+test('deleting selected tasks preserves unselected descendants and frozen plan snapshots',()=>{
+ const state=fixture(),[parent,child,other,destination]=state.tasks;
+ parent.parentTaskId=destination.id;
+ const week=period('week',day),daily=period('day',day);
+ state.plans[week.key]={selected:[child.id,parent.id,other.id]};
+ state.plans[daily.key]={selected:[parent.id],direct:[parent.id,child.id],overplan:[child.id,other.id],snapshot:{items:[{id:parent.id,title:parent.title}]}};
+ const candidate=deleteTasks(state,[parent.id,other.id]);
+ assert.deepEqual(candidate.tasks.map(task=>[task.id,task.parentTaskId,task.projectId]),[
+  [child.id,destination.id,'project'],[destination.id,undefined,'project']
+ ]);
+ assert.deepEqual(candidate.plans[week.key].selected,[child.id]);
+ assert.deepEqual(candidate.plans[daily.key].direct,[child.id]);
+ assert.deepEqual(candidate.plans[daily.key].overplan,[child.id]);
+ assert.deepEqual(candidate.plans[daily.key].snapshot,state.plans[daily.key].snapshot);
+ assert.equal(state.tasks.length,4);
+ assert.equal(state.tasks[1].parentTaskId,parent.id);
+});
+
+test('a deleted occurrence is not generated again from a completed task',()=>{
+ const state=fixture(),task=state.tasks[0];
+ Object.assign(task,{recurrence:'weekly',repeatFrom:'completion'});
+ const occurrence=setTaskStatus(state,task.id,'done',day);
+ const candidate=deleteTasks(state,[occurrence.id]);
+ assert.equal(materializeRepeats(candidate,day),0);
+ assert.equal(candidate.tasks.some(task=>task.id===occurrence.id),false);
 });
 
 test('branch transfer rejects cycles and missing IDs and preserves hierarchy in one undo step',()=>{

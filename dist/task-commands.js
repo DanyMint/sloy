@@ -20,6 +20,23 @@ export function completeTasks(state,tasks,date){
  return {candidate,next};
 }
 
+export function deleteTasks(state,ids){
+ const candidate=clone(state),removed=new Set(ids);
+ const index=new Map(candidate.tasks.map(task=>[task.id,task]));
+ candidate.tasks=candidate.tasks.filter(task=>!removed.has(task.id));
+ for(const task of candidate.tasks){
+  if(!removed.has(task.parentTaskId))continue;
+  const parent=taskAncestors(task,index).find(ancestor=>!removed.has(ancestor.id));
+  if(parent)task.parentTaskId=parent.id;else delete task.parentTaskId;
+ }
+ for(const plan of Object.values(candidate.plans)){
+  if(!plan.snapshot)plan.selected=plan.selected.filter(id=>!removed.has(id));
+  if(plan.direct)plan.direct=plan.direct.filter(id=>!removed.has(id));
+  if(plan.overplan)plan.overplan=plan.overplan.filter(id=>!removed.has(id));
+ }
+ return candidate;
+}
+
 export function taskPlanOptions(state,tasks,day){
  const week=period('week',day),daily=period('day',day),weekPlan=state.plans[week.key],dayPlan=state.plans[daily.key];
  const eligible=tasks.filter(task=>isTaskPlannable(state,task));

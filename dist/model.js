@@ -1,4 +1,4 @@
-import {taskAncestors,plannedTaskHours} from './task-hierarchy.js';
+import {taskAncestors,taskEstimateTotals,plannedTaskHours} from './task-hierarchy.js';
 import {validateKanban} from './kanban.js';
 import {validateWellness} from './wellness.js';
 import {normalizeState,validateStructure,importLinks,isProjectArchived,isTaskPlannable} from './domain.js';
@@ -33,17 +33,23 @@ export function freezePlan(state,p,at=new Date().toISOString()) {
   const items=plan.selected.map(id=>state.tasks.find(t=>t.id===id&&isTaskPlannable(state,t))).filter(Boolean);
   const focusAreas=(plan.focusAreas||[]).map(id=>state.areas.find(a=>a.id===id)).filter(Boolean).map(clone),focusProjects=(plan.focusProjects||[]).map(id=>state.projects.find(a=>a.id===id&&!isProjectArchived(state,a))).filter(Boolean).map(p=>({...clone(p),areaName:state.areas.find(a=>a.id===p.areaId)?.name||'Inbox',parentName:state.projects.find(parent=>parent.id===p.parentId)?.name||''}));
   if(!items.length&&!focusAreas.length&&!focusProjects.length) throw new Error('Выберите задачи или фокусные проекты и зоны');
-  const index=new Map(state.tasks.map(task=>[task.id,task]));
-  plan.snapshot={at,goal:plan.goal,capacity:plan.capacity,items:items.map(({id,title,project,projectId,areaId,estimate,due,source,blockId,parentTaskId})=>({id,title,project,projectId,areaId,estimate,due,source,blockId,...(parentTaskId?{ancestorTaskIds:taskAncestors({id,parentTaskId},index).map(parent=>parent.id)}:{})}))};
+  const index=new Map(state.tasks.map(task=>[task.id,task])),totals=taskEstimateTotals(state.tasks);
+  plan.snapshot={at,goal:plan.goal,capacity:plan.capacity,plannedHours:plannedTaskHours(items,state.tasks,totals),items:items.map(({id,title,project,projectId,areaId,estimate,due,source,blockId,parentTaskId})=>({id,title,project,projectId,areaId,estimate:totals.get(id)??estimate,due,source,blockId,...(parentTaskId?{ancestorTaskIds:taskAncestors({id,parentTaskId},index).map(parent=>parent.id)}:{})}))};
   if(plan.journalVersion===2||p.type==='quarter')Object.assign(plan.snapshot,{focusAreas,focusProjects});
   return plan.snapshot;
 }
 export function comparison(state,p) {
   const plan=getPlan(state,p),items=plan.snapshot?.items || plan.selected.map(id=>state.tasks.find(t=>t.id===id&&isTaskPlannable(state,t))).filter(Boolean);
-  const ids=new Set(items.map(t=>t.id));
-  const rows=items.map(item=> {const live=state.tasks.find(t=>t.id===item.id);const changed=!!live&&['title','project','estimate','due'].some(k=>String(live[k]??'')!==String(item[k]??''));return {item,live,changed,done:!!live&&!live.cancelled&&live.done&&inPeriod(live.completedAt,p)};});
+  const ids=new Set(items.map(t=>t.id)),index=new Map(state.tasks.map(t=>[t.id,t])),totals=taskEstimateTotals(state.tasks);
+  const usesTotals=!plan.snapshot||plan.snapshot.plannedHours!==undefined;
+  const rows=items.map(task=>{
+    const live=index.get(task.id),liveEstimate=live&&(usesTotals?totals.get(live.id)??live.estimate:live.estimate);
+    const item=plan.snapshot||!totals.has(task.id)?task:{...task,estimate:totals.get(task.id)};
+    const changed=!!live&&(liveEstimate!==item.estimate||['title','project','due'].some(k=>String(live[k]??'')!==String(item[k]??'')));
+    return {item,live,liveEstimate,changed,done:!!live&&!live.cancelled&&live.done&&inPeriod(live.completedAt,p)};
+  });
   const extras=state.tasks.filter(t=>!t.cancelled&&t.done&&inPeriod(t.completedAt,p)&&!ids.has(t.id));
-  return {rows,extras,done:rows.filter(r=>r.done).length,total:rows.length,hours:plannedTaskHours(items,plan.snapshot?null:state.tasks),changed:rows.filter(r=>r.changed).length};
+  return {rows,extras,done:rows.filter(r=>r.done).length,total:rows.length,hours:plan.snapshot?.plannedHours??plannedTaskHours(items,plan.snapshot?null:state.tasks,totals),changed:rows.filter(r=>r.changed).length};
 }
 export function hash(s) {let h=2166136261;for(const c of s) {h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);}
 export function parseMarkdown(text,source='Inbox.md') {
@@ -137,6 +143,7 @@ export function validateBackup(input) {
   for(const [key,p] of Object.entries(input.plans)) {
     if(!/^((day|week):\d{4}-\d{2}-\d{2}|month:\d{4}-\d{2}|quarter:\d{4}-Q[1-4]|year:\d{4})$/.test(key)||!p||!Array.isArray(p.selected)||p.selected.some(id=>typeof id!=='string')||typeof p.goal!=='string'||typeof p.reflection!=='string'||!Number.isFinite(p.capacity)||p.capacity<0) throw new Error('Некорректный план в резервной копии.');
     if(p.snapshot&&(!Array.isArray(p.snapshot.items)||typeof p.snapshot.at!=='string'||typeof p.snapshot.goal!=='string'||!Number.isFinite(p.snapshot.capacity)||p.snapshot.items.some(t=>!t||typeof t.id!=='string'||typeof t.title!=='string'||typeof t.source!=='string'||typeof t.blockId!=='string'||!Number.isFinite(t.estimate)||t.ancestorTaskIds!==undefined&&(!Array.isArray(t.ancestorTaskIds)||t.ancestorTaskIds.some(id=>typeof id!=='string'))))) throw new Error('Некорректный снимок плана.');
+    if(p.snapshot?.plannedHours!==undefined&&(!Number.isFinite(p.snapshot.plannedHours)||p.snapshot.plannedHours<0))throw new Error('Некорректная оценка времени в снимке плана.');
     for(const k of ['focusAreas','focusProjects']){
       if(p[k]!==undefined&&(!Array.isArray(p[k])||p[k].some(id=>typeof id!=='string')))throw new Error('Некорректный фокус плана.');
       if(p.snapshot?.[k]!==undefined&&(!Array.isArray(p.snapshot[k])||p.snapshot[k].some(e=>!e||typeof e.id!=='string'||typeof e.name!=='string'||typeof e.description!=='string')))throw new Error('Некорректный снимок фокуса.');

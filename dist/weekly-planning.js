@@ -26,14 +26,14 @@ export function weeklyPlanningContext(state,day,{search='',filter='all',selected
 }
 const taskDate=day=>dateOf(day).toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
 const num=value=>Number(value||0).toLocaleString('ru-RU');
-export function weeklyTaskRowHTML(state,t,{selected=false,frozen=false,flat=false,outside=false}={}){
+export function weeklyTaskRowHTML(state,t,{selected=false,frozen=false,flat=false,outside=false,estimate=t.estimate}={}){
  const meta=[];
  if(flat){const label=projectLabel(state,t.projectId)||state.areas.find(a=>a.id===t.areaId)?.name||'Без проекта';meta.push(t.projectId?`<button class="weekly-task-project" data-action="open-project" data-id="${esc(t.projectId)}" title="${esc(label)}">${esc(label)}</button>`:`<span>${esc(label)}</span>`);if(outside)meta.push('<span class="weekly-outside-tag">Вне фокуса</span>');}
  if(t.due)meta.push(`<span>${esc(taskDate(t.due))}</span>`);
  if(t.recurrence!=='none')meta.push(`<span title="${esc(recurrenceLabel(t))}">↻ ${esc(recurrenceLabel(t))}</span>`);
  if(t.done)meta.push('<span>Выполнена</span>');if(t.cancelled)meta.push('<span>Отменена</span>');
  const action=frozen?(selected?'<span class="selected-indicator">в плане</span>':''):t.cancelled?'':`<button class="select-task ${selected?'selected':''}" data-action="select-task" data-id="${esc(t.id)}" aria-label="${selected?'Убрать из плана: ':'Включить в план: '}${esc(t.title)}" aria-pressed="${selected}" title="${selected?'Уже в плане':'Включить в план'}">${selected?'✓':'+'}</button>`;
- return `<div class="task-row weekly-task-row" ${taskSwipeAttrs(state,t)} ${!frozen&&!t.cancelled?`data-drag-task="${esc(t.id)}" data-drag-source="journal"`:''}>${!frozen&&!t.cancelled?dragHandleHTML(true):''}<div class="task-body"><button class="task-title ${t.done?'completed':''}" data-action="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>${meta.length?`<div class="task-meta">${meta.join('<span class="meta-separator" aria-hidden="true">·</span>')}</div>`:''}</div><span class="weekly-task-estimate">${t.estimate?num(t.estimate)+' ч':''}</span>${action}</div>`;
+ return `<div class="task-row weekly-task-row" ${taskSwipeAttrs(state,t)} ${!frozen&&!t.cancelled?`data-drag-task="${esc(t.id)}" data-drag-source="journal"`:''}>${!frozen&&!t.cancelled?dragHandleHTML(true):''}<div class="task-body"><button class="task-title ${t.done?'completed':''}" data-action="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>${meta.length?`<div class="task-meta">${meta.join('<span class="meta-separator" aria-hidden="true">·</span>')}</div>`:''}</div><span class="weekly-task-estimate">${estimate?num(estimate)+' ч':''}</span>${action}</div>`;
 }
 function quarterLink(context,compact=false){const {quarter,fixed}=context;return `<button class="text-button weekly-quarter-link" data-action="week-quarter" title="${quarter.start.slice(0,4)} · ${esc(quarter.label)}">${fixed?(compact?esc(quarter.label):'Цели '+quarter.label.replace('квартал','квартала'))+' ↗':'Составить план квартала ↗'}</button>`;}
 const missingQuarter='<p class="weekly-focus-notice">Сначала составьте и зафиксируйте план квартала. После этого здесь появятся его фокусные проекты.</p>';

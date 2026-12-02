@@ -81,6 +81,7 @@ export function initTaskEditor(form,attachments){
    form.dataset.parentChanged='true';
    get('#task-parent-name').textContent=row.querySelector('strong').textContent;
    get('#task-parent-path').textContent=row.querySelector('small').textContent;
+   parent.dispatchEvent(new Event('change',{bubbles:true}));
   }else if(current==='status'){
    const choice=get('[name="task-status-choice"]:checked');
    status.value=choice.value;

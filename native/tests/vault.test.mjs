@@ -78,6 +78,24 @@ test('subtasks inherit ownership, reject cycles and keep independent completion 
  assert.equal(comparison(state,planPeriod).hours,2);
 });
 
+test('vault round trip keeps manual estimates and the hours captured in a frozen branch',()=>{
+ const docs=[...fixture(),
+  taskDocument('parent','Parent','[[Projects/Child]]'),
+  taskDocument('child-task','Child','[[Tasks/task-parent]]'),
+  taskDocument('sibling','Sibling','[[Tasks/task-parent]]')];
+ const decoded=decodeVault(docs),state=structuredClone(decoded.state);
+ const [parent,child,sibling]=['parent','child-task','sibling'].map(id=>state.tasks.find(task=>task.id===id));
+ parent.estimate=5;child.estimate=0.25;sibling.estimate=0.75;
+ const week=period('week','2026-11-01');
+ getPlan(state,week).selected=[parent.id,child.id];
+ freezePlan(state,week);
+ const reopened=decodeVault(apply(docs,encodeVault(state,decoded))).state;
+ assert.equal(reopened.tasks.find(task=>task.id===parent.id).estimate,5);
+ assert.equal(reopened.tasks.find(task=>task.id===child.id).estimate,0.25);
+ assert.equal(comparison(reopened,week).rows[0].item.estimate,1);
+ assert.equal(comparison(reopened,week).hours,1);
+});
+
 test('list order survives moving tasks between parents and reloading notes',()=>{
  const docs=[...fixture(),...['first','middle','last'].map(id=>taskDocument(id,id,'[[Projects/Child]]'))];
  let files=docs,decoded=decodeVault(files);

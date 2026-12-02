@@ -1,5 +1,6 @@
 import {taskSwipeAttrs} from './task-swipe.js';
-import {taskAncestors} from './task-hierarchy.js';
+import {taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
+import {DEFAULT_ESTIMATE_MINIMUMS,estimateInputValue,estimateMinimum} from './planning-preferences.js';
 import {entityIconPicker,entityIcon} from './entity-icons.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
 import {recurrenceLabel,repeatForm} from './recurrence.js';
@@ -72,19 +73,21 @@ function editorPanel(id,title,body,confirm){
   ${body}<div class="modal-actions task-editor-footer"><button class="secondary-button" type="button" data-editor-back>${id==='parent'?'Отмена':'Назад'}</button>${confirm?`<button class="primary-button" type="button" data-editor-confirm>${confirm}</button>`:''}</div>
  </section>`;
 }
-export function subtasksHTML(state,t){
+export function subtasksHTML(state,t,totals=taskEstimateTotals(state.tasks)){
  const children=state.tasks.filter(task=>task.parentTaskId===t.id&&!task.archived);
  const rows=children.map(child=>`<li ${taskSwipeAttrs(state,child)}>
   <button class="task-check ${child.done?'checked':''}" type="button" role="checkbox" aria-checked="${child.done}" aria-label="${esc('Выполнена: '+child.title)}" data-action="toggle-done" data-id="${esc(child.id)}" ${child.cancelled||child.skipped||!isTaskActive(state,child)?'disabled':''}>${child.done?'✓':''}</button>
   <button class="task-title ${child.done?'completed':''}" type="button" data-action="edit-task" data-id="${esc(child.id)}">${esc(child.title)}</button>
+  <span class="task-subtask-estimate">${estimateInputValue(totals.get(child.id)??child.estimate)} ч</span>
   ${statusBadge(child)}
  </li>`).join('');
  return `<section class="task-subtasks"><div><strong>Подзадачи</strong>${!t.archived?`<button class="text-button" type="button" data-action="new-subtask" data-id="${esc(t.id)}">+ Добавить</button>`:''}</div>${rows?`<ul>${rows}</ul>`:''}</section>`;
 }
-export function taskForm(state,t,isNew,completionDay,native=false){
+export function taskForm(state,t,isNew,completionDay,native=false,minimums=DEFAULT_ESTIMATE_MINIMUMS){
  const parents=taskParents(state,t);
  const parentValue=t.parentTaskId?'task:'+t.parentTaskId:t.projectId?'project:'+t.projectId:t.areaId?'area:'+t.areaId:'';
  const parent=parents.find(item=>item.value===parentValue)||parents[0];
+ const totals=taskEstimateTotals(state.tasks),derived=totals.has(t.id),estimate=totals.get(t.id)??t.estimate;
  const status=taskStatus(t),completed=t.done?t.completedAt:completionDay||'';
  const obsidian=!isNew&&state.vault?'obsidian://open?'+new URLSearchParams({vault:state.vault,file:t.source.replace(/\.md$/i,'')+(t.source.startsWith('Tasks/')?'':'#^'+t.blockId)}):'';
  const parentList=Object.entries(parentGroups).map(([kind,label])=>`<section class="task-parent-group" data-parent-group="${kind}"><h3>${label}</h3>${parents.filter(item=>item.kind===kind).map(item=>`<label class="task-parent-option"><input type="radio" name="task-parent-choice" value="${esc(item.value)}" ${item.value===parent.value?'checked':''}><span><strong>${esc(item.name)}</strong><small>${esc(item.path)}</small></span></label>`).join('')}</section>`).join('');
@@ -120,8 +123,8 @@ export function taskForm(state,t,isNew,completionDay,native=false){
     <div class="error-text" id="task-material-error" role="status"></div>
    </section>
    <div class="task-editor-options">
-   <div class="form-grid"><div><label class="form-label" for="edit-due">Срок</label><input class="field" id="edit-due" type="date" value="${esc(t.due)}"></div><div><label class="form-label" for="edit-estimate">Оценка, ч</label><input class="field" id="edit-estimate" type="number" min="0" max="8760" step="0.5" value="${t.estimate}" required></div></div>
-   ${isNew?'':subtasksHTML(state,t)}
+   <div class="form-grid"><div><label class="form-label" for="edit-due">Срок</label><input class="field" id="edit-due" type="date" value="${esc(t.due)}"></div><div><label class="form-label" for="edit-estimate">Оценка, ч</label><input class="field" id="edit-estimate" type="text" inputmode="decimal" aria-describedby="edit-estimate-hint" value="${estimateInputValue(estimate)}" ${derived?'readonly':'required'}><p class="form-note task-estimate-hint" id="edit-estimate-hint">${derived?'Сумма оценок подзадач':'Минимум '+estimateInputValue(estimateMinimum(minimums,parent.value))+' ч'}</p></div></div>
+   ${isNew?'':subtasksHTML(state,t,totals)}
    <div class="task-editor-rows"><button class="task-editor-row" type="button" data-editor-open="status">Статус <span id="task-status-value">${statusNames[status]}${status==='done'&&completed?' · '+date(completed):''}</span><span aria-hidden="true">›</span></button><button class="task-editor-row" type="button" data-editor-open="repeat">Повторение <span id="task-repeat-value">${t.recurrence&&t.recurrence!=='none'?esc(recurrenceLabel(t)):'Нет'}</span><span aria-hidden="true">›</span></button></div>
    </div></div>
    <div class="error-text" id="form-error" role="alert"></div>

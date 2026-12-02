@@ -10,10 +10,43 @@ export function taskAncestors(task,byId){
  return ancestors;
 }
 
-export function plannedTaskHours(items,tasks){
- const index=new Map((tasks||[]).map(task=>[task.id,task]));
- const covered=new Set(items.flatMap(task=>tasks?taskAncestors(task,index).map(parent=>parent.id):task.ancestorTaskIds||[]));
- return items.reduce((sum,item)=>sum+(covered.has(item.id)?0:Number(item.estimate)||0),0);
+const cleanHours=value=>Number(value.toPrecision(15));
+
+export function taskEstimateTotals(tasks){
+ const byId=new Map(tasks.map(task=>[task.id,task])),pending=new Map(),totals=new Map();
+ for(const task of tasks)if(!task.archived&&byId.has(task.parentTaskId)){
+  pending.set(task.parentTaskId,(pending.get(task.parentTaskId)||0)+1);
+ }
+ // Accumulate from the leaves so each branch contributes only its effective estimate.
+ const ready=tasks.filter(task=>!pending.has(task.id));
+ for(let i=0;i<ready.length;i++){
+  const task=ready[i],parent=byId.get(task.parentTaskId);
+  if(task.archived||!parent)continue;
+  const remaining=pending.get(parent.id)-1;
+  const sum=(totals.get(parent.id)||0)+(totals.get(task.id)??task.estimate);
+  totals.set(parent.id,remaining?sum:cleanHours(sum));
+  pending.set(parent.id,remaining);
+  if(!remaining)ready.push(parent);
+ }
+ return totals;
+}
+
+export function plannedTaskHours(items,tasks,totals=tasks&&taskEstimateTotals(tasks)){
+ if(!tasks){
+  const covered=new Set(items.flatMap(task=>task.ancestorTaskIds||[]));
+  return items.reduce((sum,item)=>sum+(covered.has(item.id)?0:Number(item.estimate)||0),0);
+ }
+ const index=new Map(tasks.map(task=>[task.id,task])),selected=new Set(items.map(task=>task.id));
+ let hours=0;
+ for(const item of items){
+  let covered=false;
+  for(const parent of taskAncestors(item,index)){
+   if(parent.archived)break;
+   if(selected.has(parent.id)){covered=true;break;}
+  }
+  if(!covered)hours+=totals.get(item.id)??item.estimate;
+ }
+ return cleanHours(hours);
 }
 
 export const TASKS_FOLDER='Tasks';

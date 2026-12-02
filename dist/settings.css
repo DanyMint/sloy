@@ -35,6 +35,13 @@
 .weekly-view-option>input:checked+.weekly-view-card{border-color:var(--focus);background:var(--accent-soft)}
 .weekly-view-option>input:focus-visible+.weekly-view-card{outline:2px solid var(--focus);outline-offset:3px}
 .weekly-view-option:hover .weekly-view-card{border-color:var(--focus)}
+.estimate-minimums{min-width:0;border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.estimate-minimums h3{margin:0 0 8px;font-size:13px;font-weight:550}
+.estimate-minimums .settings-row+.settings-row{margin-top:8px}
+.estimate-minimum-field{position:relative;flex:0 0 90px}
+#settings-view .estimate-minimum-field .field{padding-inline-end:26px}
+.estimate-minimum-field span{position:absolute;inset:0 12px 0 auto;display:grid;place-items:center;color:var(--secondary);pointer-events:none}
+#settings-view .estimate-minimums .error-text:empty{display:none}
 #settings-view :is(.settings-details,.native-folders){margin-top:20px;border-top:1px solid var(--line)}
 :is(.settings-details,.native-folders)>summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:14px 0 0;cursor:pointer;list-style:none;font-size:13px;line-height:1.5;font-weight:500;color:var(--text)}
 :is(.settings-details,.native-folders)>summary::-webkit-details-marker{display:none}

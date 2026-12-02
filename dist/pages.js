@@ -47,7 +47,7 @@ export function entityForm(state,kind,entity={},defaults={}){
 const parentGroups={area:'Зоны',project:'Проекты',task:'Задачи'};
 function taskParents(state,t){
  const index=new Map(state.tasks.map(task=>[task.id,task]));
- const parents=[{value:'',kind:'inbox',name:'Inbox',path:'Без родителя'}];
+ const parents=[{value:'',kind:'area',name:'Inbox',path:'Зона'}];
  for(const area of state.areas.filter(area=>!area.archived||area.id===t.areaId)){
   parents.push({value:'area:'+area.id,kind:'area',name:area.name,path:'Зона'});
  }
@@ -87,7 +87,7 @@ export function taskForm(state,t,isNew,completionDay,native=false){
  const parent=parents.find(item=>item.value===parentValue)||parents[0];
  const status=taskStatus(t),completed=t.done?t.completedAt:completionDay||'';
  const obsidian=!isNew&&state.vault?'obsidian://open?'+new URLSearchParams({vault:state.vault,file:t.source.replace(/\.md$/i,'')+(t.source.startsWith('Tasks/')?'':'#^'+t.blockId)}):'';
- const parentList=[['inbox',''],...Object.entries(parentGroups)].map(([kind,label])=>`<section class="task-parent-group" data-parent-group="${kind}">${label?`<h3>${label}</h3>`:''}${parents.filter(item=>item.kind===kind).map(item=>`<label class="task-parent-option"><input type="radio" name="task-parent-choice" value="${esc(item.value)}" ${item.value===parent.value?'checked':''}><span><strong>${esc(item.name)}</strong><small>${esc(item.path)}</small></span></label>`).join('')}</section>`).join('');
+ const parentList=Object.entries(parentGroups).map(([kind,label])=>`<section class="task-parent-group" data-parent-group="${kind}"><h3>${label}</h3>${parents.filter(item=>item.kind===kind).map(item=>`<label class="task-parent-option"><input type="radio" name="task-parent-choice" value="${esc(item.value)}" ${item.value===parent.value?'checked':''}><span><strong>${esc(item.name)}</strong><small>${esc(item.path)}</small></span></label>`).join('')}</section>`).join('');
  const parentPanel=editorPanel('parent','Родитель задачи',`<label class="form-label" for="task-parent-search">Поиск</label><input type="search" class="field" id="task-parent-search" placeholder="Поиск по названию">
   <div class="task-parent-filters" role="group" aria-label="Тип родителя">${[['all','Все'],...Object.entries(parentGroups)].map(([kind,label])=>`<button class="secondary-button" type="button" data-parent-filter="${kind}" aria-pressed="${kind==='all'}">${label}</button>`).join('')}</div>
   <div class="task-parent-list">${parentList}<p class="form-note" id="task-parent-empty" hidden>Ничего не найдено</p></div>`,'Выбрать');

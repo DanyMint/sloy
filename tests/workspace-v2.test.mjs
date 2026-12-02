@@ -142,3 +142,13 @@ test('moving a standalone task from a zone uses the same Inbox shown in the tree
  assert.match(areaOptions(state,null),/<option value="">Inbox<\/option>/);
  assert.match(taskForm(state,task,false),/>Inbox</);
 });
+
+test('the task editor offers Inbox in the area filter for new and saved tasks',()=>{
+ const state=empty(),area=state.areas[0],task=state.tasks[0];
+ const areaChoices=(item,isNew)=>taskForm(state,item,isNew).match(/data-parent-group="area">(.*?)<\/section>/)[1];
+ const newTask={...task,id:undefined,projectId:null,areaId:null};
+ const savedTask={...task,projectId:null,areaId:area.id};
+ assert.match(areaChoices(newTask,true),/value="" checked><span><strong>Inbox<\/strong>/);
+ assert.match(areaChoices(savedTask,false),/value="" ><span><strong>Inbox<\/strong>/);
+ assert.ok(areaChoices(savedTask,false).includes(`value="area:${area.id}" checked`));
+});

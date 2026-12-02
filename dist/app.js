@@ -4,7 +4,7 @@ import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js'
 import {initVimProjectTree} from './vim-project-tree.js';
 import {initVimNavigation,VIM_HELP_BUTTON_KEY,readVimHelpButton,saveVimHelpButton,vimHelpHTML,vimMenuKey,vimTaskTargets} from './vim-navigation.js';
 import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js';
-import {taskMenuTargets,completionTargets,completeTasks,taskPlanOptions,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
+import {taskMenuTargets,completionTargets,completeTasks,deleteTasks,taskPlanOptions,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
 import {initTaskEditor} from './task-editor.js';
 import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
@@ -669,6 +669,7 @@ document.addEventListener('click',event=>{
   else if(action==='archive-task')confirmTaskArchive(id,editingTaskContext||taskScreen(button));
   else if(action==='confirm-archive')archiveTask(id,archiveTaskContext);
   else if(action==='undo-archive')restoreArchivedTask(id,archiveTaskContext);
+  else if(action==='confirm-delete-task')deleteTaskSelection(taskModalOrigin);
   else if(action==='unfreeze'){if(!getPlan(state,current()).snapshot)return;openModal('<h2>Снять фиксацию плана?</h2><p class="modal-description">План вернётся в черновик. Вы сможете изменить состав и зафиксировать его заново.</p><div class="hint-box">Статусы задач, сон и записи дня сохранятся. При следующей фиксации снимок этого периода будет заменён. Другие периоды не изменятся.</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" data-action="confirm-unfreeze">Снять фиксацию</button></div>');}
   else if(action==='confirm-unfreeze'){if(unfreezeJournal(state,current())){persist();closeModal();render();toast('План снова в черновике');}}
   else if(action==='freeze')showFreeze();
@@ -971,6 +972,30 @@ function restoreArchivedTask(id,context){
  closeModal();render();toast('Задача восстановлена');
 }
 
+function confirmTaskDeletion(tasks){
+ const group=tasks.length>1;
+ const description=group?`Выбрано задач: ${tasks.length}`:esc(tasks[0].title);
+ const fileNote=window.nativeSloy?(group?'Markdown-файлы будут перемещены в корзину хранилища. ':'Markdown-файл будет перемещён в корзину хранилища. '):'';
+ const preserved=group?'Невыбранные подзадачи':'Подзадачи';
+ openModal(`<h2>${group?'Удалить выбранные задачи?':'Удалить задачу?'}</h2><p class="modal-description">${description}</p><div class="hint-box">${fileNote}${preserved} и снимки зафиксированных планов сохранятся.</div><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal" autofocus>Отмена</button><button type="button" class="danger-button" data-action="confirm-delete-task">Удалить</button></div>`);
+}
+
+async function deleteTaskSelection(context){
+ const tasks=context&&currentTaskTargets(context);
+ if(!tasks){closeModal();toast('Задачи больше недоступны для удаления');return;}
+ const native=window.nativeSloy;
+ try{
+  if(!commitTaskChange(deleteTasks(state,context.ids),{track:!native}))return;
+  // State-only undo cannot restore the original Markdown from the vault trash.
+  if(native)undoHistory.rebase(state,{reset:true});
+  vim.endRange();
+  for(const {id} of tasks){desktopTasks.selection.delete(id);desktopTasks.modes.delete(id);}
+  closeModal();render();
+  if(native)await native.flush();
+  toast(tasks.length===1?'Задача удалена':'Удалено задач: '+tasks.length,!native);
+ }catch(error){toast(String(error.message||error));}
+}
+
 function restoreTaskMenuFocus(context){
  if(modal.open||page!==context.page||entityId!==context.entityId)return;
  const row=findScopeTaskRow(context.rowId);
@@ -1022,6 +1047,7 @@ function describeTaskMenu(row,origin,ids=taskMenuTargets(row.dataset.taskId,desk
  if(canMove)add('move',group?'Переместить '+taskCount(ids.length)+'…':'Переместить…');
  if(finishGroup&&completionCount)add('complete','Завершить доступные ('+completionCount+')');
  if(!group)add('archive','Убрать из активных…');
+ add('delete',group?'Удалить выбранные задачи…':'Удалить задачу…',{pinnable:false});
  if(group||desktopTasks.selection.has(rowId))add('clear-selection','Снять выделение',{pinnable:false});
  else add('select','Выбрать задачу',{pinnable:false});
  return {context,commands,title:group?'Выбрано задач: '+ids.length:task.title};
@@ -1047,6 +1073,7 @@ function executeTaskMenu(command,context){
   if(command.id==='open')openExistingTask(id,context);
   else if(command.id==='subtask')openSubtask(id,context);
   else if(command.id==='archive')confirmTaskArchive(id,context);
+  else if(command.id==='delete')confirmTaskDeletion(tasks);
   else if(command.id==='toggle-done'){
    if(tasks[0].done===command.done)changeTaskDone(id,false,context);else unavailable();
   }else if(command.id==='select'||command.id==='clear-selection'){

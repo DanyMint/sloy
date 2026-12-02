@@ -3,6 +3,7 @@ import {decodeVault,encodeVault,finalizeKnowledge,emptyState} from '../codec.js'
 import {VaultEngine} from '../engine.js';
 import {validateBackup,comparison,freezePlan,period,getPlan} from '../../dist/model.js';
 import {setTaskParent,setTaskStatus,compareTaskListOrder,rememberTaskListOrder,reorderTaskList,reorderAreas} from '../../dist/domain.js';
+import {deleteTasks} from '../../dist/task-commands.js';
 const document=(path,text)=>({path,text,hash:'hash-'+path});
 function taskDocument(id,title,parent='',description='',properties=''){
  return document('Tasks/task-'+id+'.md','---\nsloy_type: task\nsloy_id: '+id+'\ntitle: '+title+'\nparent: '+JSON.stringify(parent)+'\nstatus: todo\n'+properties+'---\n'+(description?'\n'+description+'\n':''));
@@ -17,6 +18,23 @@ const apply=(docs,changes)=>{const map=new Map(docs.map(d=>[d.path,d]));for(cons
 test('task notes decode ownership; prose and unrelated checkboxes stay outside the task index',()=>{const d=decodeVault(fixture());assert.equal(d.state.tasks.length,1);assert.equal(d.state.projects[1].parentId,'root');assert.equal(d.state.projects[1].areaId,'work');assert.equal(d.state.tasks[0].projectId,'child');});
 test('editing a task preserves description, arbitrary Properties, due date and stable identity',()=>{const docs=fixture(),d=decodeVault(docs),s=structuredClone(d.state);s.tasks[0].done=true;s.tasks[0].completedAt='2026-11-01';const c=encodeVault(s,d),next=apply(docs,c),t=decodeVault(next).state.tasks[0];assert.equal(t.id,s.tasks[0].id);assert.equal(t.done,true);const body=next.find(n=>n.path==='Tasks/task-abc123.md').text;assert.match(body,/Свободный текст перед/);assert.match(body,/Свободный текст после/);assert.match(body,/due: 2026-11-01/);assert.match(body,/custom: keep-task/);assert.match(t.description,/Документ.pdf/);assert.match(next.find(n=>n.path==='Areas/Work.md').text,/custom: keep-me/);});
 test('writing twice stabilizes and does not duplicate tasks',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state),first=apply(fixture(),encodeVault(s,d)),next=decodeVault(first);assert.equal(encodeVault(next.state,next).writes.length,0);assert.equal(next.state.tasks.length,1);});
+test('deleting a task trashes its original note and keeps its subtask in the project',async()=>{
+ const parent={...fixture().at(-1),path:'Tasks/Custom name.md'};
+ const child=taskDocument('subtask','Subtask','[[Tasks/Custom name]]','Keep the text.','custom: keep\n');
+ let docs=[...fixture().slice(0,-1),parent,child],deletes;
+ const engine=new VaultEngine({
+  scan:async()=>({full:true,documents:docs,knowledge:{}}),
+  commit:async changes=>{deletes=changes.deletes;docs=apply(docs,changes);}
+ });
+ await engine.reconcile();
+ engine.save(deleteTasks(engine.state,['abc123']));
+ await engine.flush();
+ await engine.reconcile();
+ assert.deepEqual(deletes,[{path:parent.path,expectedHash:parent.hash}]);
+ assert.equal(docs.some(note=>note.path===parent.path),false);
+ assert.match(docs.find(note=>note.path===child.path).text,/custom: keep[\s\S]*Keep the text\./);
+ assert.deepEqual(engine.state.tasks.map(task=>[task.id,task.parentTaskId,task.projectId]),[['subtask',undefined,'child']]);
+});
 test('sidebar area order survives out-of-order Markdown scans and can be undone',()=>{
  const docs=[...fixture(),document('Areas/Home.md','---\nsloy_type: area\nsloy_id: home\nname: Дом\n---\n# Дом\n')];
  const initial=decodeVault(docs),draft=structuredClone(initial.state);

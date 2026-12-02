@@ -1,4 +1,4 @@
-const rowSelector='#collection-view [data-task-menu-row]';
+const rowSelector='main [data-task-menu-row]';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
 const pinKey='sloy-task-menu-pins';
 

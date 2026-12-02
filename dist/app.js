@@ -13,6 +13,7 @@ import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView,ESTIMA
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML} from './weekly-planning.js';
 import {initVaultPicker} from './vault-picker.js';
 import {initSelectMenus} from './select-menu.js';
+import {initNestedScroll} from './nested-scroll.js';
 import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
 import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
@@ -31,6 +32,7 @@ import {entityForm,taskForm,subtasksHTML} from './pages.js';
 import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,validateBackup,seedState} from './model.js';
 const $=s=>document.querySelector(s);
 initSelectMenus();
+initNestedScroll();
 const mobileShell=initMobileShell();
 initVaultPicker({button:$('#obsidian-vault-browse'),input:$('#obsidian-vault-path'),fallback:$('#obsidian-vault-folder'),status:$('#obsidian-vault-selection')});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

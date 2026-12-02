@@ -14,7 +14,7 @@ select[aria-expanded="true"]{border-color:var(--focus);box-shadow:0 0 0 3px var(
 select:disabled{cursor:not-allowed;background-color:var(--subtle);color:var(--secondary);opacity:.65}
 .select-menu{
  position:fixed;inset:auto;margin:0;z-index:1000;box-sizing:border-box;
- padding:5px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--accent-border) transparent;
+ padding:5px;overflow-y:auto;overscroll-behavior:contain;
  border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);
  box-shadow:0 12px 36px #30283b24,0 2px 8px #30283b0d;
  font-family:inherit;font-size:12px;line-height:1.5;text-align:left;

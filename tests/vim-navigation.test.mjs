@@ -93,6 +93,7 @@ test('only opt-in lists have a search and selection status and menu hints use th
  }
  assert.match(vimHelpHTML(),/<kbd>Space<\/kbd> <kbd>e<\/kbd>/);
  assert.match(vimHelpHTML(),/Дерево проектов/);
+ assert.match(vimHelpHTML(),/vim-help-ideas.*Создать идею/);
 });
 
 test('a project path resolves an existing root within the selected area',()=>{

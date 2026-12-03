@@ -4,7 +4,7 @@ export function initMobileShell(){
  let page='';
  function sync(next=page){
   page=next;
-  const active=['habits','analytics','settings'].includes(page);
+  const active=['habits','analytics','settings','ideas'].includes(page);
   trigger.classList.toggle('active',active||drawer.open);
   trigger.setAttribute('aria-expanded',String(drawer.open));
   if(active)trigger.setAttribute('aria-current','page');else trigger.removeAttribute('aria-current');

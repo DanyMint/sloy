@@ -1,3 +1,4 @@
+import {IDEAS_FOLDER} from '../dist/ideas.js';
 import {taskAncestors,TASKS_FOLDER,taskNotePath} from '../dist/task-hierarchy.js';
 import {parseDocument} from 'yaml';
 import {normalizeState,projectArea} from '../dist/domain.js';
@@ -30,7 +31,7 @@ function region(body,name,content){
  return body.trimEnd()+'\n\n'+replacement+'\n';
 }
 const idOf=(note,kind)=>String(note.meta.sloy_id||kind+'-'+hash(note.path));
-function kindOf(note,cfg){const t=note.meta.sloy_type;if(inFolder(note.path,TASKS_FOLDER))return t==='task'?t:null;if(t==='task')return null;if(t)return t;for(const key of ['areas','projects','habits','habitRecords','journals'])if(inFolder(note.path,cfg[key]))return {areas:'area',projects:'project',habits:'habit',habitRecords:'habit-record',journals:'journal'}[key];return null;}
+function kindOf(note,cfg){const t=note.meta.sloy_type;if(inFolder(note.path,TASKS_FOLDER))return t==='task'?t:null;if(inFolder(note.path,IDEAS_FOLDER))return t==='idea'?t:null;if(t==='task'||t==='idea')return null;if(t)return t;for(const key of ['areas','projects','habits','habitRecords','journals'])if(inFolder(note.path,cfg[key]))return {areas:'area',projects:'project',habits:'habit',habitRecords:'habit-record',journals:'journal'}[key];return null;}
 const nameOf=n=>String(n.meta.name||n.body.match(/^#\s+(.+)$/m)?.[1]||n.path.split('/').pop().replace(/\.md$/i,''));
 function resolveParent(value,notes){
  if(!value)return null;
@@ -106,7 +107,14 @@ export function decodeVault(documents,settings={}){
   task.areaId=task.projectId?projectArea(state,state.projects.find(project=>project.id===task.projectId)):root.areaId;
  }
  const journalKeys=new Set();for(const n of notes){
-  if(n.kind==='journal'){
+  if(n.kind==='idea'){
+   const id=idOf(n,'idea');
+   if(seen.has(id))throw new Error('Повторяется sloy_id: '+id);
+   seen.add(id);
+   const idea={id,title:nameOf(n),description:n.body,projectId:n.meta.project_id??null,
+    createdAt:String(n.meta.created_at||''),target:n.meta.target_id?{kind:n.meta.target_kind,id:n.meta.target_id}:null};
+   state.ideas.push(idea);bindings.set(id,{note:n,kind:'idea',idea:copy(idea)});
+  }else if(n.kind==='journal'){
    const key=n.meta.period;if(!key||!/^((day|week):\d{4}-\d{2}-\d{2}|quarter:\d{4}-Q[1-4]|year:\d{4})$/.test(key))continue;
    if(journalKeys.has(key))throw new Error('Две заметки для периода: '+key);journalKeys.add(key);
    if(n.meta.sloy_plan)state.plans[key]=copy(n.meta.sloy_plan);
@@ -160,8 +168,23 @@ export function encodeVault(state,decoded,settings={}){
     trackedTaskFields.every(key=>task[key]===binding.task[key]||task[key]==null&&binding.task[key]==null))continue;
   writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:taskText(note,task,parent)});
  }
+ const ideas=new Set();
+ for(const idea of state.ideas||[]){
+  const binding=decoded.bindings.get(idea.id);
+  if(ideas.has(idea.id)||binding&&binding.kind!=='idea'||paths.has(idea.id))throw new Error('Повторяется sloy_id: '+idea.id);
+  ideas.add(idea.id);
+  if(binding&&JSON.stringify(binding.idea)===JSON.stringify(idea))continue;
+  const path=binding?.note.path||IDEAS_FOLDER+'/'+safe(idea.id)+'.md';
+  if(usedPaths.has(path)||!binding&&byPath.has(path))throw new Error('Путь идеи уже занят: '+path);
+  usedPaths.add(path);
+  const note=parseNote(binding?.note||{path,text:'',hash:null});
+  const fields={sloy_type:'idea',sloy_id:idea.id,name:idea.title,project_id:idea.projectId||undefined,
+   created_at:idea.createdAt||undefined,target_kind:idea.target?.kind,target_id:idea.target?.id};
+  const text=patched(note,fields,idea.description);
+  writes.set(path,{path,expectedHash:note.hash??null,text});
+ }
  for(const [id,b] of decoded.bindings){
-  if(['area','project','habit'].includes(b.kind)&&!entityNotes.has(id)||b.kind==='task'&&!taskNotes.has(id)){
+  if(b.kind==='idea'&&!ideas.has(id)||['area','project','habit'].includes(b.kind)&&!entityNotes.has(id)||b.kind==='task'&&!taskNotes.has(id)){
    writes.delete(b.note.path);deletes.push({path:b.note.path,expectedHash:b.note.hash});
   }
  }

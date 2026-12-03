@@ -1,3 +1,5 @@
+import {ideaTarget,linkIdea,saveIdea} from './ideas.js';
+import {ideaDeleteHTML,ideaForm,ideasHTML,initIdeaMenus} from './ideas-view.js';
 import {addTaskAttachments,getTaskAttachments,maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {TASKS_FOLDER,taskNotePath,taskEstimateTotals} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
@@ -33,6 +35,7 @@ import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,val
 const $=s=>document.querySelector(s);
 initSelectMenus();
 initNestedScroll();
+initIdeaMenus($('#ideas-view'));
 const mobileShell=initMobileShell();
 initVaultPicker({button:$('#obsidian-vault-browse'),input:$('#obsidian-vault-path'),fallback:$('#obsidian-vault-folder'),status:$('#obsidian-vault-selection')});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -46,7 +49,7 @@ let timeFormat=readTimeFormat(),vimHelpButton=readVimHelpButton();
 let weeklyView=readWeeklyView(),weeklyScope='all';
 let estimateMinimums=readEstimateMinimums();
 let search='',filter='all',toastTimer,editingId=null;
-let page=['today','planner','zones','projects','areas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
+let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
 let appDay=today(),habitEntryDate=today(),editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
 try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');const previous=localStorage.getItem('kontur-open-day');if(previous&&previous!==appDay||query.get('page')==='tasks'||!query.has('page')&&!query.has('view')){page=dayStartPage(state,appDay);type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
 let logDate=anchor,habitArchiveOpen=false,habitView='cards',analyticsContext={anchor,span:4,grain:'week',x:'sleep',y:'productivity',chart:'overlay'};
@@ -79,11 +82,12 @@ function render(){
  $('#today-view').toggleAttribute('data-task-selection',page==='today'&&desktopPointer.matches);
  $('#planner-view').toggleAttribute('data-task-selection',page==='planner'&&desktopPointer.matches);
  normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();
- $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();
- document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки'}[page])+' — Sloy';
+ $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();$('#ideas-view').hidden=page!=='ideas';
+ document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
  if(page==='today')$('#today-view').innerHTML=todayHTML(state,taskInteraction());
  else if(page==='planner')renderPlanner();
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderWeeklyViewSetting();renderEstimateMinimums();renderTimeFormat();}
+ else if(page==='ideas')$('#ideas-view').innerHTML=ideasHTML(state);
  else if(wellnessPage())renderWellness();
  else if(['projects','areas'].includes(page))$('#collection-view').innerHTML=scopeHTML(state,collectionContext());
  pruneTaskSelection();
@@ -149,8 +153,9 @@ document.addEventListener('click',event=>{
  }});
 });
 function showEntity(kind,id='',defaults={}){
- const entity=state[kind==='project'?'projects':'areas'].find(x=>x.id===id)||{};
+ const entity=state[kind==='project'?'projects':'areas'].find(x=>x.id===id)||{name:defaults.name,description:defaults.description};
  openModal(entityForm(state,kind,entity,defaults));
+ if(defaults.ideaId)$('#entity-form').dataset.ideaId=defaults.ideaId;
  if(defaults.explorer){
   const form=$('#entity-form'),input=$('#entity-name'),note=document.createElement('p');
   form.dataset.vimProjectPath='';input.maxLength=201;
@@ -181,6 +186,7 @@ function saveEntity(event){
    fields.name=path.childName;fields.parentId=parent.id;
   }
   const entity=form.dataset.kind==='project'?saveProject(candidate,fields):saveArea(candidate,fields);
+  if(form.dataset.ideaId)linkIdea(candidate,form.dataset.ideaId,'project',entity.id);
   if(!commitTaskChange(candidate))return;
   if(form.hasAttribute('data-vim-project-path')){
    const saved=vimTreeModalOrigin;
@@ -191,6 +197,40 @@ function saveEntity(event){
   }
   closeModal();render();toast('Сохранено: '+entity.name);
  }catch(error){$('#entity-error').textContent=error.message;}
+}
+function handleIdeaAction(action,id){
+ if(page!=='ideas'||window.nativeSloy?.canWrite===false)return;
+ if(action==='idea-new'){openModal(ideaForm(state));return;}
+ const idea=state.ideas.find(item=>item.id===id);
+ if(!idea)return;
+ if(action==='idea-edit')openModal(ideaForm(state,idea));
+ else if(action==='idea-delete')openModal(ideaDeleteHTML(idea,!!window.nativeSloy));
+ else if(action==='idea-confirm-delete'){
+  const candidate=clone(state);
+  candidate.ideas=candidate.ideas.filter(item=>item.id!==id);
+  if(commitTaskChange(candidate,{track:!window.nativeSloy})){closeModal();render();toast('Идея удалена');}
+ }else if(action==='idea-open-target'){
+  const target=ideaTarget(state,idea);
+  if(target?.kind==='task')showTask(target.item.id);
+  else if(target?.kind==='project')navigatePage('projects',target.item.id);
+ }else if(!ideaTarget(state,idea)){
+  const project=state.projects.find(item=>item.id===idea.projectId&&isProjectAvailable(state,item));
+  const defaults={ideaId:id,description:idea.description.slice(0,3000)};
+  if(action==='idea-to-task')showTask(null,{...defaults,title:idea.title,projectId:project?.id});
+  else if(action==='idea-to-project')showEntity('project','',{...defaults,name:idea.title,parentId:project&&!project.parentId?project.id:null,areaId:project?.areaId});
+ }
+}
+function submitIdea(event){
+ event.preventDefault();
+ if(page!=='ideas'||window.nativeSloy?.canWrite===false)return;
+ const form=event.target,data=new FormData(form),candidate=clone(state);
+ if(form.dataset.id&&!candidate.ideas.some(idea=>idea.id===form.dataset.id)){
+  $('#idea-error').textContent='Идея больше не доступна.';return;
+ }
+ try{
+  saveIdea(candidate,{id:form.dataset.id||newId('idea'),title:data.get('title'),description:data.get('description'),projectId:data.get('project')||null});
+  if(commitTaskChange(candidate)){closeModal();render();toast('Идея сохранена');}
+ }catch(error){$('#idea-error').textContent=error.message;}
 }
 function confirmProjectAction(id,remove=false){
  const project=state.projects.find(p=>p.id===id);if(!project)return;
@@ -388,10 +428,11 @@ function showTask(id=null,defaults={}) {
   editingTaskContext=defaults.context||null;
   if(!isProjectAvailable(state,id?state.tasks.find(t=>t.id===id)?.projectId:defaults.projectId)){toast('Сначала откройте или восстановите проект.');return;}
   editingTaskReturnId=defaults.returnId||null;
-  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:newTaskEstimate(defaults.parentTaskId?'task:'+defaults.parentTaskId:''),due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
+  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',description:defaults.description||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:newTaskEstimate(defaults.parentTaskId?'task:'+defaults.parentTaskId:''),due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy,estimateMinimums));
   const form=$('#task-form');
+  if(defaults.ideaId)form.dataset.ideaId=defaults.ideaId;
   initTaskEditor(form,t.attachments);
   if(defaults.week)enableWeekFocus(form);
   form.querySelector('#edit-title').addEventListener('blur',async()=>{
@@ -572,6 +613,7 @@ async function saveTask(event){
     else next=setTaskStatus(candidate,id,status,date);
     if(form.querySelector('#edit-week-focus').checked)addTaskToDestination(candidate,id,'week');
     else if(!editingId)addTaskToDestination(candidate,id,editingDestination);
+    if(form.dataset.ideaId)linkIdea(candidate,form.dataset.ideaId,'task',id);
     if(!commitTaskChange(candidate))return;
     if(!returnToParentTask(id))closeModal();
     render();
@@ -613,6 +655,7 @@ document.addEventListener('click',event=>{
   const tree=event.target.closest('[data-tree-open]');if(tree){clearTimeout(treeClickTimer);if(event.detail===0||matchMedia('(max-width:680px)').matches){navigatePage(tree.dataset.treeOpen==='area'?'areas':'projects',tree.dataset.id);if(event.detail===0)focusCollection();}else if(event.detail===1)treeClickTimer=setTimeout(()=>navigatePage(tree.dataset.treeOpen==='area'?'areas':'projects',tree.dataset.id),320);return;}
   const button=event.target.closest('[data-action]');if(!button||button.disabled)return;const action=button.dataset.action,id=button.dataset.id;
   if(action==='page'){if(button.dataset.page==='today')navigatePage('today');else navigatePage(button.dataset.page);}
+  else if(action.startsWith('idea-'))handleIdeaAction(action,id);
   else if(action==='undo-task-move')undoChange();
   else if(action==='show-vim-help')showVimHelp(true);
   else if(action==='cycle-scope-subtasks'){
@@ -700,7 +743,7 @@ document.addEventListener('click',event=>{
   else if(action==='confirm-clear'){state=normalizeState({version:1,demo:false,tasks:[],plans:{},vault:state.vault||'',vaultPath:state.vaultPath||''});persist();closeModal();render();toast('Чистое пространство готово');}
 });
 document.addEventListener('toggle',event=>{if(event.target.id==='habit-archive')habitArchiveOpen=event.target.open;if(event.target.dataset.collapseKey)collapsedSections[event.target.dataset.collapseKey]=event.target.open;},true);
-document.addEventListener('submit',event=>{if(event.target.id==='obsidian-settings-form'){event.preventDefault();state.vaultPath=$('#obsidian-vault-path').value.trim();if(persist({track:false})){$('#obsidian-vault-selection').textContent='';toast('Путь к хранилищу сохранён');}}else if(event.target.id==='repeat-settings-form')saveRepeat(event);else if(event.target.id==='kanban-settings-form'){event.preventDefault();try{applyBoard(state,kanbanDraft,entityId);persist({track:false});closeModal();render();toast('Доска сохранена');}catch(e){$('#kanban-error').textContent=e.message;}}else if(event.target.id==='period-jump-form'){event.preventDefault();const day=$('#jump-date').value;if(validDay(day)){closeModal();navigate(type,day);}}else if(event.target.id==='habit-form')saveHabitForm(event);else if(event.target.id==='habit-entry-form')saveHabitEntry(event);else if(event.target.id==='diary-form')saveDiary(event);else if(event.target.id==='task-form')saveTask(event);else if(event.target.id==='entity-form')saveEntity(event);});
+document.addEventListener('submit',event=>{if(event.target.id==='obsidian-settings-form'){event.preventDefault();state.vaultPath=$('#obsidian-vault-path').value.trim();if(persist({track:false})){$('#obsidian-vault-selection').textContent='';toast('Путь к хранилищу сохранён');}}else if(event.target.id==='repeat-settings-form')saveRepeat(event);else if(event.target.id==='kanban-settings-form'){event.preventDefault();try{applyBoard(state,kanbanDraft,entityId);persist({track:false});closeModal();render();toast('Доска сохранена');}catch(e){$('#kanban-error').textContent=e.message;}}else if(event.target.id==='period-jump-form'){event.preventDefault();const day=$('#jump-date').value;if(validDay(day)){closeModal();navigate(type,day);}}else if(event.target.id==='habit-form')saveHabitForm(event);else if(event.target.id==='habit-entry-form')saveHabitEntry(event);else if(event.target.id==='diary-form')saveDiary(event);else if(event.target.id==='idea-form')submitIdea(event);else if(event.target.id==='task-form')saveTask(event);else if(event.target.id==='entity-form')saveEntity(event);});
 document.addEventListener('input',event=>{const {id,value}=event.target;
   if(event.target.dataset.columnField&&kanbanDraft){kanbanDraft.columns[Number(event.target.closest('[data-column-index]').dataset.columnIndex)][event.target.dataset.columnField]=value;}
   else if(event.target.dataset.boardField&&kanbanDraft)kanbanDraft.fields[event.target.dataset.boardField]=event.target.checked;

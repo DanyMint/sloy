@@ -311,3 +311,34 @@ fn task_notes_are_indexed_and_attachments_stay_out_of_the_index() {
     .validate()
     .is_err());
 }
+
+#[test]
+fn ideas_are_scanned_as_managed_markdown_and_report_deletions() {
+    let dir = tempdir().unwrap();
+    let f = DiskFs::new(dir.path()).unwrap();
+    let path = "Ideas/idea-1.md";
+    let text = "---\nsloy_type: idea\nsloy_id: idea-1\n---\nIdea\n";
+    f.write(path, text.as_bytes()).unwrap();
+    let mut db = database(&dir.path().join("index.sqlite")).unwrap();
+    let cfg = Folders::default();
+    let first = scan(&f, &mut db, &cfg, false, true).unwrap();
+    assert_eq!(first.documents.len(), 1);
+    assert_eq!(first.documents[0].path, path);
+    assert_eq!(first.documents[0].text, text);
+    assert!(first.knowledge.is_empty());
+
+    commit(
+        &f,
+        &Changes {
+            writes: vec![],
+            deletes: vec![Delete {
+                path: path.into(),
+                expected_hash: Some(digest(text.as_bytes())),
+            }],
+        },
+    )
+    .unwrap();
+    let next = scan(&f, &mut db, &cfg, false, false).unwrap();
+    assert_eq!(next.deleted_paths, vec![path]);
+    assert!(!dir.path().join(path).exists());
+}

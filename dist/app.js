@@ -495,14 +495,14 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,due,projectId:chosen,attachments,week})=>{
-   showTask(null,{title,due,attachments,week,projectId:chosen??projectId,areaId,destination});
+  details:({title,description,due,projectId:chosen,attachments,week})=>{
+   showTask(null,{title,description,due,attachments,week,projectId:chosen??projectId,areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,due,projectId:chosen,attachments,week})=>{
+  submit:({title,description,due,projectId:chosen,attachments,week})=>{
    if(window.nativeSloy?.canWrite===false)return;
    const candidate=clone(state),id=newId('task'),project=chosen??projectId;
-   const task={id,blockId:'kt-'+id,title,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   const task={id,blockId:'kt-'+id,title,description,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
    setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
    normalizeState(candidate);

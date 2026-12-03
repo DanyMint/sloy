@@ -105,6 +105,7 @@ async fn vault_scan(
     rebuild: bool,
     initial: bool,
     vault_path: String,
+    written_paths: Option<Vec<String>>,
 ) -> Result<storage::Scan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
@@ -113,7 +114,14 @@ async fn vault_scan(
         same_vault(&s, &vault_path)?;
         let fs = file_system(&app, &s)?;
         let mut db = storage::database(&db_path(&n, &s))?;
-        storage::scan(fs.as_ref(), &mut db, &s.folders, rebuild, initial)
+        storage::scan_with_written_paths(
+            fs.as_ref(),
+            &mut db,
+            &s.folders,
+            rebuild,
+            initial,
+            written_paths.as_deref().unwrap_or_default(),
+        )
     })
     .await
     .map_err(error)?

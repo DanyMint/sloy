@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {seedState,period,getPlan,freezePlan,clone,comparison,validateBackup,tasksMarkdown,parseMarkdown,mergeTasks,addDays,today} from '../dist/model.js';
 import {journalPlan,freezeJournal,addDayTask} from '../dist/journal.js';
-import {plannedDates,overdueTasks,addOverplan,dayStartPage} from '../dist/day-flow.js';
+import {plannedDatesByTask,overdueTasks,addOverplan,dayStartPage} from '../dist/day-flow.js';
 import {materializeRepeats,setTaskStatus,normalizeState,canDeferStandaloneTask} from '../dist/domain.js';
 import {saveHabit,setHabitValue} from '../dist/wellness.js';
 import {defaultBoard,applyBoard,moveKanbanTask,boardConfig} from '../dist/kanban.js';
@@ -22,7 +22,7 @@ test('overplan membership is separate from the immutable baseline and does not i
 });
 test('daily planning history survives re-planning and a later completion does not rewrite an old day',()=>{
  const s=empty(),t=s.tasks[0],old=period('day','2026-10-28'),next=period('day','2026-10-30');getPlan(s,old).selected=[t.id];freezePlan(s,old);const baseline=clone(getPlan(s,old).snapshot);
- assert.equal(overdueTasks(s,next.start).some(r=>r.task.id===t.id),true);addDayTask(s,next.start,t.id);freezeJournal(s,next);assert.deepEqual(plannedDates(s,t.id),['2026-10-28','2026-10-30']);setTaskStatus(s,t.id,'done',next.start);
+ assert.equal(overdueTasks(s,next.start).some(r=>r.task.id===t.id),true);addDayTask(s,next.start,t.id);freezeJournal(s,next);assert.deepEqual(plannedDatesByTask(s).get(t.id),['2026-10-28','2026-10-30']);setTaskStatus(s,t.id,'done',next.start);
  assert.equal(comparison(s,old).done,0);assert.equal(comparison(s,next).done,1);assert.deepEqual(getPlan(s,old).snapshot,baseline);assert.equal(overdueTasks(s,'2026-10-31').length,0);
 });
 test('overdue block includes missed plan dates and actual deadlines, and excludes cancelled/completed/archived tasks',()=>{
@@ -58,7 +58,7 @@ test('habit counters permit historical backfill and reject future days without m
 
 
 test('unfinished overplan tasks appear in the next day overdue block without altering the baseline',()=>{
- const s=empty(),day='2026-10-29',t=s.tasks[0];freezeJournal(s,period('day',day));const original=clone(s.plans['day:'+day].snapshot);addOverplan(s,day,t.id);assert.deepEqual(plannedDates(s,t.id),[day]);assert.equal(overdueTasks(s,'2026-10-30')[0].task.id,t.id);assert.deepEqual(s.plans['day:'+day].snapshot,original);
+ const s=empty(),day='2026-10-29',t=s.tasks[0];freezeJournal(s,period('day',day));const original=clone(s.plans['day:'+day].snapshot);addOverplan(s,day,t.id);assert.deepEqual(plannedDatesByTask(s).get(t.id),[day]);assert.equal(overdueTasks(s,'2026-10-30')[0].task.id,t.id);assert.deepEqual(s.plans['day:'+day].snapshot,original);
 });
 
 

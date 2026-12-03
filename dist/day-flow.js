@@ -1,6 +1,16 @@
 import {isTaskPlannable} from './domain.js';
 import {period,today} from './model.js';
-export function plannedDates(state,id){return Object.entries(state.plans).filter(([key,p])=>key.startsWith('day:')&&(p.snapshot?.items.some(t=>t.id===id)||p.overplan?.includes(id))).map(([key])=>key.slice(4)).sort();}
+export function plannedDatesByTask(state){
+ const dates=new Map();
+ for(const key of Object.keys(state.plans).filter(key=>key.startsWith('day:')).sort()){
+  const plan=state.plans[key],day=key.slice(4);
+  for(const id of new Set([...(plan.snapshot?.items||[]).map(task=>task.id),...(plan.overplan||[])])){
+   if(!dates.has(id))dates.set(id,[]);
+   dates.get(id).push(day);
+  }
+ }
+ return dates;
+}
 export function overdueTasks(state,day=today()){
  const history=new Map();for(const [key,p] of Object.entries(state.plans)){if(!key.startsWith('day:')||key.slice(4)>=day||!p.snapshot)continue;for(const id of new Set([...p.snapshot.items.map(t=>t.id),...(p.overplan||[])])){const dates=history.get(id)||[];dates.push(key.slice(4));history.set(id,dates);}}
  return state.tasks.filter(t=>isTaskPlannable(state,t)&&!t.done&&(t.due&&t.due<day||history.has(t.id))).map(t=>({task:t,dates:(history.get(t.id)||[]).sort()}));

@@ -2,11 +2,13 @@ import {taskSwipeAttrs} from './task-swipe.js';
 import {today,dateOf} from './model.js';
 import {compareTaskListOrder,isTaskActive,projectLabel} from './domain.js';
 import {dragHandleHTML} from './drag-drop.js';
-import {plannedDates} from './day-flow.js';
+import {plannedDatesByTask} from './day-flow.js';
 import {recurrenceLabel} from './recurrence.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=(day,options={day:'numeric',month:'short'})=>dateOf(day).toLocaleDateString('ru-RU',{...options,timeZone:'UTC'});
-const num=value=>Number(value).toLocaleString('ru-RU',{maximumFractionDigits:3});
+const shortDate=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
+const weekday=new Intl.DateTimeFormat('ru-RU',{weekday:'short',timeZone:'UTC'});
+const fmt=day=>shortDate.format(dateOf(day));
+const num=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 const attrs=(action,id)=>`data-action="${action}" data-id="${esc(id)}"`;
 const isHistoricalTask=task=>task.skipped||task.recurrence!=='none'&&(task.done||task.cancelled);
 
@@ -22,21 +24,26 @@ export function tasksInScopeOrder(tasks){
  return tasks.map(task=>groups.get(taskListScope(task)).pop());
 }
 
-function taskMeta(state,t,{estimate,project,extraMeta}){const dates=plannedDates(state,t.id),late=!t.done&&!t.cancelled&&!t.skipped&&!t.someday&&(t.due&&t.due<today()||dates.some(d=>d<today()));return `<div class="flow-task-meta">${project??(t.projectId?`<span>${esc(projectLabel(state,t.projectId))}</span>`:'')}${t.due?`<span>Срок ${fmt(t.due)}</span>`:''}${late?'<span class="overdue-tag">Просрочена</span>':''}${dates.length?`<span title="${esc(dates.map(d=>fmt(d)).join(', '))}">План: ${fmt(dates.at(-1))}${dates.length>1?' · ещё '+(dates.length-1):''}</span>`:''}${estimate?`<span>${num(estimate)} ч</span>`:''}${t.skipped?'<span>Пропущена · история</span>':t.cancelled?'<span>Отменена</span>':''}${extraMeta}</div>`;}
-export function flowTaskHTML(state,t,{readonly=false,history=isHistoricalTask(t),branch=null,menu=false,title=t.title,meta,estimate,project,extraMeta='',action=''}={}){
+function taskMeta(state,t,{dates,day,estimate,project,extraMeta}){const late=!t.done&&!t.cancelled&&!t.skipped&&!t.someday&&(t.due&&t.due<day||dates[0]<day);return `<div class="flow-task-meta">${project??(t.projectId?`<span>${esc(projectLabel(state,t.projectId))}</span>`:'')}${t.due?`<span>Срок ${fmt(t.due)}</span>`:''}${late?'<span class="overdue-tag">Просрочена</span>':''}${dates.length?`<span title="${esc(dates.map(fmt).join(', '))}">План: ${fmt(dates.at(-1))}${dates.length>1?' · ещё '+(dates.length-1):''}</span>`:''}${estimate?`<span>${num.format(Number(estimate))} ч</span>`:''}${t.skipped?'<span>Пропущена · история</span>':t.cancelled?'<span>Отменена</span>':''}${extraMeta}</div>`;}
+export function taskRowRenderer(state){
+ const dates=plannedDatesByTask(state),day=today();
+ return (task,options)=>flowTaskHTML(state,task,dates.get(task.id)||[],day,options);
+}
+function flowTaskHTML(state,t,dates,day,{readonly=false,history=isHistoricalTask(t),branch=null,menu=false,title=t.title,meta,estimate,project,extraMeta='',action=''}={}){
  readonly||=history||!isTaskActive(state,t);
  const drag=branch&&branch.drag!==false&&!readonly?`data-drop-parent="${esc(t.id)}" data-task-parent="${esc(t.parentTaskId)}"`:'';
  const grip=drag?dragHandleHTML():'';
  const checkDisabled=readonly||t.cancelled||t.someday;
  const activate=t.someday?`<span class="task-status someday">Когда-нибудь</span>${readonly?'':`<button class="text-button" ${attrs('activate-task',t.id)}>В работу</button>`}`:'';
  const menuButton=menu&&!readonly?'<button type="button" class="task-menu-trigger" data-task-menu-trigger aria-label="Ещё" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" aria-expanded="false">⋯</button>':'';
- const repeat=t.recurrence!=='none'?`<button ${readonly?'disabled':''} class="repeat-config-button" ${attrs('edit-repeat',t.id)} aria-label="Настроить повторение: ${esc(t.title)}"><span>${esc(recurrenceLabel(t))}${t.repeatFrom==='due'&&t.due?' · '+fmt(t.due,{weekday:'short'}):''}</span> ⇄</button>`:'';
+ const repeat=t.recurrence!=='none'?`<button ${readonly?'disabled':''} class="repeat-config-button" ${attrs('edit-repeat',t.id)} aria-label="Настроить повторение: ${esc(t.title)}"><span>${esc(recurrenceLabel(t))}${t.repeatFrom==='due'&&t.due?' · '+weekday.format(dateOf(t.due)):''}</span> ⇄</button>`:'';
  return `<div class="flow-task ${t.done?'is-done':''} ${history?'is-history':''} ${branch?.selected&&!readonly?'is-task-selected':''}" ${drag} data-task-id="${esc(t.id)}" ${menuButton?'data-task-menu-row tabindex="-1"':''} ${readonly?'':taskSwipeAttrs(state,t)}>${grip}
  <button class="task-check ${t.done?'checked':''}" ${attrs('toggle-done',t.id)} aria-label="${t.done?'Вернуть в работу':'Завершить'}: ${esc(t.title)}" aria-pressed="${t.done}" ${checkDisabled?'disabled':''}>${t.done?'✓':t.cancelled||t.skipped?'−':''}</button>
- <div class="flow-task-body"><button class="task-title ${t.done?'completed':''}" ${attrs('edit-task',t.id)} ${readonly?'disabled':''}>${esc(title)}</button>${meta??taskMeta(state,t,{estimate,project,extraMeta})}</div>
+ <div class="flow-task-body"><button class="task-title ${t.done?'completed':''}" ${attrs('edit-task',t.id)} ${readonly?'disabled':''}>${esc(title)}</button>${meta??taskMeta(state,t,{dates,day,estimate,project,extraMeta})}</div>
  ${activate}${action}${branch?.toggle||''}${menuButton}${repeat}</div>`;
 }
-export function taskBranches(state,visibleTasks,{selection=new Set(),modes=new Map(),drag=false,vim=true,options=()=>({})}={}){
+export function taskBranches(state,visibleTasks,{selection=new Set(),modes=new Map(),drag=false,vim=true,options=()=>({}),renderRow}={}){
+ const rowHTML=renderRow||taskRowRenderer(state);
  const visibleIds=new Set(visibleTasks.map(t=>t.id)),children=new Map();
  for(const task of visibleTasks){
   if(!visibleIds.has(task.parentTaskId))continue;
@@ -52,7 +59,7 @@ export function taskBranches(state,visibleTasks,{selection=new Set(),modes=new M
   const visibleCount=mode===1?withoutDoneCount(nested):nested.length;
   const labels=['Все','Без выполненных','Скрыты'],label='Подзадачи: '+labels[mode];
   const toggle=nested.length?`<button class="scope-subtask-toggle" type="button" ${attrs('cycle-scope-subtasks',task.id)} title="${label}" ${vim?`aria-expanded="${mode!==2}"`:''} aria-label="${label}, ${nested.length} всего"><span aria-hidden="true">${['≡','◐','›'][mode]}</span>${visibleCount}</button>`:'';
-  const row=flowTaskHTML(state,task,{menu:true,...options(task),branch:{drag,selected:selection.has(task.id),toggle}});
+  const row=rowHTML(task,{menu:true,...options(task),branch:{drag,selected:selection.has(task.id),toggle}});
   return `<div class="scope-branch">${row}<div class="scope-drop-zone" data-task-drop-zone aria-hidden="true"></div>${nested.length&&mode!==2?`<div class="scope-branch-children">${nested.map(child=>renderBranch(child,hideDone||mode===1)).join('')}</div>`:''}</div>`;
  };
  return {roots,renderBranch};

@@ -20,8 +20,9 @@ export function parseNote(document){
  return {...document,meta,yaml,body:match?text.slice(match[0].length):text,hasFrontmatter:!!match};
 }
 function patched(note,fields,body=note.body){
- for(const [key,value] of Object.entries(fields)){if(value===undefined)note.yaml.delete(key);else note.yaml.set(key,value);}
- return '---\n'+note.yaml.toString().trimEnd()+'\n---\n'+body;
+ const yaml=note.yaml.clone();
+ for(const [key,value] of Object.entries(fields)){if(value===undefined)yaml.delete(key);else yaml.set(key,value);}
+ return '---\n'+yaml.toString().trimEnd()+'\n---\n'+body;
 }
 function region(body,name,content){
  const start='<!-- sloy:'+name+':start -->',end='<!-- sloy:'+name+':end -->';
@@ -33,11 +34,22 @@ function region(body,name,content){
 const idOf=(note,kind)=>String(note.meta.sloy_id||kind+'-'+hash(note.path));
 function kindOf(note,cfg){const t=note.meta.sloy_type;if(inFolder(note.path,TASKS_FOLDER))return t==='task'?t:null;if(inFolder(note.path,IDEAS_FOLDER))return t==='idea'?t:null;if(t==='task'||t==='idea')return null;if(t)return t;for(const key of ['areas','projects','habits','habitRecords','journals'])if(inFolder(note.path,cfg[key]))return {areas:'area',projects:'project',habits:'habit',habitRecords:'habit-record',journals:'journal'}[key];return null;}
 const nameOf=n=>String(n.meta.name||n.body.match(/^#\s+(.+)$/m)?.[1]||n.path.split('/').pop().replace(/\.md$/i,''));
-function resolveParent(value,notes){
+function parentIndex(notes){
+ const index=new Map();
+ for(const note of notes){
+  const path=note.path.replace(/\.md$/i,'');
+  for(const key of new Set([path,path.split('/').pop(),note.id])){
+   index.set(key,index.has(key)?null:note);
+  }
+ }
+ return index;
+}
+function resolveParent(value,index){
  if(!value)return null;
  const p=String(Array.isArray(value)?value[0]:value).replace(/^\[\[|\]\]$/g,'').split('|')[0].replace(/\.md$/i,'');
- const matches=notes.filter(n=>[n.path.replace(/\.md$/i,''),n.path.split('/').pop().replace(/\.md$/i,''),n.id].includes(p));
- if(matches.length!==1)throw new Error('Родитель не найден или неоднозначен: '+p+'. Дождитесь синхронизации.');return matches[0];
+ const note=index.get(p);
+ if(!note)throw new Error('Родитель не найден или неоднозначен: '+p+'. Дождитесь синхронизации.');
+ return note;
 }
 const taskProperties={
  estimate:'estimate',archived:'archived',cancelledAt:'cancelled_at',seriesId:'series_id',
@@ -75,10 +87,15 @@ function taskText(note,task,parent){
   sloy_checkbox_due:undefined,completed_at:task.completedAt||null,attachments:task.attachments?.length?task.attachments:undefined};
  for(const [key,property] of Object.entries(taskProperties))fields[property]=task[key]??undefined;
  const body=task.description?'\n'+task.description+'\n':'';
- return patched(parseNote(note),fields,body);
+ return patched(note,fields,body);
 }
-export function decodeVault(documents,settings={}){
- const cfg={...defaults,...settings},notes=documents.map(parseNote),state=emptyState(),entities=[];const seen=new Set(),bindings=new Map();
+export function decodeVault(documents,settings={},previousNotes=[]){
+ const cfg={...defaults,...settings},cached=new Map(previousNotes.map(note=>[note.path,note]));
+ const notes=documents.map(document=>{
+  const note=cached.get(document.path);
+  return note&&note.hash===document.hash&&note.text===document.text?{...note}:parseNote(document);
+ });
+ const state=emptyState(),entities=[];const seen=new Set(),bindings=new Map();
  for(const note of notes){note.kind=kindOf(note,cfg);if(!['area','project','habit'].includes(note.kind))continue;note.id=idOf(note,note.kind);if(seen.has(note.id))throw new Error('Повторяется sloy_id: '+note.id);seen.add(note.id);note.name=nameOf(note);entities.push(note);}
  const taskNotes=notes.filter(note=>note.kind==='task');
  for(const note of taskNotes){
@@ -87,10 +104,14 @@ export function decodeVault(documents,settings={}){
   seen.add(note.id);
  }
  const inbox=entities.find(n=>n.kind==='area'&&n.path===inboxPath(cfg));
+ const areaOwners=parentIndex(entities.filter(n=>n.kind==='area'));
+ const projectOwners=entities.filter(n=>n.kind==='area'||n.kind==='project');
+ const projectParents=parentIndex(projectOwners);
  for(const n of entities.filter(n=>n.kind==='area'&&n!==inbox)){const a={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',archived:!!n.meta.archived};if(n.meta.sloy_list_order!=null)a.listOrder=n.meta.sloy_list_order;state.areas.push(a);bindings.set(n.id,{note:n,kind:n.kind});}
- for(const n of entities.filter(n=>n.kind==='project')){const parent=resolveParent(n.meta.parent,entities.filter(n=>['area','project'].includes(n.kind)));n.parentId=parent?.kind==='project'?parent.id:null;const area=parent?.kind==='project'?resolveParent(parent.meta.parent,entities.filter(n=>n.kind==='area')):parent;n.areaId=area?.kind==='area'&&area!==inbox?area.id:null;const p={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',parentId:n.parentId,areaId:n.areaId,archived:!!n.meta.archived,completedAt:String(n.meta.completed||'')};state.projects.push(p);if(n.meta.sloy_board)(state.projectBoards??={})[n.id]=n.meta.sloy_board;bindings.set(n.id,{note:n,kind:n.kind});}
+ for(const n of entities.filter(n=>n.kind==='project')){const parent=resolveParent(n.meta.parent,projectParents);n.parentId=parent?.kind==='project'?parent.id:null;const area=parent?.kind==='project'?resolveParent(parent.meta.parent,areaOwners):parent;n.areaId=area?.kind==='area'&&area!==inbox?area.id:null;const p={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',parentId:n.parentId,areaId:n.areaId,archived:!!n.meta.archived,completedAt:String(n.meta.completed||'')};state.projects.push(p);if(n.meta.sloy_board)(state.projectBoards??={})[n.id]=copy(n.meta.sloy_board);bindings.set(n.id,{note:n,kind:n.kind});}
  for(const n of entities.filter(n=>n.kind==='habit')){state.habits.push({id:n.id,name:n.name,unit:String(n.meta.unit||''),step:Number(n.meta.step??1),target:Number(n.meta.target??1),createdOn:String(n.meta.created||'2000-01-01'),archivedOn:n.meta.archivedOn||null,icon:n.meta.icon||''});bindings.set(n.id,{note:n,kind:n.kind});}
- const owners=entities.filter(n=>n.kind==='area'||n.kind==='project').concat(taskNotes);
+ const owners=parentIndex(projectOwners.concat(taskNotes));
+ const projectAreas=new Map(state.projects.map(project=>[project.id,projectArea(state,project)]));
  const taskIndex=new Map();
  for(const note of taskNotes){
   const parsed=readTask(note),{task}=parsed;
@@ -104,7 +125,7 @@ export function decodeVault(documents,settings={}){
  for(const task of state.tasks){
   const root=taskAncestors(task,taskIndex).at(-1)||task;
   task.projectId=root.projectId;
-  task.areaId=task.projectId?projectArea(state,state.projects.find(project=>project.id===task.projectId)):root.areaId;
+  task.areaId=task.projectId?projectAreas.get(task.projectId):root.areaId;
  }
  const journalKeys=new Set();for(const n of notes){
   if(n.kind==='idea'){

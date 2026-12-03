@@ -449,6 +449,17 @@ pub fn scan(
     rebuild: bool,
     initial: bool,
 ) -> Result<Scan> {
+    scan_with_written_paths(fs, db, cfg, rebuild, initial, &[])
+}
+
+pub fn scan_with_written_paths(
+    fs: &dyn VaultFs,
+    db: &mut Connection,
+    cfg: &Folders,
+    rebuild: bool,
+    initial: bool,
+    written_paths: &[String],
+) -> Result<Scan> {
     cfg.validate()?;
     let config = serde_json::to_string(cfg).unwrap();
     let prev_config: String = db
@@ -457,14 +468,17 @@ pub fn scan(
         })
         .unwrap_or_default();
     let rebuild = rebuild || config != prev_config;
+    let written_paths: HashSet<&str> = written_paths.iter().map(String::as_str).collect();
     let entries = fs.entries()?;
     let mut old = HashMap::new();
     {
         let mut stmt = db
-            .prepare("SELECT path,modified,size,hash,text,day,kind FROM files")
+            .prepare(
+                "SELECT path,modified,size,hash,CASE WHEN ?1 THEN text END,day,kind FROM files",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |r| {
+            .query_map([initial && !rebuild], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     (
@@ -487,61 +501,60 @@ pub fn scan(
     let mut knowledge = BTreeMap::new();
     let mut knowledge_by_type: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
     let mut conflicts = vec![];
-    let mut seen = HashSet::new();
     let mut files_read = 0;
     let mut unknown_dates = 0;
     let tx = db.transaction().map_err(|e| e.to_string())?;
+    let mut upsert = tx
+        .prepare(
+            "INSERT OR REPLACE INTO files (path,modified,size,hash,text,day,kind) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        )
+        .map_err(|e| e.to_string())?;
     for e in &entries {
         if e.path.contains(".sync-conflict-") {
             conflicts.push(e.path.clone());
             continue;
         }
-        if !cfg.managed(&e.path) && !cfg.knowledge(&e.path) {
+        let managed = cfg.managed(&e.path);
+        let is_knowledge = cfg.knowledge(&e.path);
+        if !managed && !is_knowledge {
             continue;
         }
-        seen.insert(e.path.clone());
-        let cached = old.get(&e.path);
+        let cached = old.remove(&e.path);
         let changed = rebuild
+            || written_paths.contains(e.path.as_str())
             || cached
+                .as_ref()
                 .map(|c| c.0 != e.modified || c.1 != e.size)
                 .unwrap_or(true);
         let (hash, text, day, kind) = if changed {
             files_read += 1;
-            let bytes = fs.read(
-                &e.path,
-                if cfg.knowledge(&e.path) {
-                    Some(256 * 1024)
-                } else {
-                    None
-                },
-            )?;
-            let text = if cfg.managed(&e.path) {
+            let bytes = fs.read(&e.path, if is_knowledge { Some(256 * 1024) } else { None })?;
+            let (day, kind) = if is_knowledge {
+                (
+                    created_day(&bytes, e.created, cfg),
+                    Some(knowledge_kind(&bytes, &e.path, cfg)),
+                )
+            } else {
+                (None, None)
+            };
+            let hash = digest(&bytes);
+            let text = if managed {
                 if bytes.len() >= 32 * 1024 * 1024 {
                     return Err(format!("Слишком большая заметка: {}", e.path));
                 }
                 Some(
-                    String::from_utf8(bytes.clone())
+                    String::from_utf8(bytes)
                         .map_err(|_| format!("Заметка не UTF-8: {}", e.path))?,
                 )
             } else {
                 None
             };
-            let day = if cfg.knowledge(&e.path) {
-                created_day(&bytes, e.created, cfg)
-            } else {
-                None
-            };
-            let kind = if cfg.knowledge(&e.path) {
-                Some(knowledge_kind(&bytes, &e.path, cfg))
-            } else {
-                None
-            };
-            (digest(&bytes), text, day, kind)
+            (hash, text, day, kind)
         } else {
-            let c = cached.unwrap();
-            (c.2.clone(), c.3.clone(), c.4.clone(), c.5.clone())
+            let (_, _, hash, text, day, kind) = cached.unwrap();
+            (hash, text, day, kind)
         };
-        if cfg.knowledge(&e.path) {
+        if is_knowledge {
             if let Some(day) = &day {
                 *knowledge.entry(day.clone()).or_default() += 1;
                 *knowledge_by_type
@@ -553,33 +566,40 @@ pub fn scan(
                 unknown_dates += 1;
             }
         }
-        if let Some(text) = &text {
-            if changed || initial {
-                documents.push(Document {
-                    path: e.path.clone(),
-                    text: text.clone(),
-                    hash: hash.clone(),
-                });
-            }
-        }
         if changed {
-            tx.execute(
-                "INSERT OR REPLACE INTO files (path,modified,size,hash,text,day,kind) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![e.path, e.modified, e.size as i64, hash, text, day, kind],
-            )
-            .map_err(|e| e.to_string())?;
+            upsert
+                .execute(params![
+                    e.path,
+                    e.modified,
+                    e.size as i64,
+                    hash,
+                    text,
+                    day,
+                    kind
+                ])
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(text) = text {
+            documents.push(Document {
+                path: e.path.clone(),
+                text,
+                hash,
+            });
         }
     }
-    let deleted_paths: Vec<_> = old.keys().filter(|p| !seen.contains(*p)).cloned().collect();
+    drop(upsert);
+    let deleted_paths: Vec<_> = old.into_keys().collect();
     for p in &deleted_paths {
         tx.execute("DELETE FROM files WHERE path=?1", [p])
             .map_err(|e| e.to_string())?;
     }
-    tx.execute(
-        "INSERT OR REPLACE INTO meta VALUES ('folders',?1)",
-        [config],
-    )
-    .map_err(|e| e.to_string())?;
+    if config != prev_config {
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('folders',?1)",
+            [config],
+        )
+        .map_err(|e| e.to_string())?;
+    }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(Scan {
         documents,

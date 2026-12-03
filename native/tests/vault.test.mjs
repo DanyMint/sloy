@@ -18,6 +18,37 @@ const apply=(docs,changes)=>{const map=new Map(docs.map(d=>[d.path,d]));for(cons
 test('task notes decode ownership; prose and unrelated checkboxes stay outside the task index',()=>{const d=decodeVault(fixture());assert.equal(d.state.tasks.length,1);assert.equal(d.state.projects[1].parentId,'root');assert.equal(d.state.projects[1].areaId,'work');assert.equal(d.state.tasks[0].projectId,'child');});
 test('editing a task preserves description, arbitrary Properties, due date and stable identity',()=>{const docs=fixture(),d=decodeVault(docs),s=structuredClone(d.state);s.tasks[0].done=true;s.tasks[0].completedAt='2026-11-01';const c=encodeVault(s,d),next=apply(docs,c),t=decodeVault(next).state.tasks[0];assert.equal(t.id,s.tasks[0].id);assert.equal(t.done,true);const body=next.find(n=>n.path==='Tasks/task-abc123.md').text;assert.match(body,/Свободный текст перед/);assert.match(body,/Свободный текст после/);assert.match(body,/due: 2026-11-01/);assert.match(body,/custom: keep-task/);assert.match(t.description,/Документ.pdf/);assert.match(next.find(n=>n.path==='Areas/Work.md').text,/custom: keep-me/);});
 test('writing twice stabilizes and does not duplicate tasks',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state),first=apply(fixture(),encodeVault(s,d)),next=decodeVault(first);assert.equal(encodeVault(next.state,next).writes.length,0);assert.equal(next.state.tasks.length,1);});
+test('saving refreshes changed files and reuses unmodified YAML without losing external edits',async()=>{
+ const initial=fixture(),decoded=decodeVault(initial);
+ let files=apply(initial,encodeVault(decoded.state,decoded)),delta;
+ const calls=[];
+ const engine=new VaultEngine({
+  scan:async(_rebuild,initial,_path,writtenPaths)=>{
+   calls.push({initial,writtenPaths});
+   return {full:initial,documents:initial?files:delta,knowledge:{}};
+  },
+  commit:async changes=>{
+   files=apply(files,changes).map(file=>file.path==='Areas/Work.md'
+    ?{...file,text:file.text.replace('keep-me','external'),hash:'external'}
+    :file);
+   const paths=new Set([...changes.writes.map(write=>write.path),'Areas/Work.md']);
+   delta=files.filter(file=>paths.has(file.path));
+  }
+ });
+ await engine.reconcile();
+ const before=engine.decoded.bindings.get('root').note.yaml;
+ const oldArea=engine.decoded.bindings.get('work').note.yaml;
+ const draft=structuredClone(engine.state);
+ draft.tasks[0].title='Новое название';
+ engine.save(draft);
+ await engine.flush();
+ assert.equal(calls[1].initial,false);
+ assert.ok(calls[1].writtenPaths.includes(draft.tasks[0].source));
+ assert.equal(engine.decoded.bindings.get('root').note.yaml,before);
+ assert.notEqual(engine.decoded.bindings.get('work').note.yaml,oldArea);
+ assert.equal(engine.decoded.bindings.get('work').note.meta.custom,'external');
+ assert.deepEqual(engine.state,decodeVault(files).state);
+});
 test('deleting a task trashes its original note and keeps its subtask in the project',async()=>{
  const parent={...fixture().at(-1),path:'Tasks/Custom name.md'};
  const child=taskDocument('subtask','Subtask','[[Tasks/Custom name]]','Keep the text.','custom: keep\n');

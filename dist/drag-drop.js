@@ -152,7 +152,8 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    select(scope,ids);
    return;
   }
-  if(row&&!handle){anchor={scope,key:identifyRow(row)};select(scope,new Set());return;}
+  if(row&&!handle&&!previous.has(id)){anchor={scope,key:identifyRow(row)};select(scope,new Set());return;}
+  if(row&&!handle)event.preventDefault();
   const ids=row?(previous.has(id)?rows.filter(item=>previous.has(item)):[id]):[];
   gesture={scope,row,ids,source:'scope',previous,toggle,pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
   if(row)anchor={scope,key:identifyRow(row)};

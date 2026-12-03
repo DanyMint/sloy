@@ -59,10 +59,10 @@ export function mcpPanelHTML(){
   ${toggle('allowCreateStructure','Разрешить создание проектов и зон')}
  </section>
  <section class="settings-section mcp-section" aria-labelledby="mcp-log-heading">
-  <header class="mcp-section-head"><div><h3 id="mcp-log-heading">Журнал MCP</h3><p>Действия и ошибки без текста заметок.</p></div>
+  <header class="mcp-section-head"><div><h3 id="mcp-log-heading">Журнал MCP</h3><p id="mcp-log-hint">Действия и ошибки без текста заметок. Shift + колёсико прокручивает журнал.</p></div>
   <div class="mcp-log-filters"><select class="field" data-mcp-log-client aria-label="Клиент журнала"><option value="">Все клиенты</option>${LOG_CLIENTS.map(({id,name})=>`<option value="${id}">${name}</option>`).join('')}</select>
   <label class="mcp-errors-filter"><input type="checkbox" data-mcp-errors> Только ошибки</label></div></header>
-  <div data-mcp-log aria-live="polite"></div>
+  <div class="mcp-log-viewport" data-mcp-log-viewport role="region" aria-labelledby="mcp-log-heading" aria-describedby="mcp-log-hint" tabindex="0"><div data-mcp-log aria-live="polite"></div></div>
  </section>`;
 }
 
@@ -75,6 +75,16 @@ export function formatMcpConfig(client,{command,args}){
  if(client==='other')return JSON.stringify({command,args},null,2);
  throw new Error('Unknown MCP client.');
 }
+export function scrollMcpLogWithShift(event,viewport){
+ if(!event.shiftKey||event.ctrlKey||event.metaKey||event.altKey||
+    viewport.scrollHeight<=viewport.clientHeight)return;
+ // Desktop webviews can turn Shift + wheel into horizontal deltas.
+ const delta=event.deltaY||event.deltaX;
+ if(!delta)return;
+ const scale=event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1;
+ event.preventDefault();
+ viewport.scrollTop+=delta*scale;
+}
 export function installMcpPanel(panel,{storage,getVault,onChange,getCommand,getStatus,installClient}){
 
  panel.innerHTML=mcpPanelHTML();
@@ -82,6 +92,8 @@ export function installMcpPanel(panel,{storage,getVault,onChange,getCommand,getS
  const enable=$('[data-mcp-pref=enabled]'),allowCreate=$('[data-mcp-pref=allowCreate]'),allowCreateStructure=$('[data-mcp-pref=allowCreateStructure]');
  const message=$('[data-mcp-connection-note]');
  const client=$('[data-mcp-log-client]'),errors=$('[data-mcp-errors]');
+ const logViewport=$('[data-mcp-log-viewport]'),logContent=$('[data-mcp-log]');
+ logViewport.addEventListener('wheel',event=>scrollMcpLogWithShift(event,logViewport),{passive:false});
  const note=$('[data-mcp-client-note]'),config=$('[data-mcp-config]'),copyButton=$('[data-mcp-copy]');
  const manualCommand=$('#mcp-manual-command'),manualArgs=$('#mcp-manual-args'),manualNote=$('[data-mcp-manual-note]');
  let preferenceError='',lastLog='',manualEpoch=0,manualRequested=false,installing=false;
@@ -115,14 +127,16 @@ export function installMcpPanel(panel,{storage,getVault,onChange,getCommand,getS
   const key=JSON.stringify([rows,all.length,client.value,errors.checked]);
   if(key===lastLog)return;
   lastLog=key;
-  $('[data-mcp-log]').innerHTML=rows.length?`<div class="mcp-table-scroll"><table class="mcp-table mcp-log-table"><thead><tr><th scope="col">Время</th><th scope="col">Клиент</th><th scope="col">Действие</th><th scope="col">Результат</th></tr></thead><tbody>${rows.map(event=>{
+  const scrollTop=logViewport.scrollTop;
+  logContent.innerHTML=rows.length?`<table class="mcp-table mcp-log-table"><thead><tr><th scope="col">Время</th><th scope="col">Клиент</th><th scope="col">Действие</th><th scope="col">Результат</th></tr></thead><tbody>${rows.map(event=>{
    const timestamp=new Date(event.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'medium'});
    return `<tr><td>${esc(timestamp)}</td><td>${LOG_CLIENTS.find(item=>item.id===event.client).name}</td><td>${ACTIONS[event.action]}</td><td><span class="mcp-badge" data-kind="${event.result}">${RESULTS[event.result]}</span></td></tr>`;
-  }).join('')}</tbody></table></div>`:
+  }).join('')}</tbody></table>`:
    `<p class="mcp-log-empty">${all.length||errors.checked||client.value?'Нет записей с такими фильтрами.':'Записей пока нет. Здесь появятся реальные действия и ошибки подключённых клиентов.'}</p>`;
+  logViewport.scrollTop=scrollTop;
  }
  panel.addEventListener('change',event=>{
-  if(event.target===client||event.target===errors){paintLog();return;}
+  if(event.target===client||event.target===errors){paintLog();logViewport.scrollTop=0;return;}
   if(![enable,allowCreate,allowCreateStructure].includes(event.target)||event.target.disabled)return;
   const {path,connected}=getVault();
   preferenceError='';

@@ -46,7 +46,7 @@ export function deleteProject(state,id){
 }
 export function normalizeState(state){
   state.vaultPath??='';
-  state.areas??=[];state.projects??=[];state.habits??=[];state.habitEntries??={};state.dayLogs??={};
+  state.areas??=[];state.projects??=[];state.ideas??=[];state.habits??=[];state.habitEntries??={};state.dayLogs??={};
   if(!state.structureVersion){
     if(state.demo&&!state.areas.length)state.areas.push({id:'area-work',name:'Работа',description:'Продукты, проекты и профессиональное развитие.'},{id:'area-personal',name:'Личное',description:'Учёба, система и повседневные дела.'});
     for(const t of state.tasks){

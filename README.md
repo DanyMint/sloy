@@ -18,6 +18,7 @@ Sloy connects long-term priorities with everyday work. Organize your areas and p
 - **Journal** — yearly and quarterly project focus, weekly tasks, and daily plans. Lock in a plan to preserve its original snapshot.
 - **Today** — work through your plan, capture extra tasks, and track habits in one place.
 - **Projects** — areas, projects, subprojects, Kanban boards, recurring tasks, and a Someday list.
+- **Ideas Inbox** collects ideas with optional project tags. Creating a task or project from an idea moves it to the collapsed in-progress section.
 - **Habits & reflection** — daily counters, streaks, sleep, well-being, and written reflections.
 - **Analytics** — explore productivity and relationships between your recorded metrics.
 

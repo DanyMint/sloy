@@ -1,3 +1,4 @@
+import {validateIdeas} from './ideas.js';
 import {taskAncestors,taskEstimateTotals,plannedTaskHours} from './task-hierarchy.js';
 import {validateKanban} from './kanban.js';
 import {validateWellness} from './wellness.js';
@@ -129,6 +130,7 @@ export function planMarkdown(state,p) {
 }
 export function validateBackup(input) {
   if(!input||input.version!==1||!Array.isArray(input.tasks)||!input.plans||typeof input.plans!=='object'||Array.isArray(input.plans)||input.tasks.length>10000) throw new Error('Не подходит формат резервной копии Sloy.');
+  validateIdeas(input.ideas);
   if(input.vaultPath!==undefined&&(typeof input.vaultPath!=='string'||input.vaultPath.length>4096))throw new Error('Некорректный путь к хранилищу Obsidian.');
   const dateOk=d=>typeof d==='string'&&(!d||/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(dateOf(d).getTime())&&iso(dateOf(d))===d);
   const ids=new Set();

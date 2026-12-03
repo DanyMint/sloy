@@ -98,7 +98,7 @@ impl Folders {
         }) {
             return Err("Недопустимое имя папки вложений".into());
         }
-        let dirs: [&str; 8] = [
+        let dirs: [&str; 9] = [
             &self.areas,
             &self.projects,
             &self.habits,
@@ -107,6 +107,7 @@ impl Folders {
             &self.knowledge,
             &self.attachments,
             "Tasks",
+            "Ideas",
         ];
         for d in dirs {
             safe_relative(d)?;
@@ -150,7 +151,7 @@ impl Folders {
         Ok(())
     }
     fn managed(&self, p: &str) -> bool {
-        if p.starts_with("Tasks/") {
+        if p.starts_with("Tasks/") || p.starts_with("Ideas/") {
             return true;
         }
         [

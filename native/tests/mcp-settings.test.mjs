@@ -11,17 +11,19 @@ test('MCP settings are desktop-only, independent of window width',()=>{
 });
 test('creation is opt-in and settings from one vault cannot enable another',()=>{
  const values=new Map(),storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)};
- const off={enabled:false,allowCreate:false};
+ const off={enabled:false,allowCreate:false,allowCreateStructure:false};
  assert.deepEqual(readMcpPrefs(storage,'vault-A'),off);
  saveMcpPrefs(storage,'vault-A',{enabled:true,allowCreate:true});
- assert.deepEqual(readMcpPrefs(storage,'vault-A'),{enabled:true,allowCreate:true});
+ assert.deepEqual(readMcpPrefs(storage,'vault-A'),{enabled:true,allowCreate:true,allowCreateStructure:false});
+ saveMcpPrefs(storage,'vault-A',{enabled:true,allowCreate:false,allowCreateStructure:true});
+ assert.deepEqual(readMcpPrefs(storage,'vault-A'),{enabled:true,allowCreate:false,allowCreateStructure:true});
  assert.deepEqual(readMcpPrefs(storage,'vault-B'),off);
  assert.throws(()=>saveMcpPrefs(storage,'',{enabled:true,allowCreate:true}),/хранилище/);
 });
 test('MCP surface has three client controls, no reading toggle and no fabricated active status',()=>{
  const html=mcpPanelHTML();
  for(const name of ['Claude Desktop','Codex','OpenCode'])assert.ok(html.includes('aria-label="Подключить '+name+'"'));
- assert.equal(html.match(/data-mcp-pref=/g).length,2);
+ assert.equal(html.match(/data-mcp-pref=/g).length,3);
  assert.match(html,/Разрешить создание идей и задач/);
  assert.doesNotMatch(html,/Чтение и поиск|>Активен</);
  assert.match(html,/Только ошибки/);
@@ -44,4 +46,15 @@ test('client configurations use the same desktop executable without a network ad
  assert.equal(JSON.parse(codex.split('\n')[1].split(' = ')[1]),command);
  assert.deepEqual(JSON.parse(formatMcpConfig('claude',{command,args})).mcpServers.sloy,{command,args});
  assert.deepEqual(JSON.parse(formatMcpConfig('opencode',{command,args})).mcp.sloy.command,[command,...args]);
+});
+
+test('manual MCP discloses a portable command and separate arguments without opening an auto-connection dialog',()=>{
+ const html=mcpPanelHTML();
+ assert.match(html,/Другие агенты/);
+ assert.match(html,/>stdio</);
+ assert.match(html,/Копировать JSON/);
+ assert.doesNotMatch(html,/<dialog|Подтвердить подключение/);
+ const command='/opt/Sloy App/sloy',args=['--mcp','/tmp/sloy profile/mcp-endpoint.json','other'];
+ assert.deepEqual(JSON.parse(formatMcpConfig('other',{command,args})),{command,args});
+ assert.equal(selectMcpEvents([{at:'2026-12-03T10:00:00Z',client:'other',action:'read',result:'ok'}]).length,1);
 });

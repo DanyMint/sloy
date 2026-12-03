@@ -82,3 +82,10 @@
 .mcp-log-table{margin-top:11px}
 .mcp-client-help textarea.field{display:block;width:100%;margin:9px 0;font-family:monospace}
 .mcp-client-help textarea[hidden]{display:none}
+.mcp-manual-fields{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr);align-items:start;gap:8px 14px;margin:14px 0}
+.mcp-manual-fields dt{padding-top:8px;font-size:.83rem;font-weight:600;color:var(--ink)}
+.mcp-manual-fields dd{margin:0;min-width:0}
+.mcp-manual-fields .field{width:100%;font-family:monospace}
+.mcp-manual-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.mcp-section [data-mcp-client-note]{overflow-wrap:anywhere}
+.mcp-section [data-mcp-config]:not([hidden]){width:100%;margin-top:8px;font-family:monospace}

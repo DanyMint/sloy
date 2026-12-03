@@ -315,7 +315,9 @@ pub fn run() {
             #[cfg(desktop)]
             desktop_mcp::mcp_status,
             #[cfg(desktop)]
-            desktop_mcp::mcp_client_command
+            desktop_mcp::mcp_client_command,
+            #[cfg(desktop)]
+            desktop_mcp::mcp_install_client
         ])
         .run(tauri::generate_context!())
         .expect("Sloy native application failed");

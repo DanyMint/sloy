@@ -1,4 +1,4 @@
-import {applyMcpTool} from './mcp-actions.js';
+import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
 import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
 import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
@@ -45,10 +45,10 @@ const mcpPrefs=()=>readMcpPrefs(localStorage,connected?settings.vaultPath:'');
 function configureMcp(forceOff=false){
  if(!desktopMcp)return Promise.resolve();
  const next=mcpConfigureQueue.then(async()=>{
-  const prefs=forceOff?{enabled:false,allowCreate:false}:mcpPrefs();
+  const prefs=forceOff?{enabled:false,allowCreate:false,allowCreateStructure:false}:mcpPrefs();
   mcpToken??=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
   try{
-   await invoke('mcp_configure',{enabled:prefs.enabled,allowCreate:prefs.allowCreate,token:mcpToken});
+   await invoke('mcp_configure',{enabled:prefs.enabled,allowCreate:prefs.allowCreate,allowCreateStructure:prefs.allowCreateStructure,token:mcpToken});
    if(!prefs.enabled)mcpToken=null;
    mcpStatus=await invoke('mcp_status');mcpError='';
   }catch{mcpStatus={...mcpStatus,enabled:false,active:{}};mcpError='Не удалось запустить локальный MCP-сервер.';}
@@ -78,8 +78,8 @@ async function tickMcp(){
     if(!mcpPrefs().enabled)throw new Error('MCP is disabled in Sloy.');
     const {tool,arguments:args}=work;
     const candidate=structuredClone(binding.get());
-    value=applyMcpTool(candidate,tool,args,{allowCreate:mcpPrefs().allowCreate});
-    if(tool==='create_idea'||tool==='create_task'){engine.save(candidate);await engine.flush();}
+    value=applyMcpTool(candidate,tool,args,mcpPrefs());
+    if(isMcpWrite(tool)){engine.save(candidate);await engine.flush();}
     ok=true;
    }catch(error){value=String(error.message||error);}
    finally{busy=false;mcpWriting=false;decorate();}
@@ -149,7 +149,7 @@ function installSettingsTabs(){
  if(desktopMcp){
   const panel=document.createElement('div');panel.id='native-mcp-settings';panel.hidden=true;view.append(panel);
   mcpSettings=installMcpPanel(panel,{storage:localStorage,getVault:()=>({path:settings.vaultPath,connected}),
-   onChange:()=>configureMcp(),getStatus:()=>({...mcpStatus,error:mcpError||mcpStatus.error}),getCommand:client=>invoke('mcp_client_command',{client})});
+   onChange:()=>configureMcp(),getStatus:()=>({...mcpStatus,error:mcpError||mcpStatus.error}),getCommand:client=>invoke('mcp_client_command',{client}),installClient:client=>invoke('mcp_install_client',{client})});
  }
  updateSyncSettings($('#native-sync-form'));
  showSettingsTab(connected?settingsTab:'storage');
@@ -162,7 +162,7 @@ async function openVault(nextSettings,{force=true}={}){
  await configureMcp(true);
  settings=await invoke('settings_save',{settings:nextSettings});
  if(desktopMcp&&previousPath!==settings.vaultPath){
-  try{saveMcpPrefs(localStorage,settings.vaultPath,{enabled:false,allowCreate:false});}catch{/* Disabled by default for the new vault. */}
+  try{saveMcpPrefs(localStorage,settings.vaultPath,{enabled:false,allowCreate:false,allowCreateStructure:false});}catch{/* Disabled by default for the new vault. */}
  }
  connected=false;
  engine.settings={...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()};

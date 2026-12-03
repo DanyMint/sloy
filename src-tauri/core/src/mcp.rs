@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CLIENTS: [&str; 3] = ["codex", "claude", "opencode"];
+const CLIENTS: [&str; 4] = ["codex", "claude", "opencode", "other"];
 const MAX_LINE: u64 = 256 * 1024;
 const MAX_LOG: usize = 200;
 const MAX_PENDING: usize = 16;
@@ -72,6 +72,7 @@ struct Pending {
 struct State {
     token: Option<String>,
     allow_create: bool,
+    allow_create_structure: bool,
     next: u64,
     active: BTreeMap<String, usize>,
     sockets: BTreeMap<u64, TcpStream>,
@@ -178,13 +179,14 @@ impl Bridge {
         Ok(Self(inner))
     }
 
-    pub fn configure(&self, enabled: bool, allow_create: bool, token: &str) -> Result<(), String> {
+    pub fn configure(&self, enabled: bool, allow_create: bool, allow_create_structure: bool, token: &str) -> Result<(), String> {
         let mut state = self.0.state.lock().map_err(|e| e.to_string())?;
         if !enabled {
             if state.token.take().is_some() {
                 let _ = fs::remove_file(&self.0.endpoint);
             }
             state.allow_create = false;
+            state.allow_create_structure = false;
             state.clear_sessions();
             return Ok(());
         }
@@ -202,6 +204,7 @@ impl Bridge {
             state.clear_sessions();
         }
         state.allow_create = allow_create;
+        state.allow_create_structure = allow_create_structure;
         Ok(())
     }
     pub fn endpoint_path(&self) -> &Path {
@@ -222,10 +225,8 @@ impl Bridge {
                     .try_send(Reply::fail("Sloy did not start the operation in time."));
                 continue;
             }
-            if is_write(&item.work.tool) && !state.allow_create {
-                let _ = item
-                    .sender
-                    .try_send(Reply::fail("Creation permission is disabled in Sloy."));
+            if let Some(message) = write_denial(&state, &item.work.tool) {
+                let _ = item.sender.try_send(Reply::fail(message));
                 continue;
             }
             if state.issued.len() >= MAX_PENDING {
@@ -247,7 +248,7 @@ impl Bridge {
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
-        let _ = self.configure(false, false, "");
+        let _ = self.configure(false, false, false, "");
     }
 }
 struct SessionSlot(Arc<Inner>);
@@ -261,6 +262,7 @@ struct Session {
     inner: Arc<Inner>,
     client: String,
     token: String,
+    clean_shutdown: bool,
 }
 impl Drop for Session {
     fn drop(&mut self) {
@@ -271,7 +273,7 @@ impl Drop for Session {
                     *count = count.saturating_sub(1);
                 }
                 self.inner
-                    .record(&mut state, &self.client, "disconnect", "ok");
+                    .record(&mut state, &self.client, "disconnect", if self.clean_shutdown { "ok" } else { "error" });
             }
         }
     }
@@ -309,8 +311,16 @@ fn send_line(writer: &mut impl Write, value: &impl Serialize) -> io::Result<()> 
     writer.write_all(b"\n")?;
     writer.flush()
 }
-fn is_write(tool: &str) -> bool {
-    matches!(tool, "create_idea" | "create_task")
+fn write_denial(state: &State, tool: &str) -> Option<&'static str> {
+    match tool {
+        "create_idea" | "create_task" if !state.allow_create => {
+            Some("Creation permission is disabled in Sloy.")
+        }
+        "create_project" | "create_area" if !state.allow_create_structure => {
+            Some("Project and area creation permission is disabled in Sloy.")
+        }
+        _ => None,
+    }
 }
 fn action_for(tool: &str) -> Option<&'static str> {
     match tool {
@@ -318,13 +328,17 @@ fn action_for(tool: &str) -> Option<&'static str> {
         "search_sloy" => Some("search"),
         "create_idea" => Some("create_idea"),
         "create_task" => Some("create_task"),
+        "create_project" => Some("create_project"),
+        "create_area" => Some("create_area"),
         _ => None,
     }
 }
-fn connection(inner: Arc<Inner>, mut stream: TcpStream) -> io::Result<()> {
+fn connection(inner: Arc<Inner>, stream: TcpStream) -> io::Result<()> {
+    // Winsock can inherit the listener's nonblocking mode on accept.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut reader = BufReader::new(stream);
     let Some(bytes) = read_line(&mut reader)? else {
         return Ok(());
     };
@@ -339,11 +353,11 @@ fn connection(inner: Arc<Inner>, mut stream: TcpStream) -> io::Result<()> {
             || state.token.as_deref() != Some(hello.token.as_str())
         {
             return send_line(
-                &mut stream,
+                reader.get_mut(),
                 &Reply::fail("MCP is disabled or the session has changed."),
             );
         }
-        let control = stream.try_clone()?;
+        let control = reader.get_ref().try_clone()?;
         state.next += 1;
         let id = state.next;
         state.sockets.insert(id, control);
@@ -351,19 +365,21 @@ fn connection(inner: Arc<Inner>, mut stream: TcpStream) -> io::Result<()> {
         inner.record(&mut state, &hello.client, "connect", "ok");
         id
     };
-    let session = Session {
+    let mut session = Session {
         id: session_id,
         inner,
         client: hello.client,
         token: hello.token,
+        clean_shutdown: false,
     };
-    send_line(&mut stream, &Reply::success(Value::Null))?;
-    stream.set_read_timeout(None)?;
+    // Clear the handshake timeout on the same socket used to read requests.
+    reader.get_ref().set_read_timeout(None)?;
+    send_line(reader.get_mut(), &Reply::success(Value::Null))?;
     while let Some(bytes) = read_line(&mut reader)? {
         let request: Value = serde_json::from_slice(&bytes)?;
         let tool = request["tool"].as_str().unwrap_or("");
         let Some(action) = action_for(tool) else {
-            send_line(&mut stream, &Reply::fail("Unknown Sloy tool."))?;
+            send_line(reader.get_mut(), &Reply::fail("Unknown Sloy tool."))?;
             continue;
         };
         let mut denied = false;
@@ -374,11 +390,11 @@ fn connection(inner: Arc<Inner>, mut stream: TcpStream) -> io::Result<()> {
                 .lock()
                 .map_err(|err| io::Error::other(err.to_string()))?;
             if state.token.as_deref() != Some(session.token.as_str()) {
-                return send_line(&mut stream, &Reply::fail("The Sloy MCP session has ended."));
+                return send_line(reader.get_mut(), &Reply::fail("The Sloy MCP session has ended."));
             }
-            if is_write(tool) && !state.allow_create {
+            if let Some(message) = write_denial(&state, tool) {
                 denied = true;
-                Err(Reply::fail("Creation permission is disabled in Sloy."))
+                Err(Reply::fail(message))
             } else if state.queue.len() >= MAX_PENDING {
                 Err(Reply::fail("Sloy is busy."))
             } else {
@@ -424,24 +440,31 @@ fn connection(inner: Arc<Inner>, mut stream: TcpStream) -> io::Result<()> {
                 },
             );
         }
-        send_line(&mut stream, &reply)?;
+        send_line(reader.get_mut(), &reply)?;
     }
+    session.clean_shutdown = true;
     Ok(())
 }
 fn tool_manifest() -> Value {
     let title = json!({"type":"string","minLength":1,"maxLength":100});
     let description = json!({"type":"string","maxLength":3000});
-    let project =
-        json!({"type":"string","description":"An exact Sloy project ID, from search_sloy."});
+    let project = json!({"type":"string","minLength":1,"maxLength":500,"description":"Exact project ID from search_sloy or create_project."});
+    let area = json!({"type":"string","minLength":1,"maxLength":500,"description":"Exact area ID from search_sloy or create_area."});
+    let parent = json!({"type":"string","minLength":1,"maxLength":500,"description":"Exact parent task ID from search_sloy or create_task."});
+    let due = json!({"type":"string","format":"date","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$","description":"Local due date YYYY-MM-DD. Required for recurrence. For Mondays set this to the first Monday."});
     json!([
         {"name":"list_ideas","description":"List ideas from the active Sloy vault.",
          "inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":50}},"additionalProperties":false}},
         {"name":"search_sloy","description":"Search ideas, tasks, projects or areas in the active Sloy vault.",
          "inputSchema":{"type":"object","properties":{"query":{"type":"string","maxLength":200},"kind":{"enum":["ideas","tasks","projects","areas"]},"limit":{"type":"integer","minimum":1,"maximum":50}},"required":["query"],"additionalProperties":false}},
-        {"name":"create_idea","description":"Create an idea if the Sloy user has enabled creation.",
+        {"name":"create_idea","description":"Create an idea if idea and task creation is allowed.",
          "inputSchema":{"type":"object","properties":{"title":title,"description":description,"projectId":project},"required":["title"],"additionalProperties":false}},
-        {"name":"create_task","description":"Create a task if the Sloy user has enabled creation.",
-         "inputSchema":{"type":"object","properties":{"title":title,"description":description,"projectId":project},"required":["title"],"additionalProperties":false}}
+        {"name":"create_task","description":"Create a task or subtask if idea and task creation is allowed. Omit the destination for Inbox; otherwise supply exactly one of projectId, areaId, parentTaskId.",
+         "inputSchema":{"type":"object","properties":{"title":title,"description":description,"projectId":project,"areaId":area,"parentTaskId":parent,"due":due,"recurrence":{"type":"string","enum":["none","weekly","weekdays"],"description":"weekly repeats on the weekday of the first due date; weekdays means Monday through Friday."}},"required":["title"],"additionalProperties":false}},
+        {"name":"create_area","description":"Create an area (zone) if project and area creation is allowed.",
+         "inputSchema":{"type":"object","properties":{"title":title,"description":description},"required":["title"],"additionalProperties":false}},
+        {"name":"create_project","description":"Create a project if project and area creation is allowed. Supply at most one destination: an areaId or a parentProjectId (top-level project).",
+         "inputSchema":{"type":"object","properties":{"title":title,"description":description,"areaId":area,"parentProjectId":project},"required":["title"],"additionalProperties":false}}
     ])
 }
 fn rpc(id: Value, result: Result<Value, (i32, &str)>) -> Value {
@@ -501,6 +524,8 @@ pub fn serve(
     endpoint: &Path,
     client: &str,
 ) -> io::Result<()> {
+    // A lost app socket does not invalidate the client's stdio handshake.
+    let mut initialized = false;
     let mut bridge = None;
     while let Some(bytes) = read_line(&mut input)? {
         let Ok(request) = serde_json::from_slice::<Value>(&bytes) else {
@@ -527,6 +552,7 @@ pub fn serve(
         let answer = match method {
             "initialize" => match open_bridge(endpoint, client) {
                 Ok(connection) => {
+                    initialized = true;
                     bridge = Some(connection);
                     let asked = params["protocolVersion"].as_str().unwrap_or("");
                     let protocol = if VERSIONS.contains(&asked) {
@@ -545,25 +571,41 @@ pub fn serve(
             },
             "ping" => Ok(json!({})),
             "server/discover" => Err((-32601, "Method not found")),
-            _ if bridge.is_none() => Err((-32002, "The MCP connection is not initialized.")),
+            _ if !initialized => Err((-32002, "The MCP connection is not initialized.")),
             "tools/list" => Ok(json!({"tools":tool_manifest()})),
             "tools/call" => {
                 let tool = params["name"].as_str().unwrap_or("");
                 if action_for(tool).is_none() {
                     Err((-32602, "Unknown Sloy tool"))
                 } else {
-                    let reply = bridge.as_mut().and_then(|(stream, reader)| {
-                        send_line(
-                            stream,
-                            &json!({"tool":tool,"arguments":params["arguments"]}),
-                        )
-                        .ok()?;
-                        read_reply(reader).ok()
-                    });
-                    if reply.is_none() {
+                    let request = json!({"tool": tool, "arguments": params["arguments"]});
+                    let read_only = matches!(tool, "list_ideas" | "search_sloy");
+                    let mut retries_left = usize::from(read_only);
+                    let reply = loop {
+                        if bridge.is_none() {
+                            match open_bridge(endpoint, client) {
+                                Ok(connection) => bridge = Some(connection),
+                                Err(_) => break Reply::fail("Sloy is not reachable. Open the desktop app and enable MCP in its settings."),
+                            }
+                        }
+                        let response = bridge.as_mut().and_then(|(stream, reader)| {
+                            send_line(stream, &request).ok()?;
+                            read_reply(reader).ok()
+                        });
+                        if let Some(reply) = response {
+                            break reply;
+                        }
                         bridge = None;
-                    }
-                    Ok(tool_result(reply.unwrap_or_else(|| Reply::fail("Connection lost. Reconnect and inspect the vault before retrying a write."))))
+                        if retries_left == 0 {
+                            break Reply::fail(if read_only {
+                                "Lost the connection to Sloy. Try the read again when Sloy is open."
+                            } else {
+                                "Lost the connection to Sloy before confirming the write. Inspect the vault before retrying."
+                            });
+                        }
+                        retries_left -= 1;
+                    };
+                    Ok(tool_result(reply))
                 }
             }
             _ => Err((-32601, "Method not found")),

@@ -80,3 +80,5 @@
 .mcp-errors-filter input{accent-color:var(--button-bg)}
 .mcp-section .mcp-log-empty{padding:13px 12px;margin-top:12px;border:1px dashed var(--line);border-radius:8px;background:var(--subtle)}
 .mcp-log-table{margin-top:11px}
+.mcp-client-help textarea.field{display:block;width:100%;margin:9px 0;font-family:monospace}
+.mcp-client-help textarea[hidden]{display:none}

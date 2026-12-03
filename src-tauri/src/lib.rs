@@ -1,5 +1,7 @@
 mod android_fs;
 mod attachments;
+#[cfg(desktop)]
+mod desktop_mcp;
 use serde::{Deserialize, Serialize};
 use sloy_core::{
     storage::{self, Changes, Folders, VaultFs},
@@ -278,6 +280,10 @@ pub fn run() {
             } else {
                 Settings::default()
             };
+            #[cfg(desktop)]
+            app.manage(desktop_mcp::DesktopMcp(
+                sloy_core::mcp::Bridge::start(&data).ok(),
+            ));
             app.manage(Native {
                 settings: Mutex::new(settings),
                 io: Mutex::new(()),
@@ -299,7 +305,17 @@ pub fn run() {
             attachments::open_task_attachment,
             task_link_html,
             open_task_link,
-            open_obsidian
+            open_obsidian,
+            #[cfg(desktop)]
+            desktop_mcp::mcp_configure,
+            #[cfg(desktop)]
+            desktop_mcp::mcp_next,
+            #[cfg(desktop)]
+            desktop_mcp::mcp_finish,
+            #[cfg(desktop)]
+            desktop_mcp::mcp_status,
+            #[cfg(desktop)]
+            desktop_mcp::mcp_client_command
         ])
         .run(tauri::generate_context!())
         .expect("Sloy native application failed");

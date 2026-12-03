@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {isDesktopMcp,mcpPanelHTML,readMcpPrefs,saveMcpPrefs,selectMcpEvents} from '../mcp-settings.js';
+import {formatMcpConfig,isDesktopMcp,mcpPanelHTML,readMcpPrefs,saveMcpPrefs,selectMcpEvents} from '../mcp-settings.js';
 
 test('MCP settings are desktop-only, independent of window width',()=>{
  assert.equal(isDesktopMcp({userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}),true);
@@ -35,4 +35,13 @@ test('journal filters by client and result without reading note content',()=>{
  ];
  assert.deepEqual(selectMcpEvents(events,{client:'codex',errorsOnly:true}),[events[2]]);
  assert.deepEqual(selectMcpEvents(events),[events[2],events[1],events[0]]);
+});
+
+test('client configurations use the same desktop executable without a network address',()=>{
+ const args=['--mcp','C:\\Users\\QA\\mcp-endpoint.json','codex'],command='C:\\Program Files\\Sloy\\sloy.exe';
+ const codex=formatMcpConfig('codex',{command,args});
+ assert.match(codex,/\[mcp_servers\.sloy\]/);
+ assert.equal(JSON.parse(codex.split('\n')[1].split(' = ')[1]),command);
+ assert.deepEqual(JSON.parse(formatMcpConfig('claude',{command,args})).mcpServers.sloy,{command,args});
+ assert.deepEqual(JSON.parse(formatMcpConfig('opencode',{command,args})).mcp.sloy.command,[command,...args]);
 });

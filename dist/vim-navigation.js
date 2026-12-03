@@ -2,7 +2,7 @@ export const VIM_HELP_BUTTON_KEY='sloy-vim-help-button';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
 const interactive='button,a[href],summary,[role="button"],[role="link"],[role="checkbox"]';
 const customControl='[role="combobox"],[role="listbox"],[role="slider"],[role="spinbutton"],[role="tab"],[role="grid"],[role="tree"],[data-vim-ignore]';
-const layers='dialog[open],#task-context-menu,#select-menu-popup,[data-weekly-menu][open],#task-filter-menu[open] .weekly-filter-label';
+const layers='dialog[open],.idea-menu[open],#task-context-menu,#select-menu-popup,[data-weekly-menu][open],#task-filter-menu[open] .weekly-filter-label';
 const rowsSelector='[data-task-menu-row]';
 
 const listCommands=[
@@ -53,8 +53,9 @@ export function vimHelpHTML(){
   commands.map(([,key,label])=>'<dt>'+keys(key)+'</dt><dd>'+label+'</dd>').join('')+'</dl></section>';
  return '<div class="vim-help"><h2>Команды Vim</h2><p class="vim-help-note">Команды привязаны к физическим клавишам. На русской раскладке клавиша точки открывает поиск, а с <kbd>Shift</kbd> — справку. В полях ввода работает выбранная раскладка.</p>'+
   '<div class="vim-help-grid">'+section('tasks','Список задач',listCommands)+
-  section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева']])+
+  section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей']])+
   '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['branch','h','Свернуть ветвь или перейти к родителю'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
+  section('ideas','Идеи',[['move','j / k','Следующая или предыдущая видимая идея'],['open','Enter','Открыть идею'],['add','a','Создать идею']])+
   section('search','Результаты поиска',[['focus','Tab','Перейти к результатам'],['move','j / k','Выбрать результат'],['open','l / Enter','Открыть результат'],['edit','/','Вернуться к запросу'],['close','Esc','Закрыть поиск']])+'</div></div>'+
   '<p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
 }
@@ -70,6 +71,25 @@ export function vimKey(event,prefix=''){
  if(code==='Enter'||code==='NumpadEnter')return 'open';
  if(code==='Space')return 'select';
  return code==='KeyG'?'prefix':byCode.get(code);
+}
+
+function runIdeas(command,target){
+ if(command!=='add'&&command!=='up'&&command!=='down')return false;
+ const view=document.getElementById('ideas-view');
+ if(!visible(view))return false;
+ if(command==='add'){
+  const button=view.querySelector('[data-action="idea-new"]');
+  if(!button||button.disabled)return false;
+  button.click();return true;
+ }
+ const rows=[...view.querySelectorAll('.idea-row .idea-title')].filter(button=>!button.closest('.ideas-started:not([open])')&&visible(button));
+ if(!rows.length)return false;
+ const index=rows.findIndex(button=>button.closest('.idea-row')===target.closest('.idea-row'));
+ const next=index<0?(command==='down'?rows[0]:rows.at(-1)):
+  rows[Math.max(0,Math.min(rows.length-1,index+(command==='down'?1:-1)))];
+ next.focus({preventScroll:true});
+ next.scrollIntoView({block:'nearest'});
+ return true;
 }
 
 export function vimTaskTargets(command,active,selection){
@@ -249,6 +269,8 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(!search())return;
   }else if(inTree){
    if(!explorer.run(command,target))return;
+  }else if(runIdeas(command,target)){
+   // Use the native Enter action on the focused title button.
   }else if(command==='add'){
    if(!run(command,row))return;
   }else if(container&&movement.has(command)){

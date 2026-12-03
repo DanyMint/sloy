@@ -16,7 +16,12 @@ pub fn mcp_configure(
     token: String,
 ) -> Result<(), String> {
     let bridge = state.0.as_ref().ok_or("Local MCP bridge is unavailable.")?;
-    bridge.configure(enabled, allow_create, allow_create_structure.unwrap_or(false), &token)
+    bridge.configure(
+        enabled,
+        allow_create,
+        allow_create_structure.unwrap_or(false),
+        &token,
+    )
 }
 
 #[tauri::command]

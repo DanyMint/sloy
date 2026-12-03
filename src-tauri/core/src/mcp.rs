@@ -179,7 +179,13 @@ impl Bridge {
         Ok(Self(inner))
     }
 
-    pub fn configure(&self, enabled: bool, allow_create: bool, allow_create_structure: bool, token: &str) -> Result<(), String> {
+    pub fn configure(
+        &self,
+        enabled: bool,
+        allow_create: bool,
+        allow_create_structure: bool,
+        token: &str,
+    ) -> Result<(), String> {
         let mut state = self.0.state.lock().map_err(|e| e.to_string())?;
         if !enabled {
             if state.token.take().is_some() {
@@ -272,8 +278,12 @@ impl Drop for Session {
                 if let Some(count) = state.active.get_mut(&self.client) {
                     *count = count.saturating_sub(1);
                 }
-                self.inner
-                    .record(&mut state, &self.client, "disconnect", if self.clean_shutdown { "ok" } else { "error" });
+                self.inner.record(
+                    &mut state,
+                    &self.client,
+                    "disconnect",
+                    if self.clean_shutdown { "ok" } else { "error" },
+                );
             }
         }
     }
@@ -390,7 +400,10 @@ fn connection(inner: Arc<Inner>, stream: TcpStream) -> io::Result<()> {
                 .lock()
                 .map_err(|err| io::Error::other(err.to_string()))?;
             if state.token.as_deref() != Some(session.token.as_str()) {
-                return send_line(reader.get_mut(), &Reply::fail("The Sloy MCP session has ended."));
+                return send_line(
+                    reader.get_mut(),
+                    &Reply::fail("The Sloy MCP session has ended."),
+                );
             }
             if let Some(message) = write_denial(&state, tool) {
                 denied = true;

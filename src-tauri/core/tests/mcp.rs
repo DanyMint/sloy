@@ -70,19 +70,36 @@ fn tool_calls_bridge_to_app_and_creation_requires_permission() {
         .unwrap()
         .contains("idea-test"));
     for tool in ["create_project", "create_area"] {
-        writeln!(stream, "{}", json!({"tool":tool,"arguments":{"title":"Never queued"}})).unwrap();
+        writeln!(
+            stream,
+            "{}",
+            json!({"tool":tool,"arguments":{"title":"Never queued"}})
+        )
+        .unwrap();
         assert_eq!(line(&mut reader)["ok"], false);
         assert!(bridge.next().is_none());
     }
     bridge.configure(true, false, true, &token).unwrap();
-    writeln!(stream, "{}", json!({"tool":"create_task","arguments":{"title":"Denied"}})).unwrap();
+    writeln!(
+        stream,
+        "{}",
+        json!({"tool":"create_task","arguments":{"title":"Denied"}})
+    )
+    .unwrap();
     assert_eq!(line(&mut reader)["ok"], false);
     assert!(bridge.next().is_none());
-    writeln!(stream, "{}", json!({"tool":"create_area","arguments":{"title":"QA zone"}})).unwrap();
-    let area = (0..100).find_map(|_| {
-        thread::sleep(Duration::from_millis(5));
-        bridge.next()
-    }).unwrap();
+    writeln!(
+        stream,
+        "{}",
+        json!({"tool":"create_area","arguments":{"title":"QA zone"}})
+    )
+    .unwrap();
+    let area = (0..100)
+        .find_map(|_| {
+            thread::sleep(Duration::from_millis(5));
+            bridge.next()
+        })
+        .unwrap();
     assert_eq!(area.tool, "create_area");
     bridge.finish(area.id, true, json!({"id":"area-test"}));
     assert_eq!(line(&mut reader)["value"]["id"], "area-test");
@@ -109,7 +126,9 @@ fn tool_calls_bridge_to_app_and_creation_requires_permission() {
 fn a_bridge_rejects_unknown_and_unauthenticated_peers() {
     let dir = tempdir().unwrap();
     let bridge = Bridge::start(dir.path()).unwrap();
-    bridge.configure(true, true, false, &"b".repeat(64)).unwrap();
+    bridge
+        .configure(true, true, false, &"b".repeat(64))
+        .unwrap();
     let endpoint: Value =
         serde_json::from_slice(&std::fs::read(bridge.endpoint_path()).unwrap()).unwrap();
     let mut stream = TcpStream::connect((
@@ -146,9 +165,14 @@ fn reconnects_without_replaying_an_uncertain_write() {
     let peer = thread::spawn(move || {
         let connect = || {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
-            assert_eq!(receive(&mut reader), json!({"client":"codex","token":token}));
+            assert_eq!(
+                receive(&mut reader),
+                json!({"client":"codex","token":token})
+            );
             writeln!(stream, "{}", json!({"ok":true,"value":null})).unwrap();
             (stream, reader)
         };
@@ -195,7 +219,11 @@ fn reconnects_without_replaying_an_uncertain_write() {
     assert_eq!(messages[0]["error"]["code"], -32002);
     assert_eq!(messages[2]["result"]["isError"], false);
     assert_eq!(messages[3]["result"]["isError"], true);
-    assert!(messages[4].get("error").is_none(), "unexpected MCP reply: {}", messages[4]);
+    assert!(
+        messages[4].get("error").is_none(),
+        "unexpected MCP reply: {}",
+        messages[4]
+    );
     assert_eq!(messages[4]["result"]["tools"].as_array().unwrap().len(), 6);
     assert_eq!(messages[5]["result"]["isError"], false);
     peer.join().unwrap();

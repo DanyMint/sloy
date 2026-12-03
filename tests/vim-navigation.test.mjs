@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {normalizeState,projectPathDraft,saveProject} from '../dist/domain.js';
 import {workspaceSearchKey,workspaceSearchResults} from '../dist/workspace-search.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
+import {initVimProjectTree} from '../dist/vim-project-tree.js';
 import {rangeSelection,readVimHelpButton,recoverActiveId,saveVimHelpButton,vimHelpHTML,vimKey,vimMenuKey,vimPrefixCommands,vimTaskTargets} from '../dist/vim-navigation.js';
 
 const key=(code,key,extra={})=>({code,key,...extra});
@@ -47,6 +48,60 @@ test('punctuation and the Normal prefix follow physical codes in every layout',(
  for(const extra of [{isComposing:true},{keyCode:229},{defaultPrevented:true},{ctrlKey:true},{altKey:true},{metaKey:true}]){
   assert.equal(vimKey(key('KeyM','m',extra)),undefined);
  }
+});
+
+test('za toggles branches using physical keys without remapping h, l or a',()=>{
+ assert.equal(vimKey(key('KeyZ','я')),'branch-prefix');
+ assert.equal(vimKey(key('KeyA','ф'),'z'),'branch');
+ assert.equal(vimKey(key('KeyA','ф')),'add');
+ assert.equal(vimKey(key('KeyH','р')),'left');
+ assert.equal(vimKey(key('KeyL','д')),'right');
+ assert.equal(vimKey(key('Escape','Escape'),'z'),'escape');
+ assert.equal(vimKey(key('KeyL','д'),'z'),undefined);
+ assert.equal(vimKey(key('KeyA','ф',{shiftKey:true}),'z'),undefined);
+ assert.equal(vimKey(key('KeyZ','z',{ctrlKey:true})),undefined);
+ assert.deepEqual(vimPrefixCommands('z'),[['z a','Свернуть или развернуть ветвь']]);
+ assert.equal(vimMenuKey('branch'),'z a');
+ assert.equal((vimHelpHTML().match(/<kbd>z<\/kbd> <kbd>a<\/kbd>/g)||[]).length,2);
+});
+
+test('tree branch toggles keep focus and never replace opening or parent navigation',t=>{
+ const old=Object.getOwnPropertyDescriptor(globalThis,'document');
+ t.after(()=>{
+  if(old)Object.defineProperty(globalThis,'document',old);
+  else Reflect.deleteProperty(globalThis,'document');
+ });
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{addEventListener(){}}});
+ let focused,expanded=true,opened,child;
+ const tree={id:'sidebar-tree',querySelectorAll:()=>expanded?[area,child]:[area],getClientRects:()=>[{}],closest:()=>null};
+ const row=(key,hasChildren)=>({
+  dataset:{key},getClientRects:()=>[{}],focus(){focused=key;},scrollIntoView(){},click(){opened=key;},
+  parentElement:{querySelector:()=>hasChildren?{}:null},
+  closest(selector){
+   if(selector==='[inert]')return null;
+   if(selector==='[data-tree-open]')return this;
+   if(selector==='li')return {parentElement:{closest:()=>hasChildren?null:{querySelector:()=>area}}};
+   return tree;
+  }
+ });
+ const area=row('area:a',true);
+ child=row('project:p',false);
+ const explorer=initVimProjectTree({toggle:key=>{assert.equal(key,'area:a');expanded=!expanded;},create:()=>true});
+ assert.equal(explorer.run('left',area),false);
+ assert.equal(expanded,true);
+ assert.equal(explorer.run('left',child),true);
+ assert.equal(focused,'area:a');
+ assert.equal(explorer.run('right',area),true);
+ assert.equal(opened,'area:a');
+ assert.equal(expanded,true);
+ assert.equal(explorer.run('open',child),true);
+ assert.equal(opened,'project:p');
+ assert.equal(explorer.run('branch',child),false);
+ assert.equal(explorer.run('branch',area),true);
+ assert.equal(expanded,false);
+ assert.equal(focused,'area:a');
+ assert.equal(explorer.run('branch',area),true);
+ assert.equal(expanded,true);
 });
 
 test('the prefix hint shows only available shortcuts and keeps their key sequences',()=>{

@@ -33,12 +33,13 @@ export function initVimProjectTree({reveal,toggle,create}){
   if(command==='add')return create(row);
   if(!row)return false;
   if(command==='right'||command==='open'&&target===row){row.click();return true;}
+  if(command==='branch'){
+   if(!row.parentElement.querySelector('[data-action="tree-toggle"]'))return false;
+   toggle(row.dataset.key);
+   return focus(tree,row.dataset.key);
+  }
   if(command==='left'){
-   const item=row.closest('li'),button=row.parentElement.querySelector('[data-action="tree-toggle"]');
-   if(button?.getAttribute('aria-expanded')==='true'){
-    toggle(row.dataset.key);focus(tree,row.dataset.key);return true;
-   }
-   const parent=item.parentElement.closest('li')?.querySelector(rowSelector);
+   const parent=row.closest('li').parentElement.closest('li')?.querySelector(rowSelector);
    return parent?focus(tree,parent.dataset.key):false;
   }
   const index=items.indexOf(row);

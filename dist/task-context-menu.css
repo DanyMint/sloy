@@ -1,10 +1,12 @@
+.flow-task[data-task-menu-row] {padding-inline:8px}
 .task-menu-trigger {
- flex:none;min-width:36px;min-height:36px;border:1px solid transparent;border-radius:8px;
- background:transparent;color:var(--muted);font-size:20px;line-height:1;
+ display:grid;place-items:center;flex:none;min-width:36px;min-height:36px;padding:0;
+ border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);
 }
 .task-menu-trigger:hover,.task-menu-trigger:focus-visible,.task-menu-trigger[aria-expanded="true"] {
  border-color:var(--line);background:var(--accent-soft);color:var(--accent-text);
 }
+.task-menu-trigger:focus-visible {outline-offset:-2px}
 @media (pointer:coarse) {
  .task-menu-trigger {min-width:44px;min-height:44px}
 }
@@ -29,4 +31,3 @@
 .task-destination-list button small {display:block;color:var(--muted)}
 .task-destination-list button[aria-pressed="true"] {border-color:var(--accent-border)}
 #collection-view [data-task-menu-row].is-task-selected {background:var(--accent-soft);border-radius:6px}
-.task-context-menu [data-command="configure"] {margin-top:4px;border-top-color:var(--line)}

@@ -6,9 +6,9 @@
 .space-tree-container>summary{font-size:9px;letter-spacing:.8px;color:var(--secondary);cursor:pointer;padding:0 8px 10px;text-transform:uppercase}
 .space-tree-root,.space-tree-item ul{list-style:none;margin:0;padding:0}
 .space-tree-item ul{margin-left:17px;padding-left:5px;border-left:1px solid var(--line)}
+#sidebar-tree .space-tree-item ul{border-left-color:transparent}
 .space-tree-row{display:flex;align-items:center;min-height:36px;border-radius:7px;gap:0}
 .space-tree-row:hover{background:var(--subtle)}
-.space-tree-grip-spacer{width:16px;flex:none}
 .space-tree-item.active>.space-tree-row{background:var(--accent-soft);color:var(--accent-text)}
 .space-tree-toggle,.space-tree-spacer{width:21px;min-width:21px;display:grid;place-items:center;min-height:30px;font-size:17px;color:var(--secondary);padding:0}
 .space-tree-title{display:flex;align-items:center;gap:8px;padding:6px 4px 6px 0;min-width:0;flex:1;text-align:left;font-size:11px;line-height:1.5;color:var(--text)}
@@ -17,20 +17,18 @@
 .tree-create{display:flex;gap:16px;padding:10px 8px 0}
 .tree-create .text-button{font-size:10px}
 .sidebar-system{margin-top:auto;border-top:1px solid var(--line);padding:16px 5px 0;flex-shrink:0}
-.system-label{display:block;color:var(--faint);font-size:8px;letter-spacing:.8px;padding:0 8px 7px}
-.sidebar-system .sidebar-toggle{font-size:10px;padding:0 8px;height:35px;margin:0 0 6px;width:100%;justify-content:flex-start;gap:9px}
-.sidebar-system .sidebar-toggle .nav-symbol{font-size:17px}
+.sidebar-system>.nav-button{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;height:38px;margin:0 0 6px;padding:0 8px;font-size:10px;text-align:left}
+.sidebar-system>.nav-button .nav-symbol{display:grid;place-items:center;width:20px;height:20px;flex:none;font-size:17px}
+.sidebar-system>.nav-button .nav-symbol svg{width:18px;height:18px}
 .sidebar-system .saved{font-size:9px;padding:10px 8px 0}
 @media(min-width:681px){
  html[data-sidebar="compact"] #sidebar .space-tree-container{padding:0;overflow:visible}
  html[data-sidebar="compact"] #sidebar .space-tree-container>summary{display:none}
- html[data-sidebar="compact"] #sidebar .space-tree-item ul,html[data-sidebar="compact"] #sidebar .space-tree-toggle,html[data-sidebar="compact"] #sidebar .space-tree-spacer,html[data-sidebar="compact"] #sidebar .space-tree-name,html[data-sidebar="compact"] #sidebar .tree-create,html[data-sidebar="compact"] #sidebar .system-label,html[data-sidebar="compact"] #sidebar .sidebar-system .saved{display:none}
+ html[data-sidebar="compact"] #sidebar .space-tree-item ul,html[data-sidebar="compact"] #sidebar .space-tree-toggle,html[data-sidebar="compact"] #sidebar .space-tree-spacer,html[data-sidebar="compact"] #sidebar .space-tree-name,html[data-sidebar="compact"] #sidebar .tree-create,html[data-sidebar="compact"] #sidebar .sidebar-system .saved{display:none}
  html[data-sidebar="compact"] #sidebar .space-tree-title{justify-content:center;padding:7px 0;width:44px;flex:none}
  html[data-sidebar="compact"] #sidebar .space-tree-row{width:44px;margin:3px auto;position:relative}
- html[data-sidebar="compact"] #sidebar .space-tree-row>.drag-grip{position:absolute;inset-inline-start:-5px}
- html[data-sidebar="compact"] #sidebar .space-tree-grip-spacer{display:none}
  html[data-sidebar="compact"] #sidebar .sidebar-system{padding:12px 0 0;width:44px}
- html[data-sidebar="compact"] #sidebar .sidebar-system .sidebar-toggle{display:flex;width:44px;height:38px;justify-content:center;margin:0 0 8px;padding:0}
+ html[data-sidebar="compact"] #sidebar .sidebar-system>.nav-button{width:44px;height:38px;justify-content:center;margin:0 0 6px;padding:0;gap:0}
 }
 /* Today is a focused checklist, with habit counters in one horizontal row. */
 .today-heading,.scope-heading,.habit-week-heading{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:25px}
@@ -57,6 +55,12 @@
 .overdue-tag{color:var(--orange)}
 .repeat-config-button{display:flex;gap:10px;align-items:center;justify-content:flex-end;max-width:220px;padding:6px 9px;min-height:34px;border-radius:6px;background:var(--accent-soft);color:var(--accent-text);font-size:17px;text-align:right;flex-shrink:0}
 .repeat-config-button span{font-size:10px;font-style:italic;line-height:1.5}
+.task-list-row{--task-line-height:36px}
+.task-list-row>.task-check{margin-block-start:calc((var(--task-line-height) - 20px)/2)}
+.task-list-row .task-title{display:grid;align-content:center;min-block-size:var(--task-line-height)}
+.task-list-row .flow-task-meta{margin-top:2px}
+.task-row-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 10px;min-block-size:var(--task-line-height);max-inline-size:100%;margin-inline-start:auto}
+.task-row-actions>.task-menu-trigger,.task-row-actions>.scope-subtask-toggle{flex-shrink:0}
 .flow-section{border:1px solid var(--line);border-radius:11px;background:var(--surface);margin:0 0 20px;overflow:hidden}
 .flow-section>summary{cursor:pointer;font-size:13px;font-weight:500;padding:17px 21px}
 .flow-section-body{padding:0 21px 5px}
@@ -77,6 +81,8 @@
 .picker-task{display:flex;align-items:center;justify-content:space-between;gap:18px;border-top:1px solid var(--line);padding:13px 0;font-size:12px}
 .today-add-actions{justify-content:flex-start;margin-top:15px}
 .overdue-section{margin-top:20px;margin-bottom:20px;border-color:var(--accent-border)}
+.live-panel .add-task{padding:0}
+.live-panel .add-task>svg{display:block}
 /* Weekly habit matrix, with a name column and historical counters. */
 .habit-week-heading h1{font-size:30px}
 .habit-week-navigation{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
@@ -117,7 +123,7 @@
  .space-tree-title{font-size:12px;min-height:37px}
  .space-tree-toggle{min-width:30px;width:30px;min-height:36px}
  .sidebar-system{width:100%;display:flex;align-items:center;justify-content:space-between;padding:11px 0 13px;margin:0}
- .system-label,.sidebar-system .sidebar-toggle{display:none}
+ .sidebar-system>.sidebar-toggle{display:none}
  .sidebar-system .saved{padding:0;font-size:9px}
  .today-heading h1{font-size:27px}
  .today-heading p{font-size:11px}
@@ -129,7 +135,7 @@
  .flow-task{gap:9px;flex-wrap:wrap;padding:14px 0}
  .flow-task .task-title{font-size:12px}
  .flow-task>.flow-task-body{flex:1;min-width:120px}
- .flow-task>.repeat-config-button{margin-left:29px;max-width:none;text-align:left;justify-content:flex-start}
+ .task-row-actions>.repeat-config-button{max-inline-size:100%}
  .flow-task-meta{font-size:9px;gap:5px 9px}
  .scope-actions{justify-content:flex-start;width:100%}
  .scope-heading{gap:15px}
@@ -265,3 +271,10 @@ details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outlin
 .project-archive-notice{font-size:12px;line-height:1.8;color:var(--secondary);margin:0 0 24px}
 .archived-project-actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:26px}
 @media(max-width:680px){.project-archive-row{align-items:flex-start;flex-wrap:wrap}.project-archive-open{flex-basis:100%}.project-archive-row .secondary-button,.archived-project-actions button,.entity-lifecycle-actions button{min-height:44px}}
+
+@media(pointer:coarse){.task-list-row{--task-line-height:44px}}
+
+.plan-right{align-items:center;padding-top:0}
+.select-task.plan-transfer{width:30px;height:30px;margin:0;border-radius:6px;background:var(--subtle)}
+.select-task.plan-transfer:hover,.select-task.plan-transfer:focus-visible{color:var(--accent-text);background:var(--accent-soft)}
+@media(pointer:coarse){.select-task.plan-transfer{min-width:44px;min-height:44px}}

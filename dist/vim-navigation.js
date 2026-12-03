@@ -73,6 +73,11 @@ export function vimKey(event,prefix=''){
  return code==='KeyG'?'prefix':byCode.get(code);
 }
 
+export function vimPrefixCommands(prefix,hasRows=false){
+ if(prefix==='space')return [['Space e','Дерево проектов']];
+ return [...destinations.map(([,keys,label])=>[keys,label]),...(hasRows?[['g g','Первая строка']]:[])];
+}
+
 function runIdeas(command,target){
  if(command!=='add'&&command!=='up'&&command!=='down')return false;
  const view=document.getElementById('ideas-view');
@@ -222,6 +227,12 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   const main=document.querySelector('main');
   main.tabIndex=-1;main.focus({preventScroll:true});
  };
+ function clearSelection(){
+  range=null;
+  setSelection(new Set());
+  status();
+  for(const row of document.querySelectorAll('main [data-task-menu-row].is-task-selected'))row.classList.remove('is-task-selected');
+ }
  document.addEventListener('keydown',event=>{
   const {target}=event,command=vimKey(event,prefix),wasPrefixed=prefix;
   if([...document.querySelectorAll(layers)].some(visible)){
@@ -252,12 +263,18 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   if(command==='escape'){
    if(!wasPrefixed){
     if(range){setSelection(range.base);range=null;status();}
-    else normal();
+    else{clearSelection();normal();}
    }
   }else if(command==='prefix'||command==='select'&&!inList&&!inTree&&!onControl){
    prefix=command==='prefix'?'g':'space';
-   hint.textContent=prefix==='space'?'Space e — Дерево проектов':
-    destinations.concat(container||inTree?[['first','g g','Первая строка']]:[]).map(([,key,label])=>key+' — '+label).join(' · ');
+   hint.replaceChildren(...vimPrefixCommands(prefix,Boolean(container||inTree)).map(([keys,label])=>{
+    const item=document.createElement('span');
+    for(const key of keys.split(' ')){
+     const cap=document.createElement('kbd');cap.textContent=key;item.append(cap);
+    }
+    item.append(' — '+label);
+    return item;
+   }));
    hint.hidden=false;timer=setTimeout(resetPrefix,1100);
   }else if(command==='explorer'){
    if(!explorer.enter())return;
@@ -292,5 +309,5 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   }else return;
   event.preventDefault();
  });
- return {snapshot,refresh,focusList,status,resetPrefix,endRange:()=>{range=null;}};
+ return {snapshot,refresh,focusList,status,resetPrefix,clearSelection,focusNormal:normal,endRange:()=>{range=null;}};
 }

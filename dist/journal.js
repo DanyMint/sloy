@@ -1,5 +1,6 @@
-import {isProjectArchived,isProjectAvailable,isTaskPlannable} from './domain.js';
+import {isProjectArchived,isProjectAvailable,isTaskPlannable,isWeeklyFocusEligible} from './domain.js';
 import {isDayEligible} from './day-flow.js';
+import {focusParentIds,addFocusChoice} from './task-hierarchy.js';
 import {getPlan,emptyPlan,period,clone,freezePlan} from './model.js';
 
 // Earlier task-based horizons remain in legacyPlan when their focus model changes.
@@ -26,12 +27,25 @@ export function weeklyTasks(state,day){
   const ids=new Set(weeklyItems(state,day).map(t=>t.id));
   return state.tasks.filter(t=>ids.has(t.id)&&isTaskPlannable(state,t));
 }
+export function draftTaskCandidates(state,p,ids){
+ const plan=state.plans[p.key];
+ if(plan?.snapshot)return [];
+ const chosen=new Set(plan?.selected),requested=new Set(ids);
+ const available=state.tasks.filter(t=>requested.has(t.id)&&!chosen.has(t.id)&&
+  (p.type==='week'?isWeeklyFocusEligible(state,t):isTaskPlannable(state,t)&&(p.type!=='day'||isDayEligible(state,p.start,t.id))));
+ const blocked=focusParentIds(state.tasks,[...chosen,...available.map(t=>t.id)]);
+ return available.filter(t=>!blocked.has(t.id)).map(t=>t.id);
+}
 export function selectJournalTask(state,p,id){
   if(['year','quarter'].includes(p.type))throw new Error('На год и квартал выбираются проекты, а не задачи.');
   const plan=journalPlan(state,p),t=state.tasks.find(t=>t.id===id);
   if(plan.snapshot||!t||!isTaskPlannable(state,t))return false;
-  if(p.type==='day'&&!plan.selected.includes(id)&&!isDayEligible(state,p.start,id))throw new Error('Выберите задачу недели, просроченную или новую задачу дня.');
-  plan.selected=plan.selected.includes(id)?plan.selected.filter(x=>x!==id):[...plan.selected,id];return true;
+  if(plan.selected.includes(id)){plan.selected=plan.selected.filter(x=>x!==id);return true;}
+  if(p.type==='week'&&!isWeeklyFocusEligible(state,t))return false;
+  if(p.type==='day'&&!isDayEligible(state,p.start,id))throw new Error('Выберите задачу недели, просроченную или новую задачу дня.');
+  const next=addFocusChoice(state.tasks,plan.selected,id);
+  if(!next)return false;
+  plan.selected=next;return true;
 }
 export function selectFocus(state,p,kind,id){
  if(!['year','quarter'].includes(p.type)||kind!=='project')return false;
@@ -41,7 +55,9 @@ export function selectFocus(state,p,kind,id){
  if(plan.focusProjects.includes(id)){plan.focusProjects=plan.focusProjects.filter(x=>x!==id);return true;}
  if(!isProjectAvailable(state,project)||p.type==='year'&&project.parentId)return false;
  if(p.type==='quarter'&&!quarterProjects(state,p).some(e=>e.id===id))return false;
- plan.focusProjects.push(id);return true;
+ const next=addFocusChoice(state.projects,plan.focusProjects,id,'parentId');
+ if(!next)return false;
+ plan.focusProjects=next;return true;
 }
 export function unfreezeJournal(state,p){
  const plan=journalPlan(state,p),saved=plan.snapshot;if(!saved)return false;
@@ -56,6 +72,11 @@ export function unfreezeJournal(state,p){
 }
 export function freezeJournal(state,p,at){
   const plan=journalPlan(state,p);
+  if(!plan.snapshot&&['day','week','quarter'].includes(p.type)){
+   const projects=p.type==='quarter',ids=projects?plan.focusProjects:plan.selected;
+   const blocked=focusParentIds(projects?state.projects:state.tasks,ids,projects?'parentId':'parentTaskId');
+   if(ids.some(id=>blocked.has(id)))throw new Error('В плане есть родительский и дочерний элементы. Уберите родительский перед фиксацией.');
+  }
   if(p.type==='quarter'&&!plan.snapshot){
     const eligible=new Set(quarterProjects(state,p).map(e=>e.id));
     if(plan.focusProjects.some(id=>!eligible.has(id)))throw new Error('Фокус года изменился. Уберите проекты вне годового фокуса или верните их в план года.');

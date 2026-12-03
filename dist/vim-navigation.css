@@ -10,18 +10,15 @@
 [data-vim-list] [data-task-menu-row][hidden] {
  display:none;
 }
-[data-vim-list] .is-vim-active {
- outline:2px solid var(--focus);outline-offset:-2px;
- scroll-margin:16px;
-}
-[data-vim-list] .is-vim-active:focus {
- outline:2px solid var(--accent-text);outline-offset:-2px;
+[data-vim-list] .is-vim-active {scroll-margin:16px}
+[data-vim-list] .is-vim-active:focus-visible {
+ outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px;
 }
 .vim-prefix-hint {
  position:fixed;z-index:900;bottom:16px;left:50%;transform:translateX(-50%);
  width:max-content;max-width:calc(100% - 24px);padding:8px 12px;border-radius:8px;
  border:1px solid var(--line);background:var(--surface);color:var(--ink);
- pointer-events:none;font-size:.85rem;
+ pointer-events:none;font-size:.85rem;display:flex;flex-wrap:wrap;gap:5px 12px;
 }
 .vim-commands {
  display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;align-items:baseline;
@@ -146,11 +143,13 @@ main[tabindex="-1"]:focus,
 .vim-commands dd {
  color:var(--text);line-height:1.35;
 }
-.vim-help kbd,.workspace-search-keys kbd {
+.vim-help kbd,.workspace-search-keys kbd,.vim-prefix-hint kbd {
  display:inline-grid;place-items:center;min-width:1.65em;padding:2px 6px;
  border:1px solid var(--accent-border);border-bottom-width:2px;border-radius:5px;
  background:var(--accent-soft);color:var(--accent-text);font:600 12px/1.3 monospace;
 }
+.vim-prefix-hint[hidden]{display:none}
+.vim-prefix-hint>span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .vim-key-separator {
  color:var(--muted);
 }

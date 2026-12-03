@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {normalizeState,projectPathDraft,saveProject} from '../dist/domain.js';
 import {workspaceSearchKey,workspaceSearchResults} from '../dist/workspace-search.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
-import {rangeSelection,readVimHelpButton,recoverActiveId,saveVimHelpButton,vimHelpHTML,vimKey,vimMenuKey,vimTaskTargets} from '../dist/vim-navigation.js';
+import {rangeSelection,readVimHelpButton,recoverActiveId,saveVimHelpButton,vimHelpHTML,vimKey,vimMenuKey,vimPrefixCommands,vimTaskTargets} from '../dist/vim-navigation.js';
 
 const key=(code,key,extra={})=>({code,key,...extra});
 
@@ -47,6 +47,13 @@ test('punctuation and the Normal prefix follow physical codes in every layout',(
  for(const extra of [{isComposing:true},{keyCode:229},{defaultPrevented:true},{ctrlKey:true},{altKey:true},{metaKey:true}]){
   assert.equal(vimKey(key('KeyM','m',extra)),undefined);
  }
+});
+
+test('the prefix hint shows only available shortcuts and keeps their key sequences',()=>{
+ assert.deepEqual(vimPrefixCommands('space'),[['Space e','Дерево проектов']]);
+ assert.ok(vimPrefixCommands('g').some(([keys])=>keys==='g w'));
+ assert.ok(!vimPrefixCommands('g').some(([keys])=>keys==='g g'));
+ assert.deepEqual(vimPrefixCommands('g',true).at(-1),['g g','Первая строка']);
 });
 
 test('active ID is kept on reorder and recovered next, then previous, when removed',()=>{

@@ -1,3 +1,4 @@
+import {installMcpPanel,isDesktopMcp,saveMcpPrefs} from './mcp-settings.js';
 import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
 import {defaults} from './codec.js';
@@ -36,7 +37,10 @@ const native={editDayField,
  openLink:url=>invoke('open_task_link',{url}),
  linkHtml:url=>invoke('task_link_html',{url}),
  get canWrite(){return connected&&!busy;},get state(){return engine.state;},get settings(){return settings;},save:state=>{if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();}};window.nativeSloy=native;
+const desktopMcp=isDesktopMcp(navigator);
+let mcpSettings;
 function paint(){
+ mcpSettings?.refresh();
  document.querySelectorAll('#native-vault-form button,#native-sync-form button,[data-native-rebuild],[data-native-recovery]').forEach(b=>b.disabled=busy);
  document.querySelectorAll('[data-native-sync]').forEach(b=>{b.disabled=busy||!connected;b.setAttribute('aria-label',synced?'Синхронизировано':'Синхронизировать');const icon=b.querySelector('.nav-symbol');if(icon&&b.dataset.synced!==String(synced)){icon.innerHTML=synced?syncDoneIcon:syncIcon;b.dataset.synced=String(synced);}});
  const syncButton=$('[data-native-sync-now]');
@@ -75,7 +79,10 @@ function updateSyncSettings(form){
  options.querySelectorAll('input,textarea').forEach(field=>field.disabled=!enabled);
 }
 function showSettingsTab(tab){
+ if(tab==='mcp'&&!desktopMcp)return;
  settingsTab=tab;
+ const mcp=$('#native-mcp-settings');
+ if(mcp)mcp.hidden=tab!=='mcp';
  $('#native-general-settings').hidden=tab!=='general';
  $('#native-settings').hidden=tab!=='storage';
  document.querySelectorAll('[data-native-settings-tab]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.nativeSettingsTab===tab)));
@@ -83,13 +90,17 @@ function showSettingsTab(tab){
 function installSettingsTabs(){
  if($('#native-settings'))return;
  const view=$('#settings-view'),heading=view.querySelector('.settings-heading');
- heading.insertAdjacentHTML('afterend','<nav class="native-settings-tabs" aria-label="Разделы настроек"><button type="button" data-native-settings-tab="general">Общие</button><button type="button" data-native-settings-tab="storage">Хранилище и синхронизация</button></nav>');
+ heading.insertAdjacentHTML('afterend',`<nav class="native-settings-tabs" aria-label="Разделы настроек"><button type="button" data-native-settings-tab="general">Общие</button><button type="button" data-native-settings-tab="storage">Хранилище и синхронизация</button>${desktopMcp?'<button type="button" data-native-settings-tab="mcp" aria-controls="native-mcp-settings">MCP</button>':''}</nav>`);
  const general=document.createElement('div'),storage=document.createElement('div');
  general.id='native-general-settings';
  storage.id='native-settings';
  for(const section of view.querySelectorAll(':scope > .settings-section'))general.append(section);
  storage.innerHTML=fields();
  view.append(general,storage);
+ if(desktopMcp){
+  const panel=document.createElement('div');panel.id='native-mcp-settings';panel.hidden=true;view.append(panel);
+  mcpSettings=installMcpPanel(panel,{storage:localStorage,getVault:()=>({path:settings.vaultPath,connected})});
+ }
  updateSyncSettings($('#native-sync-form'));
  showSettingsTab(connected?settingsTab:'storage');
 }
@@ -97,7 +108,11 @@ function decorate(){updateWorkspaceAvailability(document,lastContext?.page,{busy
 async function recovery(){const rows=await invoke('vault_recovery');const modal=$('#modal');$('#modal-content').innerHTML='<h2>Несохранённые изменения</h2><p>Эти копии хранятся локально вне Obsidian. Перед повторной попыткой сравните их с файлами хранилища.</p>'+rows.map(r=>`<details><summary>${esc(r.name)}</summary><textarea class="field" rows="7" readonly>${esc(r.text)}</textarea></details>`).join('')+(!rows.length?'<p>Сохранённых копий нет.</p>':'')+'<div class="native-actions"><button type="button" class="secondary-button" data-native-retry>Повторить запись</button><button type="button" class="secondary-button" data-native-reload>Перечитать хранилище, сохранив копии</button></div>';if(!modal.open)modal.showModal();}
 async function check({force=false,rebuild=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
 async function openVault(nextSettings,{force=true}={}){
+ const previousPath=settings.vaultPath;
  settings=await invoke('settings_save',{settings:nextSettings});
+ if(desktopMcp&&previousPath!==settings.vaultPath){
+  try{saveMcpPrefs(localStorage,settings.vaultPath,{enabled:false,allowCreate:false});}catch{/* Disabled by default for the new vault. */}
+ }
  connected=false;
  engine.settings={...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()};
  engine.requiresFull=true;

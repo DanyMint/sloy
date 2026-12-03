@@ -1,11 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {seedState,period,clone,validateBackup} from '../dist/model.js';
-import {selectFocus,freezeJournal,journalPlan,addJournalTask} from '../dist/journal.js';
-import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML} from '../dist/weekly-planning.js';
+import {selectFocus,freezeJournal,journalPlan,addJournalTask,selectJournalTask,unfreezeJournal} from '../dist/journal.js';
+import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML,planSourceButton,planRemoveButton} from '../dist/weekly-planning.js';
 import {WEEKLY_VIEW_KEY,readWeeklyView,saveWeeklyView} from '../dist/planning-preferences.js';
 import {saveProject,setProjectCompleted} from '../dist/domain.js';
 import {taskForm} from '../dist/pages.js';
+import {taskPlanOptions} from '../dist/task-commands.js';
 const day='2026-10-31';
 function fixture(){const s=seedState();s.plans={};const year=period('year',day),quarter=period('quarter',day);selectFocus(s,year,'project',s.projects[0].id);freezeJournal(s,year);selectFocus(s,quarter,'project',s.projects[0].id);freezeJournal(s,quarter);return s;}
 const taskMarkup=(s,ids=[],frozen=false)=>(tasks,options)=>weeklyTaskListHTML(s,tasks,{...options,selected:new Set(ids),frozen});
@@ -23,6 +24,20 @@ test('both views render the same task membership and never modify a fixed plan',
  assert.ok(grouped.includes('weekly-project'));assert.ok(!flat.includes('data-collapse-key'));assert.ok(flat.includes('Источник задач'));assert.ok(!flat.includes('data-action="select-task"'));assert.ok(!flat.includes('draggable="true"'));
  assert.deepEqual(s,before);assert.deepEqual(validateBackup(clone(s)),s);
 });
+test('planning sources use arrows instead of completion controls',()=>{
+ const s=fixture(),task=s.tasks[6],open=weeklyTaskListHTML(s,[task]);
+ assert.match(open,/data-planning-only-row/);
+ assert.match(open,/title="В план недели"><svg/);
+ assert.doesNotMatch(open,/toggle-done|task-check/);
+ assert.match(planSourceButton(task,'day'),/title="В план дня"><svg/);
+ const remove=planRemoveButton({...task,title:'<X>'});
+ assert.match(remove,/class="select-task plan-transfer".*data-action="select-task".*aria-label="Убрать из плана: &lt;X&gt;".*title="Убрать из плана"><svg[^>]*width="16" height="16"/);
+ assert.doesNotMatch(remove,/aria-pressed/);
+ const chosen=weeklyTaskListHTML(s,[task],{selected:new Set([task.id])});
+ assert.match(chosen,/aria-pressed="true" title="Убрать из плана недели">✓/);
+ assert.equal(planSourceButton({...task,cancelled:true},'day'),'');
+});
+
 test('flat scopes form a disjoint focus/outside partition; search and status filters apply to each',()=>{
  const s=fixture(),c=weeklyPlanningContext(s,day),focus=weeklySourcesHTML(c,taskMarkup(s),{view:'list',scope:'focus'}),outside=weeklySourcesHTML(c,taskMarkup(s),{view:'list',scope:'outside'});
  for(const t of s.tasks){assert.equal(focus.includes(t.title),t.projectId===s.projects[0].id);assert.equal(outside.includes(t.title),t.projectId!==s.projects[0].id);}
@@ -43,14 +58,14 @@ test('compact projects have one creation entry point, accessible context menu an
 test('weekly rows share task controls and keep the plan action separate',()=>{
  const s=fixture(),task={...s.tasks[6],title:'<img src=x>',recurrence:'weekly'};
  const html=weeklyTaskListHTML(s,[task],{selected:new Set([task.id]),flat:true,interaction:{drag:true}});
- for(const control of ['data-task-menu-trigger','data-drag-handle','data-action="toggle-done"','data-action="select-task"','data-action="edit-task"','data-action="open-project"','data-action="edit-repeat"','Еженедельно'])assert.ok(html.includes(control));
- assert.match(html,/data-action="select-task"[^>]*aria-pressed="true"/);
+ for(const control of ['data-task-menu-trigger','data-drop-parent','data-action="edit-task"','data-action="open-project"','data-action="edit-repeat"','Еженедельно'])assert.ok(html.includes(control));
+ assert.doesNotMatch(html,/data-action="select-task"/);
  assert.doesNotMatch(html,/<img/);assert.match(html,/&lt;img/);
  const frozen=weeklyTaskListHTML(s,[task],{frozen:true,interaction:{drag:true}});
  assert.doesNotMatch(frozen,/data-action="select-task"/);
  assert.match(frozen,/data-task-menu-trigger/);
  const historical=weeklyTaskListHTML(s,[{...task,cancelled:true}]);
- assert.doesNotMatch(historical,/data-action="select-task"|data-task-menu-trigger|data-drag-handle/);
+ assert.doesNotMatch(historical,/data-action="select-task"|data-task-menu-trigger|data-drop-parent/);
 });
 
 test('weekly sources apply project list order within each project',()=>{
@@ -61,4 +76,60 @@ test('weekly sources apply project list order within each project',()=>{
  const html=weeklyTaskListHTML(s,[first,other,second]);
  assert.ok(html.indexOf(second.title)<html.indexOf(other.title));
  assert.ok(html.indexOf(other.title)<html.indexOf(first.title));
+});
+
+test('weekly source lists and filters exclude all recurring tasks without rewriting the plan',()=>{
+ const s=fixture(),projectId=s.projects[0].id,oneOff={...s.tasks[0],id:'once',title:'Разовая задача',projectId,recurrence:'none',done:false};
+ const repeats=['daily','weekdays','weekly','monthly','yearly','custom'].map(recurrence=>({...oneOff,id:recurrence,title:'Повтор '+recurrence,recurrence}));
+ s.tasks.push(oneOff,...repeats);
+ const week=period('week',day);
+ for(const t of repeats){
+  assert.equal(addJournalTask(s,week,t.id),false);
+  assert.equal(selectJournalTask(s,week,t.id),false);
+  assert.equal(planSourceButton(t,'week'),'');
+  assert.match(planSourceButton(t,'day'),/В план дня/);
+ }
+ assert.deepEqual(taskPlanOptions(s,[oneOff,...repeats],day).find(option=>option.id==='week').ids,[oneOff.id]);
+ const c=weeklyPlanningContext(s,day,{search:'Повтор',filter:'open'});
+ assert.equal(c.groups.flatMap(g=>g.tasks).length,0);
+ assert.deepEqual(c.outside,[]);
+ assert.deepEqual(c.flatTasks,[]);
+ assert.equal(c.total,s.tasks.filter(t=>t.recurrence==='none').length);
+ assert.deepEqual(s.plans[week.key].selected,[]);
+ // Previously planned repeats may still be removed without rewriting history.
+ s.plans[week.key].selected.push(repeats[0].id);
+ const before=clone(s.plans[week.key]);
+ assert.deepEqual(weeklyPlanningContext(s,day,{filter:'selected',selected:before.selected}).flatTasks,[]);
+ assert.deepEqual(s.plans[week.key],before);
+ assert.equal(selectJournalTask(s,week,repeats[0].id),true);
+ assert.deepEqual(s.plans[week.key].selected,[]);
+ const context=weeklyPlanningContext(s,day);
+ for(const view of ['groups','list']){
+  for(const scope of ['all','focus','outside']){
+   const html=weeklySourcesHTML(context,taskMarkup(s),{view,scope});
+   for(const t of repeats)assert.ok(!html.includes(t.title));
+  }
+ }
+ const focus=weeklySourcesHTML(context,taskMarkup(s),{view:'list',scope:'focus'});
+ assert.match(focus,/Разовая задача/);
+ assert.doesNotMatch(focus,/Повтор (daily|weekdays|weekly|monthly|yearly|custom)/);
+});
+
+test('weekly drafting moves selected tasks out of both picker views and restores them on removal',()=>{
+ const s=fixture(),week=period('week',day),task=s.tasks[0],outside=s.tasks.find(t=>t.projectId!==task.projectId);
+ for(const t of [task,outside])assert.equal(addJournalTask(s,week,t.id),true);
+ const draft=weeklyPlanningContext(s,day);
+ assert.ok(!draft.groups.flatMap(g=>g.tasks).some(t=>t.id===task.id));
+ assert.ok(!draft.outside.some(t=>t.id===outside.id));
+ for(const view of ['groups','list']){
+  const html=weeklySourcesHTML(draft,taskMarkup(s),{view});
+  assert.ok(!html.includes(task.title)&&!html.includes(outside.title));
+ }
+ for(const t of [task,outside])assert.equal(selectJournalTask(s,week,t.id),true);
+ assert.ok([task,outside].every(t=>weeklyPlanningContext(s,day).flatTasks.includes(t)));
+ for(const t of [task,outside])addJournalTask(s,week,t.id);
+ freezeJournal(s,week);
+ assert.ok([task,outside].every(t=>weeklyPlanningContext(s,day,{filter:'selected'}).flatTasks.includes(t)));
+ unfreezeJournal(s,week);
+ assert.ok([task,outside].every(t=>!weeklyPlanningContext(s,day).flatTasks.includes(t)));
 });

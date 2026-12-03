@@ -67,10 +67,6 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
  .scope-actions .primary-button,.scope-actions .secondary-button{min-height:44px}
 }
 
-/* Preferences stay on their own page at every screen width. */
-.sidebar-system .system-settings-button{justify-content:flex-start;gap:9px;width:100%;height:38px;margin:0 0 6px;padding:0 8px;font-size:10px}
-@media(min-width:681px){html[data-sidebar="compact"] #sidebar .system-settings-button{width:44px;justify-content:center;padding:0}}
-
 /* Approved graffiti wordmark; the compact rail uses its matching S mark. */
 .sidebar-head .brand{display:flex;justify-content:center;padding:0;gap:0}
 .sidebar-head .brand .brand-wordmark{display:block;width:168px;max-width:100%;height:auto;stroke:none;flex-shrink:0}
@@ -98,42 +94,25 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
 [data-swipe-task].swipe-ready::before{content:'✓ Готово';background:#23834f;color:#fff;font-size:12px;white-space:nowrap}
 
 /* A stable planning workspace: lists scroll, headings and actions stay visible. */
-#planner-view .board,#planner-view .quarter-board{--planning-height:clamp(560px,calc(100dvh - 120px),720px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:stretch;height:var(--planning-height)}
+#planner-view .board{--planning-height:clamp(560px,calc(100dvh - 120px),720px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:stretch;height:var(--planning-height)}
 #planner-view .board>.live-panel{order:1}
 #planner-view .board>.plan-panel{order:2}
 #planner-view .board.is-fixed-day{grid-template-columns:minmax(0,1fr)}
-#planner-view .board>.panel,.quarter-board>.panel{height:100%;min-height:0;display:flex;flex-direction:column;grid-column:auto;grid-row:auto}
+#planner-view .board>.panel{height:100%;min-height:0;display:flex;flex-direction:column;grid-column:auto;grid-row:auto}
 #plan-content{display:flex;flex-direction:column;min-height:0;height:100%}
-#plan-content>.panel-header,#plan-content>.focus-block,#plan-content>.plan-list-label,#plan-content>.plan-footer,.live-panel>.panel-header,.live-panel>.task-tools,.live-panel>.live-footer,.quarter-board .panel-header,.quarter-board .focus-block,.quarter-board .plan-footer{flex-shrink:0}
-#plan-content>.focus-block textarea,.quarter-plan-panel .focus-block textarea{max-height:86px}
-#planner-view .plan-task-list,#planner-view .live-panel #task-list,.quarter-catalog-scroll,.quarter-focus-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
-#planner-view .plan-task-list:focus-visible,.quarter-catalog-scroll:focus-visible,.quarter-focus-scroll:focus-visible{outline:2px solid var(--accent-border);outline-offset:-2px}
-.quarter-board{margin-top:24px}
-.quarter-catalog-panel>.panel-header .text-button{font-size:10px;white-space:nowrap}
-.quarter-branch{margin:0 20px 15px;border-bottom:1px solid var(--line);padding-bottom:10px}
-.quarter-parent{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px}
-.quarter-parent>div{min-width:0}
-.quarter-parent strong{font-size:12px;font-weight:550;overflow-wrap:anywhere}
-.quarter-parent small{font-size:10px;color:var(--secondary);margin:5px 0}
-.quarter-children{margin-left:16px;padding-left:12px;border-left:1px solid var(--line)}
-.quarter-children .focus-entity{padding:10px 4px}
-.quarter-child-context{font-size:11px;color:var(--secondary);display:flex;align-items:center;gap:8px;padding:9px 4px}
-.quarter-focus-scroll{padding:0 18px 14px}
-.quarter-focus-scroll .focus-entity{margin-bottom:8px}
-.quarter-focus-scroll .focus-fixed-mark{display:none}
-.quarter-focus-warning{font-size:11px;line-height:1.7;color:var(--accent-text);padding:0 10px}
+#plan-content>.panel-header,#plan-content>.focus-block,#plan-content>.plan-list-label,#plan-content>.plan-footer,.live-panel>.panel-header,.live-panel>.task-tools,.live-panel>.live-footer{flex-shrink:0}
+#plan-content>.focus-block textarea{max-height:86px}
+#planner-view .plan-task-list,#planner-view .live-panel #task-list{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
+#planner-view .plan-task-list:focus-visible{outline:2px solid var(--accent-border);outline-offset:-2px}
 @media(max-width:900px){
- #planner-view .board,#planner-view .quarter-board{height:auto;grid-template-columns:minmax(0,1fr);gap:18px}
- #planner-view .board>.panel,.quarter-board>.panel{height:clamp(480px,75dvh,640px);width:100%}
- .quarter-board .panel-header{flex-wrap:wrap;gap:12px}
- .quarter-branch{margin-left:16px;margin-right:16px}
- .quarter-focus-scroll{padding-left:12px;padding-right:12px}
+ #planner-view .board{height:auto;grid-template-columns:minmax(0,1fr);gap:18px}
+ #planner-view .board>.panel{height:clamp(480px,75dvh,640px);width:100%}
 }
 
 /* On touch screens, let the page scroll through every planning panel. */
 @media(max-width:680px),(max-width:900px) and (pointer:coarse){
- #planner-view .board>.panel,.quarter-board>.panel,#plan-content{height:auto}
- #planner-view .plan-task-list,#planner-view .live-panel #task-list,.quarter-catalog-scroll,.quarter-focus-scroll{
+ #planner-view .board>.panel,#plan-content{height:auto}
+ #planner-view .plan-task-list,#planner-view .live-panel #task-list{
   flex:none;max-height:none;overflow:visible;overscroll-behavior-y:auto
  }
 }
@@ -176,6 +155,11 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
 .task-filter-menu>summary{display:none;list-style:none}
 .task-filter-menu>summary::-webkit-details-marker,.weekly-project-menu>summary::-webkit-details-marker{display:none}
 .weekly-filter-label{display:none}
+#planner-view[data-view="day"] .task-tools{flex-wrap:nowrap}
+#planner-view[data-view="day"] .task-tools .search-wrap{min-width:0}
+.task-tools #task-filter{box-sizing:border-box;padding-inline:11px 34px}
+#planner-view[data-view="day"] #task-filter{width:12.5em;max-width:none;font-size:11px}
+@media(pointer:coarse){#planner-view[data-view="day"] #task-filter{min-height:44px}}
 #planner-view[data-view="week"] .live-panel .panel-header .count{display:none}
 #planner-view[data-view="week"] .task-tools{flex-wrap:nowrap;gap:10px}
 #planner-view[data-view="week"] .task-tools .search-wrap{flex:1;min-width:0}

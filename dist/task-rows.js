@@ -1,7 +1,6 @@
 import {taskSwipeAttrs} from './task-swipe.js';
 import {today,dateOf} from './model.js';
 import {compareTaskListOrder,isTaskActive,projectLabel} from './domain.js';
-import {dragHandleHTML} from './drag-drop.js';
 import {plannedDatesByTask} from './day-flow.js';
 import {recurrenceLabel} from './recurrence.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -29,18 +28,18 @@ export function taskRowRenderer(state){
  const dates=plannedDatesByTask(state),day=today();
  return (task,options)=>flowTaskHTML(state,task,dates.get(task.id)||[],day,options);
 }
-function flowTaskHTML(state,t,dates,day,{readonly=false,history=isHistoricalTask(t),branch=null,menu=false,title=t.title,meta,estimate,project,extraMeta='',action=''}={}){
+function flowTaskHTML(state,t,dates,day,{readonly=false,history=isHistoricalTask(t),branch=null,menu=false,title=t.title,meta,estimate,project,extraMeta='',action='',planningOnly=false}={}){
  readonly||=history||!isTaskActive(state,t);
  const drag=branch&&branch.drag!==false&&!readonly?`data-drop-parent="${esc(t.id)}" data-task-parent="${esc(t.parentTaskId)}"`:'';
- const grip=drag?dragHandleHTML():'';
  const checkDisabled=readonly||t.cancelled||t.someday;
  const activate=t.someday?`<span class="task-status someday">Когда-нибудь</span>${readonly?'':`<button class="text-button" ${attrs('activate-task',t.id)}>В работу</button>`}`:'';
- const menuButton=menu&&!readonly?'<button type="button" class="task-menu-trigger" data-task-menu-trigger aria-label="Ещё" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" aria-expanded="false">⋯</button>':'';
+ const menuButton=menu&&!readonly?'<button type="button" class="task-menu-trigger" data-task-menu-trigger aria-label="Ещё" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>':'';
  const repeat=t.recurrence!=='none'?`<button ${readonly?'disabled':''} class="repeat-config-button" ${attrs('edit-repeat',t.id)} aria-label="Настроить повторение: ${esc(t.title)}"><span>${esc(recurrenceLabel(t))}${t.repeatFrom==='due'&&t.due?' · '+weekday.format(dateOf(t.due)):''}</span> ⇄</button>`:'';
- return `<div class="flow-task ${t.done?'is-done':''} ${history?'is-history':''} ${branch?.selected&&!readonly?'is-task-selected':''}" ${drag} data-task-id="${esc(t.id)}" ${menuButton?'data-task-menu-row tabindex="-1"':''} ${readonly?'':taskSwipeAttrs(state,t)}>${grip}
- <button class="task-check ${t.done?'checked':''}" ${attrs('toggle-done',t.id)} aria-label="${t.done?'Вернуть в работу':'Завершить'}: ${esc(t.title)}" aria-pressed="${t.done}" ${checkDisabled?'disabled':''}>${t.done?'✓':t.cancelled||t.skipped?'−':''}</button>
+ const actions=activate+action+(branch?.toggle||'')+menuButton+repeat;
+ return `<div class="flow-task task-list-row ${t.done?'is-done':''} ${history?'is-history':''} ${branch?.selected&&!readonly?'is-task-selected':''}" ${drag} data-task-id="${esc(t.id)}" ${menuButton?'data-task-menu-row tabindex="-1"':''} ${planningOnly?'data-planning-only-row':''} ${readonly||planningOnly?'':taskSwipeAttrs(state,t)}>
+ ${planningOnly?'':`<button class="task-check ${t.done?'checked':''}" ${attrs('toggle-done',t.id)} aria-label="${t.done?'Вернуть в работу':'Завершить'}: ${esc(t.title)}" aria-pressed="${t.done}" ${checkDisabled?'disabled':''}>${t.done?'✓':t.cancelled||t.skipped?'−':''}</button>`}
  <div class="flow-task-body"><button class="task-title ${t.done?'completed':''}" ${attrs('edit-task',t.id)} ${readonly?'disabled':''}>${esc(title)}</button>${meta??taskMeta(state,t,{dates,day,estimate,project,extraMeta})}</div>
- ${activate}${action}${branch?.toggle||''}${menuButton}${repeat}</div>`;
+ ${actions?`<div class="task-row-actions">${actions}</div>`:''}</div>`;
 }
 export function taskBranches(state,visibleTasks,{selection=new Set(),modes=new Map(),drag=false,vim=true,options=()=>({}),renderRow}={}){
  const rowHTML=renderRow||taskRowRenderer(state);

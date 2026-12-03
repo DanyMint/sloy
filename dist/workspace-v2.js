@@ -2,7 +2,6 @@ import {entityIcon} from './entity-icons.js';
 import {habitGoalMet,habitStreaks} from './habit-streaks.js';
 import {period,addDays,today,dateOf} from './model.js';
 import {projectLabel,projectArea,isProjectArchived,isProjectCompleted,isTaskActive,compareTaskListOrder} from './domain.js';
-import {dragHandleHTML} from './drag-drop.js';
 import {overdueTasks} from './day-flow.js';
 import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder} from './task-rows.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
@@ -14,9 +13,9 @@ export function sidebarTreeHTML(state,{page,entityId,expanded,drag=false}){
  const item=(kind,e,children='')=>{
   const key=kind+':'+e.id,open=expanded[key]??kind==='area',active=entityId===e.id&&page===(kind==='area'?'areas':'projects');
   const completed=kind==='project'&&isProjectCompleted(state,e);
-  const grip=drag?(e.id==='__inbox'||completed?'<span class="space-tree-grip-spacer" aria-hidden="true"></span>':dragHandleHTML()):'';
+  const draggable=drag&&e.id!=='__inbox'&&!completed;
   const disclosure=children?`<button class="space-tree-toggle" data-action="tree-toggle" data-key="${esc(key)}" aria-label="${open?'Свернуть':'Развернуть'} ${esc(e.name)}" aria-expanded="${open}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>`:'<span class="space-tree-spacer"></span>';
-  return `<li class="space-tree-item ${active?'active':''}"><div class="space-tree-row">${grip}${disclosure}<button class="space-tree-title" data-tree-open="${kind}" data-id="${esc(e.id)}" data-key="${esc(key)}" data-has-children="${!!children}" title="${esc(e.name)}" ${active?'aria-current="page"':''}><span class="space-tree-symbol">${entityIcon(e,kind)}</span><span class="space-tree-name">${esc(e.name)}${completed?'<span class="tree-project-done" title="Проект завершён">✓</span>':''}</span></button></div>${children?`<ul ${open?'':'hidden'}>${children}</ul>`:''}</li>`;
+  return `<li class="space-tree-item ${active?'active':''}"><div class="space-tree-row"${draggable?' data-drag-entity':''}>${disclosure}<button class="space-tree-title" data-tree-open="${kind}" data-id="${esc(e.id)}" data-key="${esc(key)}" data-has-children="${!!children}" title="${esc(e.name)}" ${active?'aria-current="page"':''}><span class="space-tree-symbol">${entityIcon(e,kind)}</span><span class="space-tree-name">${esc(e.name)}${completed?'<span class="tree-project-done" title="Проект завершён">✓</span>':''}</span></button></div>${children?`<ul ${open?'':'hidden'}>${children}</ul>`:''}</li>`;
  };
  const projectChildren=new Map(),areaProjects=new Map();
  let archivedCount=0;
@@ -58,8 +57,9 @@ export function scopeHTML(state,{page,entityId,layout='table',desktopTasks=null,
  const header=`<div class="scope-heading"><div>${isProject&&entity.parentId?`<div class="scope-path">${esc(parent?.name||'')}</div>`:''}<h1>${entityIcon(entity,isProject?'project':'area')}${esc(name)}</h1></div><div class="scope-actions">${archived?'<span class="badge">В архиве</span>':closed?`<span class="badge frozen">Завершён</span><button class="secondary-button" ${attrs('reopen-project',parent?.completedAt?parent.id:id)}>${parent?.completedAt?'Открыть родительский проект':'Открыть снова'}</button>`:`${isProject?taskViewToggle(layout):''}${isProject?`<button class="text-button" data-action="complete-project" data-id="${esc(id)}">Завершить</button>`:''}${entity?`<button class="secondary-button" data-action="edit-${isProject?'project':'area'}" data-id="${esc(id)}">Изменить</button>`:''}<button class="primary-button" data-action="new-task" ${linkAttrs}>+ Задача</button>`}</div></div>`;
  const childCards=projects.length?projects.map(p=>{
   const childArchived=isProjectArchived(state,p),childClosed=isProjectCompleted(state,p);
-  const acceptsTasks=drag&&isProject&&!archived&&!closed&&!childArchived&&!childClosed&&layout!=='kanban';
-  return `<button class="scope-project" data-action="open-project" data-id="${esc(p.id)}"${acceptsTasks?' data-drop-task-project':''}><span>${entityIcon(p,'project')}${esc(p.name)}${childArchived?' · архив':childClosed?' · завершён':''}</span>${acceptsTasks?'<span class="task-drop-hint" aria-hidden="true">Отпустите, чтобы перенести задачу</span>':''}<span aria-hidden="true">›</span></button>`;
+  const draggable=drag&&!archived&&!closed&&!childArchived&&!childClosed;
+  const acceptsTasks=draggable&&isProject&&layout!=='kanban';
+  return `<button class="scope-project" data-action="open-project" data-id="${esc(p.id)}"${draggable?' data-project-drag-target data-drag-entity':''}${acceptsTasks?' data-drop-task-project':''}><span>${entityIcon(p,'project')}${esc(p.name)}${childArchived?' · архив':childClosed?' · завершён':''}</span>${acceptsTasks?'<span class="task-drop-hint" aria-hidden="true">Отпустите, чтобы перенести задачу</span>':''}<span aria-hidden="true">›</span></button>`;
  }).join(''):'<p class="flow-empty">Пока нет проектов.</p>';
  const renderRow=taskRowRenderer(state);
  if(archived)return header+`<p class="project-archive-notice">Проект в архиве. Задачи и снимки планов сохранены; новые повторения приостановлены.</p><div class="archived-project-actions"><button class="primary-button" ${attrs('restore-project',parent?.archived?parent.id:id)}>${parent?.archived?'Восстановить родительский проект':'Восстановить проект'}</button><button class="secondary-button" data-action="project-archive">Архив проектов</button><button class="danger-button" ${attrs('delete-project',id)}>Удалить проект</button></div>`+section('archive:'+id+':tasks','Задачи проекта',direct.map(t=>renderRow(t,{readonly:true})).join('')||'<p class="flow-empty">Пока нет задач.</p>',direct.length)+(projects.length?section('archive:'+id+':children','Подпроекты',childCards,projects.length):'');

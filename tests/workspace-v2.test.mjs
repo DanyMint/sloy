@@ -77,17 +77,17 @@ test('task selection surface wraps desktop lists and leaves touch lists and Kanb
  assert.doesNotMatch(scopeHTML(state,{...context,desktopTasks,layout:'kanban'}),/data-task-selection|data-drop-parent/);
 });
 
-test('desktop lists expose both task status targets and keep a handle on deferred tasks',()=>{
+test('desktop lists expose both task status targets and keep deferred tasks draggable by the row',()=>{
  const state=empty(),area=state.areas[0],task=state.tasks[0];
  Object.assign(task,{areaId:area.id,projectId:null,parentTaskId:null,recurrence:'none'});
  state.tasks=[task];
  const context={page:'areas',entityId:area.id};
  const desktopTasks={selection:new Set(),modes:new Map()};
  const before=scopeHTML(state,{...context,desktopTasks});
- assert.match(before,/class="drag-grip" data-drag-handle/);
+ assert.match(before,/data-drop-parent="[^"]+"/);
  assert.match(before,/data-drop-task-status="someday" open><summary>Когда-нибудь <span class="count">0<\/span>/);
  assert.match(before,/data-drop-task-status="todo" open><summary>Самостоятельные задачи/);
- assert.doesNotMatch(scopeHTML(state,context),/data-drop-task-status|data-drag-handle/);
+ assert.doesNotMatch(scopeHTML(state,context),/data-drop-task-status|data-drop-parent/);
  assert.equal(canDeferStandaloneTask(state,task),true);
  for(const fields of [{parentTaskId:'parent'},{recurrence:'daily'},{done:true},{cancelled:true},{archived:true},{skipped:true}]){
   assert.equal(canDeferStandaloneTask(state,{...task,...fields}),false);
@@ -99,7 +99,7 @@ test('desktop lists expose both task status targets and keep a handle on deferre
  assert.match(after,/Самостоятельные задачи <span class="count">0<\/span>/);
  assert.match(after,/data-drop-task-status="someday" open><summary>Когда-нибудь <span class="count">1<\/span>/);
  assert.match(after,/data-action="activate-task"/);
- assert.match(after,/class="drag-grip" data-drag-handle/);
+ assert.match(after,/data-drop-parent="[^"]+"/);
 });
 
 test('desktop task lists expose individual open subprojects as drop targets',()=>{
@@ -112,8 +112,8 @@ test('desktop task lists expose individual open subprojects as drop targets',()=
  const zone={page:'areas',entityId:area.id};
  const project={page:'projects',entityId:root.id};
  const desktop=context=>scopeHTML(state,{...context,drag:true});
- assert.match(desktop(project),/data-action="open-project" data-id="child" data-drop-task-project/);
- assert.doesNotMatch(desktop(project),/data-id="closed" data-drop-task-project|data-drop-project-kind/);
+ assert.match(desktop(project),/data-action="open-project" data-id="child" data-project-drag-target data-drag-entity data-drop-task-project/);
+ assert.doesNotMatch(desktop(project),/data-id="closed" data-project-drag-target/);
  assert.doesNotMatch(desktop(inbox),/data-drop-task-project|data-drop-project-kind/);
  assert.doesNotMatch(desktop(zone),/data-drop-task-project|data-drop-project-kind/);
  assert.doesNotMatch(desktop({...project,layout:'kanban'}),/data-drop-task-project/);
@@ -159,7 +159,8 @@ test('today and overdue lists use the same task controls as project lists',()=>{
  due.due=addDays(day,-1);
  state.tasks=[task,child,extra,due];
  const p=period('day',day),plan=journalPlan(state,p);
- plan.direct=[task.id,child.id];addDayTask(state,day,task.id);addDayTask(state,day,child.id);freezeJournal(state,p);
+ // Old snapshots may include both rows and must still display their hierarchy.
+ plan.direct=[task.id,child.id];plan.selected=[task.id,child.id];freezePlan(state,p);
  addOverplan(state,day,extra.id);
  const interaction={drag:true,selection:new Set([child.id]),modes:new Map()};
  const todayView=todayHTML(state,interaction);

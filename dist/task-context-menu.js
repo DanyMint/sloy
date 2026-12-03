@@ -1,15 +1,8 @@
 const rowSelector='main [data-task-menu-row]';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
-const pinKey='sloy-task-menu-pins';
 
-export function orderTaskCommands(commands,pins){
- return [...commands.filter(command=>pins.includes(command.id)).sort((a,b)=>pins.indexOf(a.id)-pins.indexOf(b.id)),
-  ...commands.filter(command=>!pins.includes(command.id))];
-}
-
-export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen}){
- let active=null,pins={};
- try{const saved=JSON.parse(localStorage.getItem(pinKey));for(const kind of ['single','group'])if(Array.isArray(saved?.[kind]))pins[kind]=saved[kind];}catch{}
+export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen,onEscape}){
+ let active=null;
  const close=(focus=true)=>{
   if(!active)return;
   const {popup,context,trigger}=active;
@@ -30,55 +23,40 @@ export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen}){
   popup.setAttribute('role','menu');
   popup.setAttribute('aria-label',title);
   trigger?.setAttribute('aria-expanded','true');
-  active={popup,context,trigger};
+  const pointer=event.type==='contextmenu'?event.button===2:event.type==='click'&&event.detail>0;
+  active={popup,context,trigger,pointer};
   onOpen?.();
-  let configuring=false;
-  function draw(focusId){
-   popup.replaceChildren();
+  if(kind==='group'){
    const heading=document.createElement('div');
    heading.className='task-menu-heading';
-   heading.textContent=configuring?'Закрепить команды':title;
+   heading.textContent=title;
    popup.append(heading);
-   const pinned=pins[kind]||[];
-   const append=(id,label,run,checked,key)=>{
-    const button=document.createElement('button');
-    button.type='button';
-    button.tabIndex=-1;
-    button.dataset.command=id;
-    button.setAttribute('role',checked===undefined?'menuitem':'menuitemcheckbox');
-    if(checked!==undefined)button.setAttribute('aria-checked',String(checked));
-    button.textContent=label;
-    if(key){
-     const kbd=document.createElement('kbd');
-     kbd.textContent=key;button.append(kbd);
-    }
-    button.addEventListener('click',run);
-    popup.append(button);
-   };
-   for(const command of orderTaskCommands(commands,pinned)){
-    if(configuring&&command.pinnable===false)continue;
-    const checked=pinned.includes(command.id);
-    append(command.id,configuring?(checked?'✓  ':'＋  ')+command.label:command.label,()=>{
-     if(!configuring){close(false);execute(command,context);return;}
-     pins[kind]=checked?pinned.filter(id=>id!==command.id):[...pinned,command.id];
-     try{localStorage.setItem(pinKey,JSON.stringify(pins));}catch{}
-     draw(command.id);
-    },configuring?checked:undefined,!configuring&&shortcut?.(command,context));
+  }
+  for(const command of commands){
+   const button=document.createElement('button');
+   button.type='button';
+   button.tabIndex=-1;
+   button.dataset.command=command.id;
+   button.setAttribute('role','menuitem');
+   button.textContent=command.label;
+   const key=shortcut?.(command,context);
+   if(key){
+    const kbd=document.createElement('kbd');
+    kbd.textContent=key;button.append(kbd);
    }
-   append('configure',configuring?'Готово':'Настроить меню',()=>{configuring=!configuring;draw(configuring?undefined:'configure');});
-   const viewport=window.visualViewport,left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0;
-   const width=viewport?.width||innerWidth,height=viewport?.height||innerHeight;
-   popup.style.maxWidth=Math.max(0,width-16)+'px';
-   popup.style.maxHeight=Math.max(0,height-16)+'px';
-   const bounds=origin.getBoundingClientRect(),x=point?.x??bounds.left,y=point?.y??bounds.bottom;
-   popup.style.left=Math.max(left+8,Math.min(x,left+width-popup.offsetWidth-8))+'px';
-   popup.style.top=Math.max(top+8,Math.min(y,top+height-popup.offsetHeight-8))+'px';
-   const buttons=[...popup.querySelectorAll('button')];
-   (buttons.find(button=>button.dataset.command===focusId)||buttons[0])?.focus();
+   button.addEventListener('click',()=>{close(false);execute(command,context);});
+   popup.append(button);
   }
   event.preventDefault();
   document.body.append(popup);
-  draw();
+  const viewport=window.visualViewport,left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0;
+  const width=viewport?.width||innerWidth,height=viewport?.height||innerHeight;
+  popup.style.maxWidth=Math.max(0,width-16)+'px';
+  popup.style.maxHeight=Math.max(0,height-16)+'px';
+  const bounds=origin.getBoundingClientRect(),x=point?.x??bounds.left,y=point?.y??bounds.bottom;
+  popup.style.left=Math.max(left+8,Math.min(x,left+width-popup.offsetWidth-8))+'px';
+  popup.style.top=Math.max(top+8,Math.min(y,top+height-popup.offsetHeight-8))+'px';
+  popup.querySelector('button')?.focus();
  }
  document.addEventListener('contextmenu',event=>{
   const row=event.target.closest(rowSelector);
@@ -97,8 +75,13 @@ export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen}){
  document.addEventListener('keydown',event=>{
   if(active){
    const buttons=[...active.popup.querySelectorAll('button')],index=buttons.indexOf(document.activeElement);
-   if(event.key==='Escape'||event.key==='Tab'){
-    if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();}
+   if(event.key==='Escape'){
+    event.preventDefault();event.stopImmediatePropagation();
+    const {context,pointer}=active;
+    close(false);
+    if(onEscape)onEscape(context,{pointer});
+    else restore(context);
+   }else if(event.key==='Tab'){
     close();
    }else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
     event.preventDefault();

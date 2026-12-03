@@ -5,7 +5,6 @@ import {clone,period} from '../dist/model.js';
 import {freezeJournal} from '../dist/journal.js';
 import {createUndoHistory} from '../dist/undo-history.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
-import {orderTaskCommands} from '../dist/task-context-menu.js';
 import {taskMenuTargets,completionTargets,completeTasks,deleteTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
 
 const day='2026-11-27';
@@ -30,9 +29,9 @@ test('list rows expose a touch trigger and escape task titles',()=>{
  assert.doesNotMatch(html,/data-drop-parent/);
 });
 
-test('pins reorder only available commands using stable IDs',()=>{
- const commands=[{id:'open'},{id:'move'},{id:'plan'}];
- assert.deepEqual(orderTaskCommands(commands,['absent','plan','move']).map(item=>item.id),['plan','move','open']);
+test('task row actions keep the subtask counter and context trigger together',()=>{
+ const html=scopeHTML(fixture(),{page:'projects',entityId:'project',desktopTasks:{selection:new Set(),modes:new Map()}});
+ assert.match(html,/<div class="task-row-actions"><button class="scope-subtask-toggle"[^>]*>[^]*?<button[^>]*data-task-menu-trigger/);
 });
 
 test('deleting selected tasks preserves unselected descendants and frozen plan snapshots',()=>{

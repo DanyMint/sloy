@@ -1,7 +1,7 @@
 import {taskAncestors} from './task-hierarchy.js';
 import {compareTaskListOrder,isTaskActive,isTaskPlannable,setTaskParent,setTaskStatus} from './domain.js';
-import {addOverplan,isDayEligible} from './day-flow.js';
-import {addJournalTask} from './journal.js';
+import {addOverplan} from './day-flow.js';
+import {addJournalTask,draftTaskCandidates} from './journal.js';
 import {clone,period} from './model.js';
 
 export function taskMenuTargets(id,selection){
@@ -38,13 +38,13 @@ export function deleteTasks(state,ids){
 }
 
 export function taskPlanOptions(state,tasks,day){
- const week=period('week',day),daily=period('day',day),weekPlan=state.plans[week.key],dayPlan=state.plans[daily.key];
+ const week=period('week',day),daily=period('day',day),dayPlan=state.plans[daily.key];
  const eligible=tasks.filter(task=>isTaskPlannable(state,task));
  return [
-  {id:'week',period:week,ids:weekPlan?.snapshot?[]:eligible.filter(task=>!weekPlan?.selected.includes(task.id)).map(task=>task.id)},
-  {id:dayPlan?.snapshot?'overplan':'day',period:daily,ids:eligible.filter(task=>dayPlan?.snapshot?
-   !dayPlan.snapshot.items.some(item=>item.id===task.id)&&!dayPlan.overplan?.includes(task.id):
-   !dayPlan?.selected.includes(task.id)&&isDayEligible(state,day,task.id)).map(task=>task.id)}
+  {id:'week',period:week,ids:draftTaskCandidates(state,week,eligible.map(t=>t.id))},
+  {id:dayPlan?.snapshot?'overplan':'day',period:daily,ids:dayPlan?.snapshot?eligible.filter(task=>
+   !dayPlan.snapshot.items.some(item=>item.id===task.id)&&!dayPlan.overplan?.includes(task.id)).map(task=>task.id):
+   draftTaskCandidates(state,daily,eligible.map(t=>t.id))}
  ].filter(option=>option.ids.length);
 }
 

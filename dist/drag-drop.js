@@ -1,12 +1,13 @@
-export function dragHandleHTML(native=false){
- return `<span class="drag-grip" data-drag-handle${native?' draggable="true"':''} aria-hidden="true">⠿</span>`;
-}
-
 // The + buttons and column selects remain keyboard/touch alternatives.
 export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,orderableSiblings,describeParentDrop,scopeSelection,onScopeSelect,onError}){
- let drag=null,highlight=null,highlightPosition=null;
+ let drag=null,highlight=null,highlightPosition=null,nativeStart=null;
+ const excluded='input,select,textarea,label,a,summary,[contenteditable],[role="button"]';
+ const blocked=(element,allowed)=>element.closest(excluded)||
+  !!element.closest('button')&&!element.closest('button:is('+allowed+')');
  const sidebarRow=element=>element.closest('#sidebar-tree .space-tree-row,#zones-tree .space-tree-row');
  const treeEntity=row=>row.querySelector('[data-tree-open]').dataset;
+ const entityFrom=row=>row.hasAttribute('data-project-drag-target')?
+  {treeOpen:'project',id:row.dataset.id}:treeEntity(row);
  const verticalFraction=(event,target)=>{
   const bounds=target.getBoundingClientRect();
   return (event.clientY-bounds.top)/bounds.height;
@@ -58,7 +59,11 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    }
    return canDropScope(kind,id,gesture.ids,true)?{target:sidebar,destination:{kind,id}}:null;
   }
-  if(gesture.entity)return null;
+  if(gesture.entity){
+   const project=element.closest('[data-project-drag-target]');
+   const id=project?.dataset.id;
+   return project&&canDropEntity(gesture.entity,'project',id,null)?{target:project,destination:{kind:'project',id}}:null;
+  }
   const collection=gesture.scope.closest('#collection-view');
   const subproject=element.closest('[data-drop-task-project]');
   if(subproject&&subproject.closest('#collection-view')===collection){
@@ -118,16 +123,21 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  document.addEventListener('pointerdown',event=>{
   if(event.button!==0||!event.isPrimary)return;
   skipClick=false;
-  if(event.pointerType!=='mouse')return;
-  const handle=event.target.closest('[data-drag-handle]');
-  const tree=handle&&sidebarRow(handle);
+  nativeStart=null;
+  if(event.pointerType!=='mouse'||event.target.closest('[data-vault-readonly]'))return;
+  const nativeRow=event.target.closest('[data-drag-task][draggable="true"]');
+  if(nativeRow){
+   if(!blocked(event.target,'.task-title')&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey)nativeStart=nativeRow;
+   return;
+  }
+  const tree=event.target.closest('[data-drag-entity]');
   if(tree){
-   event.preventDefault();
-   gesture={scope:tree.closest('#sidebar-tree,#zones-tree'),row:tree,entity:treeEntity(tree),pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
+   if(blocked(event.target,'.space-tree-title,.scope-project')||event.ctrlKey||event.metaKey||event.shiftKey)return;
+   gesture={scope:tree.closest('#sidebar-tree,#zones-tree,#collection-view'),row:tree,entity:entityFrom(tree),pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
    return;
   }
   const scope=event.target.closest('[data-task-selection]');
-  if(!scope||event.target.closest('[data-vault-readonly],input,select,textarea,a,summary,button:not(.task-title),[contenteditable]'))return;
+  if(!scope||blocked(event.target,'.task-title'))return;
   const row=event.target.closest('[data-drop-parent]');
   if(!row&&(event.target.closest('.flow-task')||!scope.closest('#collection-view')&&!event.target.closest('[data-task-list]')))return;
   const previous=new Set(scopeSelection());
@@ -152,8 +162,6 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    select(scope,ids);
    return;
   }
-  if(row&&!handle&&!previous.has(id)){anchor={scope,key:identifyRow(row)};select(scope,new Set());return;}
-  if(row&&!handle)event.preventDefault();
   const ids=row?(previous.has(id)?rows.filter(item=>previous.has(item)):[id]):[];
   gesture={scope,row,ids,source:'scope',previous,toggle,pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
   if(row)anchor={scope,key:identifyRow(row)};
@@ -174,7 +182,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    if(row){
     scope.classList.add('is-moving-tasks');
     row.classList.add('is-dragging');
-    preview.append(document.createElement('i'),gesture.entity?row.querySelector('.space-tree-name').textContent:describeParentDrop(ids.length));
+    preview.append(document.createElement('i'),gesture.entity?(row.querySelector('.space-tree-name')||row.firstElementChild).textContent:describeParentDrop(ids.length));
    }
    document.body.append(preview);
    gesture.preview=preview;
@@ -214,8 +222,10 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    event.preventDefault();
    event.stopImmediatePropagation();
   }else if(event.detail!==0){
-   const row=event.target.closest('[data-drop-parent]');
-   if(row&&!event.target.closest('button,a,input,select,textarea,[data-drag-handle]'))row.querySelector('.task-title')?.click();
+   const row=event.target.closest('[data-drop-parent],[data-drag-task][draggable="true"]');
+   if(row&&!event.target.closest('button,'+excluded))row.querySelector('.task-title')?.click();
+   const tree=sidebarRow(event.target);
+   if(tree&&!event.target.closest('button,'+excluded))tree.querySelector('.space-tree-title')?.click();
   }
  },true);
  const nativeTarget=element=>{
@@ -228,9 +238,10 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   return target&&canDrop(drag,target)?{target}:null;
  };
  document.addEventListener('dragstart',event=>{
-  const row=event.target.closest('[data-drag-handle][draggable="true"]')?.closest('[data-drag-task]');
+  const row=event.target.closest('[data-drag-task][draggable="true"]');
   if(!row)return;
-  if(row.closest('[data-vault-readonly]')){event.preventDefault();return;}
+  if(nativeStart!==row||row.closest('[data-vault-readonly]')){event.preventDefault();return;}
+  nativeStart=null;
   drag={row,id:row.dataset.dragTask,source:row.dataset.dragSource};
   row.classList.add('is-dragging');
   event.dataTransfer.effectAllowed='move';

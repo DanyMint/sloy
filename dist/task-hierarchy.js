@@ -56,3 +56,20 @@ export function taskNotePath(id){
  if(filename.length>235)throw new Error('Слишком длинный ID задачи.');
  return TASKS_FOLDER+'/'+filename+'.md';
 }
+
+// Ancestors of the chosen entries, including levels that are not themselves chosen.
+export function focusParentIds(items,ids,parentKey='parentTaskId'){
+ const parents=new Map(items.map(item=>[item.id,item[parentKey]])),blocked=new Set();
+ for(const id of ids){
+  const seen=new Set([id]);
+  for(let parent=parents.get(id);parent&&!seen.has(parent);parent=parents.get(parent)){
+   blocked.add(parent);seen.add(parent);
+  }
+ }
+ return blocked;
+}
+export function addFocusChoice(items,ids,id,parentKey='parentTaskId'){
+ if(focusParentIds(items,ids,parentKey).has(id))return null;
+ const replaced=focusParentIds(items,[id],parentKey);
+ return [...ids.filter(choice=>!replaced.has(choice)),id];
+}

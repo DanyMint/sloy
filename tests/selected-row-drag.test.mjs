@@ -54,4 +54,14 @@ test('dragging a selected row by its title keeps both tasks until drop',t=>{
  listeners.get('pointerup')(move);
  assert.equal(click(rows[0]),false);
  assert.equal(editorOpens,1);
+ assert.deepEqual([...selection],[]);
+ result=null;
+ assert.equal(press(rows[0],false),false);
+ listeners.get('pointermove')({...move,clientX:3});
+ assert.equal(result,null);
+ listeners.get('pointermove')(move);
+ listeners.get('pointerup')(move);
+ assert.deepEqual(result,{id:'C',ids:['A']});
+ assert.equal(click(rows[0]),true);
+ assert.equal(editorOpens,1);
 });

@@ -104,7 +104,7 @@ export function taskForm(state,t,isNew,completionDay,native=false,minimums=DEFAU
   <section data-task-panel="main">
    <header class="task-editor-heading"><h2>${isNew?'Новая задача':'Редактировать задачу'}</h2><button class="icon-button" type="button" data-editor-open="actions" aria-label="Действия">⋯</button></header>
    <label class="form-label" for="edit-title">Название</label><textarea id="edit-title" class="field task-editor-title" rows="1" maxlength="1000" placeholder="Название задачи @сегодня" required>${esc(t.title)}</textarea>
-   <label class="form-note" id="task-week-focus" hidden><input type="checkbox" id="edit-week-focus"> Добавить в фокус текущей недели</label>
+   <label class="form-note" id="task-week-focus" hidden><input type="checkbox" id="edit-week-focus"> Добавить в план текущей недели</label>
    <div class="task-editor-grid"><button class="field task-editor-parent" type="button" data-editor-open="parent"><span><small>Родитель</small><strong id="task-parent-name">${esc(parent.name)}</strong><small id="task-parent-path">${esc(t.unresolvedParent?'Родитель не найден · '+t.unresolvedParent:parent.path)}</small></span><span aria-hidden="true">›</span></button>
    <section class="task-editor-materials">
     <label class="form-label" for="edit-description">Описание</label>

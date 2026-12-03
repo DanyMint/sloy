@@ -16,6 +16,8 @@ export function isProjectCompleted(state,id){const p=typeof id==='object'?id:sta
 export const isProjectAvailable=(state,p)=>!isProjectArchived(state,p)&&!isProjectCompleted(state,p);
 export const isTaskActive=(state,t)=>!t.archived&&!isProjectArchived(state,t.projectId)&&!isProjectCompleted(state,t.projectId);
 export const isTaskPlannable=(state,t)=>isTaskActive(state,t)&&!t.someday&&!t.cancelled&&!t.skipped;
+export const isRecurringTask=t=>!!t?.recurrence&&t.recurrence!=='none';
+export const isWeeklyFocusEligible=(state,t)=>isTaskPlannable(state,t)&&!isRecurringTask(t);
 export const isStandalonePendingTask=(state,t)=>t?.recurrence==='none'&&!t.done&&isTaskPlannable(state,t);
 export const canDeferStandaloneTask=(state,t)=>!t?.parentTaskId&&isStandalonePendingTask(state,t);
 export function setProjectCompleted(state,id,completed,date){

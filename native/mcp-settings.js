@@ -31,9 +31,9 @@ export function selectMcpEvents(events,{client='',errorsOnly=false}={}){
 }
 const toggle=(key,label)=>`<label class="mcp-switch-label"><span>${label}</span><span class="settings-switch"><input type="checkbox" role="switch" data-mcp-pref="${key}"><span class="settings-switch-track" aria-hidden="true"></span></span></label>`;
 export function mcpPanelHTML(){
- return `<div class="mcp-heading"><div><h2>MCP</h2><span class="mcp-badge" data-kind="accent">Только на компьютере</span></div><p>Подключайте клиентов, чтобы работать с Sloy из чата.</p></div>
+ return `<div class="mcp-heading"><div><h2>MCP</h2></div><p>Подключайте клиентов, чтобы работать с Sloy из чата.</p></div>
  <section class="settings-section mcp-section" aria-labelledby="mcp-connection-heading">
-  <header class="mcp-section-head"><div><h3 id="mcp-connection-heading">Подключение</h3><p data-mcp-vault></p></div>${toggle('enabled','Включить MCP')}</header>
+  <header class="mcp-section-head"><h3 id="mcp-connection-heading">Подключение</h3>${toggle('enabled','Включить MCP')}</header>
   <p class="mcp-notice" data-mcp-connection-note role="status"></p>
   <div class="mcp-table-scroll"><table class="mcp-table"><thead><tr><th scope="col">Клиент</th><th scope="col">Настройка</th><th scope="col">Подключение сейчас</th><th scope="col"><span class="visually-hidden">Действия</span></th></tr></thead><tbody>
    ${CLIENTS.map(({id,name,icon})=>`<tr><th scope="row"><span class="mcp-client"><span class="mcp-client-icon" data-client="${id}" aria-hidden="true">${icon}</span>${name}</span></th>
@@ -63,7 +63,6 @@ export function installMcpPanel(panel,{storage,getVault,getEvents=()=>[]}){
  let preferenceError='';
  function refresh(){
   const {path,connected}=getVault(),prefs=readMcpPrefs(storage,connected?path:'');
-  $('[data-mcp-vault]').textContent=connected&&path?'Хранилище: '+path.split(/[\\/]/).filter(Boolean).at(-1)+' · Этот компьютер':'Хранилище не подключено';
   enable.checked=prefs.enabled;enable.disabled=!connected||!path;
   allowCreate.checked=prefs.allowCreate;allowCreate.disabled=enable.disabled||!prefs.enabled;
   message.textContent=preferenceError||(!connected?'Сначала подключите хранилище Obsidian.':prefs.enabled?

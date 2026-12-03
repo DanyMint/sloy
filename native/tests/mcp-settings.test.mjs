@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatMcpConfig,isDesktopMcp,mcpPanelHTML,readMcpPrefs,saveMcpPrefs,selectMcpEvents} from '../mcp-settings.js';
+import {formatMcpConfig,isDesktopMcp,mcpPanelHTML,readMcpPrefs,saveMcpPrefs,scrollMcpLogWithShift,selectMcpEvents} from '../mcp-settings.js';
 
 test('MCP settings are desktop-only, independent of window width',()=>{
  assert.equal(isDesktopMcp({userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}),true);
@@ -27,6 +27,22 @@ test('MCP surface has three client controls, no reading toggle and no fabricated
  assert.match(html,/Разрешить создание идей и задач/);
  assert.doesNotMatch(html,/Чтение и поиск|>Активен</);
  assert.match(html,/Только ошибки/);
+});
+test('journal viewport is focusable and Shift-wheel scrolls vertically for both wheel axes',()=>{
+ assert.match(mcpPanelHTML(),/<div class="mcp-log-viewport"[^>]+role="region"[^>]+tabindex="0">/);
+ const viewport={scrollHeight:1000,clientHeight:320,scrollTop:100};
+ let handled=0;
+ const wheel=(options)=>scrollMcpLogWithShift({shiftKey:true,deltaMode:0,deltaX:0,deltaY:0,
+  preventDefault:()=>handled++,...options},viewport);
+ wheel({deltaX:2,deltaMode:1});
+ wheel({deltaY:-20});
+ assert.equal(viewport.scrollTop,112);
+ wheel({shiftKey:false,deltaY:40});
+ wheel({ctrlKey:true,deltaY:40});
+ viewport.scrollHeight=320;
+ wheel({deltaY:40});
+ assert.equal(viewport.scrollTop,112);
+ assert.equal(handled,2);
 });
 test('journal filters by client and result without reading note content',()=>{
  const events=[

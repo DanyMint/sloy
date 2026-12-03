@@ -25,6 +25,10 @@ test('idea UI uses live project names, safe text and collapsed started group',()
  linkIdea(state,'i','task','t');
  const html=ideasHTML(state);
  assert.match(html,/<details class="ideas-started" data-collapse-key="ideas-started">/);
+ assert.match(html,/<h1>Идеи<\/h1>/);
+ assert.match(html,/<li class="idea-row">/);
+ assert.match(html,/<details class="idea-menu">/);
+ assert.doesNotMatch(html,/<article|idea-card/);
  assert.match(html,/Новый проект/);
  assert.match(html,/&lt;idea&gt;/);
  assert.doesNotMatch(html,/<img src=x>/);

@@ -1,5 +1,5 @@
 import {ideaTarget,linkIdea,saveIdea} from './ideas.js';
-import {ideaDeleteHTML,ideaForm,ideasHTML} from './ideas-view.js';
+import {ideaDeleteHTML,ideaForm,ideasHTML,initIdeaMenus} from './ideas-view.js';
 import {addTaskAttachments,getTaskAttachments,maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {TASKS_FOLDER,taskNotePath,taskEstimateTotals} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
@@ -35,6 +35,7 @@ import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,val
 const $=s=>document.querySelector(s);
 initSelectMenus();
 initNestedScroll();
+initIdeaMenus($('#ideas-view'));
 const mobileShell=initMobileShell();
 initVaultPicker({button:$('#obsidian-vault-browse'),input:$('#obsidian-vault-path'),fallback:$('#obsidian-vault-folder'),status:$('#obsidian-vault-selection')});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -82,7 +83,7 @@ function render(){
  $('#planner-view').toggleAttribute('data-task-selection',page==='planner'&&desktopPointer.matches);
  normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();
  $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();$('#ideas-view').hidden=page!=='ideas';
- document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Inbox идей'}[page])+' — Sloy';
+ document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
  if(page==='today')$('#today-view').innerHTML=todayHTML(state,taskInteraction());
  else if(page==='planner')renderPlanner();
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderWeeklyViewSetting();renderEstimateMinimums();renderTimeFormat();}

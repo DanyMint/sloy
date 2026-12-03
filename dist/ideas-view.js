@@ -4,28 +4,49 @@ import {projectOptions} from './pages.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(action,id,label,style='secondary-button')=>`<button type="button" class="${style}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
 
-function card(state,{idea,target}){
+function row(state,{idea,target}){
  const project=state.projects.find(entry=>entry.id===idea.projectId);
  const name=target?.kind==='task'?target.item.title:target?.item.name;
  const badge=project?`<span class="idea-project-tag">${esc(project.name)}</span>`:'';
- return `<article class="idea-card" aria-label="${esc(idea.title)}">
-  <div class="idea-card-heading"><h3>${esc(idea.title)}</h3>${badge}</div>
-  ${idea.description.trim()?`<p class="idea-description">${esc(idea.description)}</p>`:''}
-  ${idea.target&&!target?'<p class="form-note">Связанная задача или проект больше не доступны. Идея возвращена во входящие.</p>':''}
-  <div class="idea-actions">${target?button('idea-open-target',idea.id,`${target.kind==='task'?'Задача':'Проект'}: ${esc(name)}`):
-    button('idea-to-task',idea.id,'Создать задачу')+button('idea-to-project',idea.id,'Создать проект')}
-   ${button('idea-edit',idea.id,'Изменить','text-button')}${button('idea-delete',idea.id,'Удалить','text-button')}
+ return `<li class="idea-row">
+  <div class="idea-row-content">
+   <div class="idea-row-heading">${button('idea-edit',idea.id,esc(idea.title),'idea-title')}${badge}</div>
+   ${idea.description.trim()?`<p class="idea-description">${esc(idea.description)}</p>`:''}
+   ${idea.target&&!target?'<p class="form-note">Связь потеряна. Идея снова во входящих.</p>':''}
+   ${target?button('idea-open-target',idea.id,`${target.kind==='task'?'Задача':'Проект'}: ${esc(name)}`,'text-button idea-target'):''}
   </div>
- </article>`;
+  <details class="idea-menu"><summary class="icon-button" aria-label="Действия: ${esc(idea.title)}" title="Действия"><span aria-hidden="true">⋯</span></summary>
+   <div class="idea-actions">
+    ${target?'':button('idea-to-task',idea.id,'Создать задачу','idea-menu-button')+button('idea-to-project',idea.id,'Создать проект','idea-menu-button')}
+    ${button('idea-edit',idea.id,'Изменить','idea-menu-button')}${button('idea-delete',idea.id,'Удалить','idea-menu-button idea-menu-delete')}
+   </div>
+  </details>
+ </li>`;
+}
+export function initIdeaMenus(view){
+ const opened=()=>view.querySelectorAll('.idea-menu[open]');
+ document.addEventListener('click',event=>{
+  const menu=event.target.closest('.idea-menu');
+  const picked=event.target.closest('.idea-actions button');
+  for(const item of opened())if(item!==menu||picked)item.open=false;
+  if(picked)menu?.querySelector('summary').focus({preventScroll:true});
+ });
+ view.addEventListener('keydown',event=>{
+  const menu=event.target.closest('.idea-menu[open]');
+  if(event.key!=='Escape'||!menu)return;
+  event.preventDefault();event.stopPropagation();
+  menu.open=false;menu.querySelector('summary').focus();
+ });
 }
 export function ideasHTML(state){
  const {inbox,started}=ideaGroups(state);
- return `<header class="idea-heading"><div><h1>Inbox идей</h1><p>Записывайте идеи, не добавляя их в список задач.</p></div>
+ return `<header class="idea-heading"><div><h1>Идеи</h1><p>Записывайте идеи, не добавляя их в список задач.</p></div>
   ${button('idea-new','','+ Новая идея','primary-button')}</header>
-  <section class="idea-list" aria-label="Входящие идеи">${inbox.map(item=>card(state,item)).join('')||
-    '<div class="empty-state">Пока нет идей во входящих<p>Добавьте идею сейчас и решите, что с ней делать, позже.</p></div>'}</section>
+  ${inbox.length?`<ul class="idea-list" aria-label="Входящие идеи">${inbox.map(item=>row(state,item)).join('')}</ul>`:
+   '<div class="empty-state">Пока нет идей во входящих<p>Добавьте идею сейчас и решите, что с ней делать, позже.</p></div>'}
   <details class="ideas-started" data-collapse-key="ideas-started"><summary>Взяты в работу <span class="count">${started.length}</span></summary>
-   <div class="idea-list">${started.map(item=>card(state,item)).join('')||'<p class="form-note">Здесь появятся идеи, из которых создана задача или проект.</p>'}</div>
+   ${started.length?`<ul class="idea-list" aria-label="Идеи в работе">${started.map(item=>row(state,item)).join('')}</ul>`:
+    '<p class="form-note">Здесь появятся идеи, из которых создана задача или проект.</p>'}
   </details>`;
 }
 export function ideaForm(state,idea={}){

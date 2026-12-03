@@ -110,6 +110,41 @@ fn incremental_reports_include_only_changed_and_deleted_documents() {
     assert_eq!(next.deleted_paths, vec!["Projects/B.md"]);
 }
 #[test]
+fn known_writes_are_reread_when_file_metadata_has_not_changed() {
+    let dir = tempdir().unwrap();
+    let vault = DiskFs::new(dir.path()).unwrap();
+    let path = "Projects/A.md";
+    vault.write(path, b"Before").unwrap();
+    let mut db = database(&dir.path().join("index.sqlite")).unwrap();
+    let folders = Folders::default();
+    scan(&vault, &mut db, &folders, false, true).unwrap();
+
+    let absolute = dir.path().join(path);
+    let before = fs::metadata(&absolute).unwrap().modified().unwrap();
+    fs::write(&absolute, b"After!").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&absolute)
+        .unwrap()
+        .set_modified(before)
+        .unwrap();
+    assert_eq!(
+        scan(&vault, &mut db, &folders, false, false)
+            .unwrap()
+            .files_read,
+        0
+    );
+
+    let delta =
+        scan_with_written_paths(&vault, &mut db, &folders, false, false, &[path.into()]).unwrap();
+    assert_eq!(delta.files_read, 1);
+    assert!(!delta.full);
+    assert_eq!(delta.documents[0].text, "After!");
+    let full = scan(&vault, &mut db, &folders, false, true).unwrap();
+    assert_eq!(full.files_read, 0);
+    assert_eq!(full.documents[0].text, "After!");
+}
+#[test]
 fn paths_and_folder_overlap_are_rejected() {
     for p in ["../a", "/etc/passwd", "a/../b", "C:/data", "a\\b", ""] {
         assert!(safe_relative(p).is_err(), "{p}");

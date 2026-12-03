@@ -1,3 +1,5 @@
+import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
+import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
 import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
 import {defaults} from './codec.js';
@@ -35,8 +37,59 @@ const native={editDayField,
  openAttachment:path=>invoke('open_task_attachment',{vaultPath:settings.vaultPath,path}),
  openLink:url=>invoke('open_task_link',{url}),
  linkHtml:url=>invoke('task_link_html',{url}),
- get canWrite(){return connected&&!busy;},get state(){return engine.state;},get settings(){return settings;},save:state=>{if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();}};window.nativeSloy=native;
+ get canWrite(){return connected&&!busy;},get state(){return engine.state;},get settings(){return settings;},save:state=>{if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();}};window.nativeSloy=native;
+const desktopMcp=isDesktopMcp(navigator);
+let mcpSettings,mcpToken,mcpTickRunning=false,mcpWriting=false,mcpConfigureQueue=Promise.resolve();
+let mcpStatus={enabled:false,active:{},events:[]},mcpError='';
+const mcpPrefs=()=>readMcpPrefs(localStorage,connected?settings.vaultPath:'');
+function configureMcp(forceOff=false){
+ if(!desktopMcp)return Promise.resolve();
+ const next=mcpConfigureQueue.then(async()=>{
+  const prefs=forceOff?{enabled:false,allowCreate:false,allowCreateStructure:false}:mcpPrefs();
+  mcpToken??=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  try{
+   await invoke('mcp_configure',{enabled:prefs.enabled,allowCreate:prefs.allowCreate,allowCreateStructure:prefs.allowCreateStructure,token:mcpToken});
+   if(!prefs.enabled)mcpToken=null;
+   mcpStatus=await invoke('mcp_status');mcpError='';
+  }catch{mcpStatus={...mcpStatus,enabled:false,active:{}};mcpError='Не удалось запустить локальный MCP-сервер.';}
+  mcpSettings?.refresh();
+ });
+ mcpConfigureQueue=next.catch(()=>{});
+ return next;
+}
+async function tickMcp(){
+ if(mcpTickRunning||!binding)return;
+ mcpTickRunning=true;
+ try{
+  if(mcpSettings||mcpStatus.enabled){
+   mcpStatus=await invoke('mcp_status');
+   if(mcpStatus.unavailable)mcpStatus.error='Локальный MCP-сервер недоступен.';
+   mcpSettings?.refresh();
+  }
+  if(!mcpStatus.enabled||!connected||busy||editingDayField()||$('#modal').open)return;
+  const work=await invoke('mcp_next');
+  if(!work)return;
+  let ok=false,value='The active vault is busy.';
+  if(connected&&!busy&&mcpPrefs().enabled){
+   busy=true;mcpWriting=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();
+   try{
+    saveDayEdits();
+    await engine.flush();
+    if(!mcpPrefs().enabled)throw new Error('MCP is disabled in Sloy.');
+    const {tool,arguments:args}=work;
+    const candidate=structuredClone(binding.get());
+    value=applyMcpTool(candidate,tool,args,mcpPrefs());
+    if(isMcpWrite(tool)){engine.save(candidate);await engine.flush();}
+    ok=true;
+   }catch(error){value=String(error.message||error);}
+   finally{busy=false;mcpWriting=false;decorate();}
+  }
+  await invoke('mcp_finish',{id:work.id,ok,value});
+ }catch{/* Requests are timed out by the Rust broker if the app is closing. */}
+ finally{mcpTickRunning=false;}
+}
 function paint(){
+ mcpSettings?.refresh();
  document.querySelectorAll('#native-vault-form button,#native-sync-form button,[data-native-rebuild],[data-native-recovery]').forEach(b=>b.disabled=busy);
  document.querySelectorAll('[data-native-sync]').forEach(b=>{b.disabled=busy||!connected;b.setAttribute('aria-label',synced?'Синхронизировано':'Синхронизировать');const icon=b.querySelector('.nav-symbol');if(icon&&b.dataset.synced!==String(synced)){icon.innerHTML=synced?syncDoneIcon:syncIcon;b.dataset.synced=String(synced);}});
  const syncButton=$('[data-native-sync-now]');
@@ -75,7 +128,10 @@ function updateSyncSettings(form){
  options.querySelectorAll('input,textarea').forEach(field=>field.disabled=!enabled);
 }
 function showSettingsTab(tab){
+ if(tab==='mcp'&&!desktopMcp)return;
  settingsTab=tab;
+ const mcp=$('#native-mcp-settings');
+ if(mcp)mcp.hidden=tab!=='mcp';
  $('#native-general-settings').hidden=tab!=='general';
  $('#native-settings').hidden=tab!=='storage';
  document.querySelectorAll('[data-native-settings-tab]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.nativeSettingsTab===tab)));
@@ -83,13 +139,18 @@ function showSettingsTab(tab){
 function installSettingsTabs(){
  if($('#native-settings'))return;
  const view=$('#settings-view'),heading=view.querySelector('.settings-heading');
- heading.insertAdjacentHTML('afterend','<nav class="native-settings-tabs" aria-label="Разделы настроек"><button type="button" data-native-settings-tab="general">Общие</button><button type="button" data-native-settings-tab="storage">Хранилище и синхронизация</button></nav>');
+ heading.insertAdjacentHTML('afterend',`<nav class="native-settings-tabs" aria-label="Разделы настроек"><button type="button" data-native-settings-tab="general">Общие</button><button type="button" data-native-settings-tab="storage">Хранилище и синхронизация</button>${desktopMcp?'<button type="button" data-native-settings-tab="mcp" aria-controls="native-mcp-settings">MCP</button>':''}</nav>`);
  const general=document.createElement('div'),storage=document.createElement('div');
  general.id='native-general-settings';
  storage.id='native-settings';
  for(const section of view.querySelectorAll(':scope > .settings-section'))general.append(section);
  storage.innerHTML=fields();
  view.append(general,storage);
+ if(desktopMcp){
+  const panel=document.createElement('div');panel.id='native-mcp-settings';panel.hidden=true;view.append(panel);
+  mcpSettings=installMcpPanel(panel,{storage:localStorage,getVault:()=>({path:settings.vaultPath,connected}),
+   onChange:()=>configureMcp(),getStatus:()=>({...mcpStatus,error:mcpError||mcpStatus.error}),getCommand:client=>invoke('mcp_client_command',{client}),installClient:client=>invoke('mcp_install_client',{client})});
+ }
  updateSyncSettings($('#native-sync-form'));
  showSettingsTab(connected?settingsTab:'storage');
 }
@@ -97,7 +158,12 @@ function decorate(){updateWorkspaceAvailability(document,lastContext?.page,{busy
 async function recovery(){const rows=await invoke('vault_recovery');const modal=$('#modal');$('#modal-content').innerHTML='<h2>Несохранённые изменения</h2><p>Эти копии хранятся локально вне Obsidian. Перед повторной попыткой сравните их с файлами хранилища.</p>'+rows.map(r=>`<details><summary>${esc(r.name)}</summary><textarea class="field" rows="7" readonly>${esc(r.text)}</textarea></details>`).join('')+(!rows.length?'<p>Сохранённых копий нет.</p>':'')+'<div class="native-actions"><button type="button" class="secondary-button" data-native-retry>Повторить запись</button><button type="button" class="secondary-button" data-native-reload>Перечитать хранилище, сохранив копии</button></div>';if(!modal.open)modal.showModal();}
 async function check({force=false,rebuild=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
 async function openVault(nextSettings,{force=true}={}){
+ const previousPath=settings.vaultPath;
+ await configureMcp(true);
  settings=await invoke('settings_save',{settings:nextSettings});
+ if(desktopMcp&&previousPath!==settings.vaultPath){
+  try{saveMcpPrefs(localStorage,settings.vaultPath,{enabled:false,allowCreate:false,allowCreateStructure:false});}catch{/* Disabled by default for the new vault. */}
+ }
  connected=false;
  engine.settings={...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()};
  engine.requiresFull=true;
@@ -105,6 +171,7 @@ async function openVault(nextSettings,{force=true}={}){
  await engine.reconcile({force});
  connected=true;
  status='Хранилище подключено';
+ await configureMcp();
 }
 async function saveSettingsForm(form){
  if(busy)return;
@@ -212,6 +279,7 @@ if(!connected){
  else history.replaceState(null,'','?page=settings');
 }
 await import('./app.js');
+if(desktopMcp){await configureMcp();setInterval(tickMcp,400);}
 function checkWhenIdle(){
  if(connected&&!document.hidden&&!editingDayField()&&!$('#modal').open&&!document.activeElement?.matches('input,textarea,select'))check();
 }

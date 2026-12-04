@@ -23,19 +23,7 @@
 #settings-view .form-note{margin:9px 0 0;font-size:12px;line-height:1.65;color:var(--secondary)}
 #settings-view .primary-button,#settings-view .secondary-button{min-height:44px;padding:10px 16px;font-size:12px;border-radius:8px}
 .settings-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:20px}
-.weekly-view-setting{border:0;margin:0;padding:0;min-width:0}
-.weekly-view-setting legend{font-size:13px;font-weight:500;line-height:1.5;padding:0;color:var(--text)}
-.weekly-view-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
-.weekly-view-option{position:relative;display:block;cursor:pointer;min-width:0}
-.weekly-view-option>input{position:absolute;top:17px;right:14px;width:16px;height:16px;margin:0;accent-color:var(--button-bg)}
-.weekly-view-card{display:grid;grid-template-columns:48px minmax(0,1fr);align-content:center;gap:4px 12px;height:100%;min-height:94px;padding:16px 38px 16px 14px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--secondary)}
-.weekly-view-card svg{grid-row:1/3;width:48px;height:36px;align-self:center;color:var(--accent-text)}
-.weekly-view-card strong{font-size:13px;font-weight:500;color:var(--ink);line-height:1.5}
-.weekly-view-card small{font-size:11px;line-height:1.6}
-.weekly-view-option>input:checked+.weekly-view-card{border-color:var(--focus);background:var(--accent-soft)}
-.weekly-view-option>input:focus-visible+.weekly-view-card{outline:2px solid var(--focus);outline-offset:3px}
-.weekly-view-option:hover .weekly-view-card{border-color:var(--focus)}
-.estimate-minimums{min-width:0;border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.estimate-minimums{min-width:0}
 .estimate-minimums h3{margin:0 0 8px;font-size:13px;font-weight:550}
 .estimate-minimums .settings-row+.settings-row{margin-top:8px}
 .estimate-minimum-field{position:relative;flex:0 0 90px}
@@ -68,9 +56,6 @@
  .settings-row{gap:14px}
  .settings-row .theme-control{gap:8px}
  .settings-row .theme-control svg{display:none}
- .weekly-view-options{grid-template-columns:minmax(0,1fr);gap:10px}
- .weekly-view-card{min-height:82px;grid-template-columns:42px minmax(0,1fr)}
- .weekly-view-card svg{width:42px;height:32px}
  #settings-view .field{font-size:16px}
  .settings-actions>*{flex:1 1 auto}
 }

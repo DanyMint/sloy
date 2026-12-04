@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initVimNavigation} from '../dist/vim-navigation.js';
 
-function setup(t,quarter=false){
+function setup(t,quarter=false,{journal=false,run=()=>false}={}){
  const listeners=new Map();
  const globals=Object.getOwnPropertyDescriptors(globalThis);
  let current='period1',panes;
@@ -14,15 +14,16 @@ function setup(t,quarter=false){
  register('document',doc);
  register('window',{addEventListener(){}});
  function node(dataset,pane){
-  const node={dataset,parentElement:{querySelector:()=>null},classList:{contains:name=>quarter&&name==='quarter-'+(dataset.vimList==='source'?'catalog':'focus')+'-scroll'&&!!dataset.vimList,toggle(){}},
+  const node={dataset,parentElement:{querySelector:()=>null},classList:{toggle(){}},
    closest(selector){
     if(selector==='[data-vim-list]')return pane||this;
+    if(selector==='main'&&journal)return this;
     if(this.matches(selector)||quarter&&pane&&selector.startsWith('button,'))return this;
     return null;
    },
    contains:target=>target===node||target?.closest('[data-vim-list]')===node,
    getClientRects:()=>[{}],scrollIntoView(){},
-   matches:selector=>pane?(quarter?selector==='.quarter-transfer:not(:disabled)':selector==='[data-task-menu-row]'):false,
+   matches:selector=>pane?(quarter?selector==='[data-action="select-focus"][data-kind="project"]:not(:disabled)':selector==='[data-task-menu-row]'):false,
    focus(){const relatedTarget=doc.activeElement;doc.activeElement=this;listeners.get('focusin')({target:this,relatedTarget});}
   };
   return node;
@@ -33,11 +34,11 @@ function setup(t,quarter=false){
   parent.querySelectorAll=()=>parent.items;
   return parent;
  };
- const setPanes=(left,right)=>{panes=[pane('source',left),pane('focus',right)];return panes;};
+ const setPanes=(left,right)=>{panes=[pane(quarter?'quarter-source':'planner-source',left),pane(quarter?'quarter-focus':'planner-focus',right)];return panes;};
  doc.body=node({});
  doc.activeElement=doc.body;
  const hint={hidden:true};
- const nav=initVimNavigation({scope:()=>current,selection:()=>new Set(),setSelection(){},run(){return false;},hint,explorer:{active:()=>false}});
+ const nav=initVimNavigation({scope:()=>current,selection:()=>new Set(),setSelection(){},run,journalActive:()=>journal,hint,explorer:{active:()=>false}});
  const press=(code,extra={})=>{
   let prevented=false;
   listeners.get('keydown')({code,target:doc.activeElement,preventDefault(){prevented=true;},...extra});
@@ -106,4 +107,37 @@ test('quarter cursor remembers a surviving button without taking focus away from
  nav.refresh(before);
  assert.equal(doc.activeElement,doc.body);
  newSource.focus();press('KeyJ');assert.equal(id(),'c');
+});
+
+
+for(const quarter of [false,true])test('f follows the same Journal '+(quarter?'project':'task')+' into the other pane',t=>{
+  const names=quarter?['quarter-source','quarter-focus']:['planner-source','planner-focus'];
+  const {nav,doc,setPanes,press,id}=setup(t,quarter,{journal:true,run(command,row,{list}){
+   assert.equal(command,'toggle-focus');
+   const active=row.dataset.taskId??row.dataset.id;
+   assert.equal(active,'b');
+   const adding=list===names[0];
+   setPanes(adding?['a']:['a','b'],adding?['b','u']:['u']);
+   assert.equal(nav.followJournalFocus(active,[adding?names[1]:names[0]]),true);
+   return true;
+  }});
+  const [source]=setPanes(['a','b'],['u']);
+  source.focus();
+  assert.equal(press('KeyF'),false);
+  source.items[1].focus();
+  assert.equal(press('KeyF',{key:'а'}),true);
+  assert.equal(id(),'b');
+  assert.equal(doc.activeElement.closest('[data-vim-list]').dataset.vimList,names[1]);
+  assert.equal(press('KeyF',{repeat:true}),false);
+  assert.equal(press('KeyF'),true);
+  assert.equal(id(),'b');
+  assert.equal(doc.activeElement.closest('[data-vim-list]').dataset.vimList,names[0]);
+});
+
+test('following a hidden row focuses the destination pane without changing its filter',t=>{
+ const {nav,doc,setPanes}=setup(t);
+ const [source,focus]=setPanes(['visible'],['selected']);
+ focus.items[0].focus();
+ assert.equal(nav.followJournalFocus('hidden',['planner-source']),false);
+ assert.equal(doc.activeElement,source);
 });

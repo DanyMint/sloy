@@ -211,9 +211,14 @@ function saveEntity(event){
   closeModal();render();toast('Сохранено: '+entity.name);
  }catch(error){$('#entity-error').textContent=error.message;}
 }
+function openNewIdea(){
+ if(window.nativeSloy?.canWrite===false||document.querySelector('main').inert)return false;
+ openModal(ideaForm(state));
+ return true;
+}
 function handleIdeaAction(action,id){
  if(page!=='ideas'||window.nativeSloy?.canWrite===false)return;
- if(action==='idea-new'){openModal(ideaForm(state));return;}
+ if(action==='idea-new'){openNewIdea();return;}
  const idea=state.ideas.find(item=>item.id===id);
  if(!idea)return;
  if(action==='idea-edit')openModal(ideaForm(state,idea));
@@ -235,14 +240,15 @@ function handleIdeaAction(action,id){
 }
 function submitIdea(event){
  event.preventDefault();
- if(page!=='ideas'||window.nativeSloy?.canWrite===false)return;
- const form=event.target,data=new FormData(form),candidate=clone(state);
+ const form=event.target;
+ if(window.nativeSloy?.canWrite===false||form.dataset.id&&page!=='ideas')return;
+ const data=new FormData(form),candidate=clone(state);
  if(form.dataset.id&&!candidate.ideas.some(idea=>idea.id===form.dataset.id)){
   $('#idea-error').textContent='Идея больше не доступна.';return;
  }
  try{
   saveIdea(candidate,{id:form.dataset.id||newId('idea'),title:data.get('title'),description:data.get('description'),projectId:data.get('project')||null});
-  if(commitTaskChange(candidate)){closeModal();render();toast('Идея сохранена');}
+  if(commitTaskChange(candidate)){closeModal();if(page==='ideas')render();toast('Идея сохранена');}
  }catch(error){$('#idea-error').textContent=error.message;}
 }
 function confirmProjectAction(id,remove=false){
@@ -1362,6 +1368,7 @@ function toggleJournalFocus(row,list){
 }
 
 function runVimCommand(command,row,options){
+ if(command==='add-idea')return openNewIdea();
  if(command==='toggle-focus')return toggleJournalFocus(row,options.list);
  if(command==='branch'){
   desktopTasks.modes.set(row.dataset.taskId,options.expanded?0:2);

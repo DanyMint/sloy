@@ -38,11 +38,12 @@ def check_icons(aapt2, apk):
     with ZipFile(apk) as archive:
         for attribute, resource in launchers.items():
             check_reference(manifest, 'application', attribute, resource)
+            # AAPT2 can shorten paths in release APKs (e.g. res/BW.xml).
+            # Read the anydpi resource from the table and validate the packed XML.
             path = resource_file(resource, 'anydpi', 'XML')
-            if not path.startswith('res/mipmap-anydpi-v26/'):
-                raise ValueError(f'{resource} has no API 26 adaptive icon')
             adaptive = dump('xmltree', '--file', path)
-            if not re.search(r'^ *E: adaptive-icon ', adaptive, re.M):
+            root = re.search(r'^ *E: (\S+) ', adaptive, re.M)
+            if not root or root[1] != 'adaptive-icon':
                 raise ValueError(f'{path} must contain an adaptive icon')
             check_reference(adaptive, 'foreground', 'drawable', foreground)
             check_reference(adaptive, 'background', 'drawable', background)

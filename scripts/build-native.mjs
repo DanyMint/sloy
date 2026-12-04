@@ -11,7 +11,7 @@ replace("function saveState() {try {localStorage.setItem(STORAGE_KEY,JSON.string
 replace("normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();","normalizeState(state);renderSidebar();");
 replace(' restoreSections();\n restoreMenu?.();'," restoreSections();window.nativeSloy.rendered({page,type,anchor,state});\n restoreMenu?.();");
 replace("if(event.key===STORAGE_KEY&&event.newValue)","if(false&&event.key===STORAGE_KEY&&event.newValue)");
-replace("\nrender();","\nwindow.nativeSloy.bind({get:()=>state,set:(next,{refresh=true,reset=false}={})=>{state=next;undoHistory.rebase(state,{reset});if(refresh)render();},record:()=>undoHistory.record(state),navigate:navigatePage,toast,canAttachFiles,attachFiles});\nrender();");
+replace("\nrender();","\nwindow.nativeSloy.bind({get:()=>state,set:(next,{refresh=true,reset=false,externalIds}={})=>{state=next;undoHistory.rebase(state,{reset,externalIds});if(refresh)render();},record:()=>undoHistory.record(state),navigate:navigatePage,toast,canAttachFiles,attachFiles});\nrender();");
 app=app.replace('materializeRepeats(state,today());persist();','persist();');
 await writeFile(new URL('app.js',out),app);
 let model=await readSource(new URL('model.js',out));model=model.replace("timeZone:'Asia/Aqtobe'","timeZone:window.nativeSloy?.settings?.folders?.timezone||'Asia/Aqtobe'");await writeFile(new URL('model.js',out),model);

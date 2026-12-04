@@ -1,27 +1,151 @@
 import {materializeRepeats} from '../dist/domain.js';
+import {validateBackup} from '../dist/model.js';
+import {describeStateChanges,mergeState,StateMergeConflict} from '../dist/state-merge.js';
 import {decodeVault,encodeVault,emptyState,finalizeKnowledge} from './codec.js';
+
 export class VaultEngine {
- constructor(io,{settings={},onState=()=>{},onStatus=()=>{},today=()=>new Date().toISOString().slice(0,10)}={}){Object.assign(this,{io,settings,onState,onStatus,today});this.documents=new Map();this.state=emptyState();this.decoded=decodeVault([],settings);this.queue=Promise.resolve();this.pending=null;this.failure=null;this.requiresFull=true;}
+ constructor(io,{settings={},onState=()=>{},onStatus=()=>{},today=()=>new Date().toISOString().slice(0,10)}={}){
+  Object.assign(this,{io,settings,onState,onStatus,today});
+  this.documents=new Map();
+  this.state=emptyState();
+  this.decoded=decodeVault([],settings);
+  this.queue=Promise.resolve();
+  this.pending=this.pendingBase=this.committed=this.failure=null;
+  this.requiresFull=true;
+  this.viewState=structuredClone(this.state);
+  this.viewDocuments=new Map();
+  this.externalIds=new Set();
+  this.viewDirty=false;
+  this.viewReset=false;
+ }
  enqueue(fn){const result=this.queue.then(fn);this.queue=result.catch(()=>{});return result;}
- accept(report,{saved=false}={}){const candidate=report.full?new Map():new Map(this.documents);for(const p of report.deletedPaths||[])candidate.delete(p);for(const d of report.documents)candidate.set(d.path,d);const decoded=decodeVault([...candidate.values()],this.settings,this.decoded.notes);this.documents=candidate;this.decoded=decoded;this.state=decoded.state;this.requiresFull=false;this.onState(this.state,{saved});return this.state;}
+ refreshView(){
+  if(this.pending||this.inFlight||!this.viewDirty)return;
+  const options={saved:!this.viewReset,externalIds:new Set(this.externalIds)};
+  if(this.onState(structuredClone(this.state),options)===false)return;
+  this.viewState=this.state;
+  this.viewDocuments=new Map(this.documents);
+  this.externalIds.clear();
+  this.viewReset=this.viewDirty=false;
+ }
+ accept(report,{saved=false,changes}={}){
+  const candidate=report.full?new Map():new Map(this.documents);
+  for(const p of report.deletedPaths||[])candidate.delete(p);
+  for(const d of report.documents)candidate.set(d.path,d);
+  const decoded=decodeVault([...candidate.values()],this.settings,this.decoded.notes);
+  if(saved){
+   const expected=new Map([...this.documents].map(([path,doc])=>[path,doc.text]));
+   for(const d of changes.deletes)expected.delete(d.path);
+   for(const w of changes.writes)expected.set(w.path,w.text);
+   for(const [id,{note}] of [...decoded.bindings,...this.decoded.bindings])
+    if(expected.get(note.path)!==candidate.get(note.path)?.text)this.externalIds.add(id);
+  }
+  this.documents=candidate;
+  this.decoded=decoded;
+  this.state=decoded.state;
+  this.requiresFull=false;
+  this.viewReset||=!saved;
+  this.viewDirty=true;
+  this.refreshView();
+  return this.state;
+ }
+ async refreshCommitted(){
+  if(!this.committed)return;
+  const {vaultPath,changes}=this.committed;
+  const report=await this.io.scan(false,this.requiresFull,vaultPath,changes.writes.map(write=>write.path));
+  this.accept(report,{saved:true,changes});
+  this.committed=null;
+ }
  async commit(changes){
   const vaultPath=this.settings.vaultPath;
   await this.io.commit(changes,vaultPath);
-  const report=await this.io.scan(false,this.requiresFull,vaultPath,changes.writes.map(write=>write.path));
-  this.accept(report,{saved:true});
+  // The adapter confirmed the write. If the following read fails, retry the
+  // scan rather than the write (which would now fail against its own hash).
+  this.committed={changes,vaultPath};
+  for(const {path} of changes.deletes)this.viewDocuments.delete(path);
+  for(const {path,text} of changes.writes)
+   if(this.viewDocuments.get(path)?.text===this.documents.get(path)?.text)this.viewDocuments.set(path,{text});
+  await this.refreshCommitted();
  }
- save(state){this.pending=structuredClone(state);this.failure=null;clearTimeout(this.timer);this.onStatus('saving');this.timer=setTimeout(()=>this.flush().catch(()=>{}),450);}
- async flush(){clearTimeout(this.timer);return this.enqueue(async()=>{if(this.failure)throw this.failure;if(!this.pending)return;const draft=this.pending;this.pending=null;try{const changes=encodeVault(draft,this.decoded,this.settings);if(changes.writes.length||changes.deletes.length)await this.commit(changes);this.onStatus('saved');}catch(e){this.pending??=draft;this.failure=e;this.requiresFull=true;this.onStatus('error',e);throw e;}});}
- async reconcile({rebuild=false,force=false}={}){await this.flush();return this.enqueue(async()=>{this.onStatus('checking');let sync;try{if(force)sync=await this.io.sync();const report=await this.io.scan(rebuild,this.requiresFull,this.settings.vaultPath);if(report.full||report.documents.length||report.deletedPaths?.length||!this.documents.size)this.accept(report);const state=structuredClone(this.state);const day=this.today();
- finalizeKnowledge(state,report.knowledge,day,undefined,report.knowledgeByType);
- let needsSync=false;
- for(const task of state.tasks){
-  const binding=this.decoded.bindings.get(task.id);
-  if(!binding?.needsSync)continue;
-  if(task.done&&!task.completedAt)task.completedAt=day;
-  needsSync=true;
+ save(state){
+  this.pendingBase??=this.viewState;
+  this.pending=structuredClone(state);
+  this.viewState=this.pending;
+  clearTimeout(this.timer);
+  if(this.failure)return;
+  this.onStatus('saving');
+  this.timer=setTimeout(()=>this.flush().catch(()=>{}),450);
  }
- const repeated=materializeRepeats(state,day);
- if(needsSync||repeated||JSON.stringify(state.knowledgeFacts||{})!==JSON.stringify(this.state.knowledgeFacts||{}))await this.commit(encodeVault(state,this.decoded,this.settings));this.onStatus('ready',{sync,report});return {sync,report};}catch(e){this.requiresFull=true;this.onStatus('error',e);throw e;}});}
- discardPending(){clearTimeout(this.timer);this.pending=null;this.failure=null;this.requiresFull=true;}
+ async flush({retry=false}={}){
+  clearTimeout(this.timer);
+  return this.enqueue(async()=>{
+   if(this.failure&&!retry)throw this.failure;
+   const scanForRetry=retry&&this.failure&&!this.committed;
+   this.failure=null;
+   let draft,base;
+   try{
+    await this.refreshCommitted();
+    if(scanForRetry){
+     const report=await this.io.scan(false,true,this.settings.vaultPath);
+     this.accept(report);
+    }
+    if(!this.pending){if(retry)this.onStatus('saved');return;}
+    draft=this.pending;
+    base=this.pendingBase;
+    this.pending=this.pendingBase=null;
+    this.inFlight=true;
+    const state=validateBackup(mergeState(base,draft,this.state));
+    const changes=encodeVault(state,this.decoded,this.settings);
+    // An unknown/custom Property or prose can have changed without showing
+    // up in the parsed state. Never trash a note based on that stale view.
+    for(const {path} of changes.deletes)
+     if(this.documents.get(path)?.text!==this.viewDocuments.get(path)?.text)throw new StateMergeConflict([path]);
+    if(changes.writes.length||changes.deletes.length)await this.commit(changes);
+    this.onStatus('saved');
+   }catch(error){
+    if(draft&&!this.committed){this.pending??=draft;this.pendingBase=base;}
+    this.failure=error;
+    this.requiresFull=true;
+    this.onStatus('error',error);
+    throw error;
+   }finally{
+    this.inFlight=false;
+    if(!this.failure)this.refreshView();
+   }
+  });
+ }
+ async reconcile({rebuild=false,force=false,retry=false}={}){
+  await this.flush({retry});
+  return this.enqueue(async()=>{
+   this.onStatus('checking');
+   let sync;
+   try{
+    if(force)sync=await this.io.sync();
+    const report=await this.io.scan(rebuild,this.requiresFull,this.settings.vaultPath);
+    if(report.full||report.documents.length||report.deletedPaths?.length||!this.documents.size)this.accept(report);
+    const state=structuredClone(this.state),day=this.today();
+    finalizeKnowledge(state,report.knowledge,day,undefined,report.knowledgeByType);
+    let needsSync=false;
+    for(const task of state.tasks){
+     const binding=this.decoded.bindings.get(task.id);
+     if(!binding?.needsSync)continue;
+     if(task.done&&!task.completedAt)task.completedAt=day;
+     needsSync=true;
+    }
+    const repeated=materializeRepeats(state,day);
+    if(needsSync||repeated||JSON.stringify(state.knowledgeFacts||{})!==JSON.stringify(this.state.knowledgeFacts||{})){
+     await this.commit(encodeVault(state,this.decoded,this.settings));
+    }
+    this.onStatus('ready',{sync,report});
+    return {sync,report};
+   }catch(error){
+    if(this.committed)this.failure=error;
+    this.requiresFull=true;
+    this.onStatus('error',error);
+    throw error;
+   }
+  });
+ }
+ get recoveryDraft(){return this.pending?describeStateChanges(this.pendingBase,this.pending):[];}
+ discardPending(){clearTimeout(this.timer);this.pending=this.pendingBase=this.committed=this.failure=null;this.requiresFull=true;}
 }

@@ -9,6 +9,7 @@ import {initVimNavigation,VIM_HELP_BUTTON_KEY,readVimHelpButton,saveVimHelpButto
 import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js';
 import {taskMenuTargets,plannerCompletionIds,completionTargets,groupCompletion,completeTasks,deleteTasks,taskPlanOptions,openTaskPlanOption,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
+import {StateMergeConflict} from './state-merge.js';
 import {initTaskEditor} from './task-editor.js';
 import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
@@ -68,7 +69,7 @@ try{if(localStorage.getItem('kontur-tasks-view')==='kanban')collectionViews.task
 try{for(const key of Object.keys(collectionViews))if(localStorage.getItem('kontur-'+key+'-view')==='list')collectionViews[key]='list';}catch{}
 const desktopTasks={selection:new Set(),modes:new Map()};
 const desktopPointer=matchMedia('(any-pointer: fine)');
-const undoHistory=createUndoHistory();
+const undoHistory=createUndoHistory({markdown:!!window.nativeSloy});
 const taskInteraction=()=>({...desktopTasks,drag:desktopPointer.matches});
 const collectionContext=()=>({page,entityId,layout:scopeLayouts[entityId]||'table',desktopTasks,selection:desktopTasks.selection,vim:true,drag:desktopPointer.matches});
 function navigatePage(next,id=''){vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page=next;entityId=id;history.replaceState(null,'','?page='+page+(id?'&entity='+encodeURIComponent(id):'')+'&view='+type+'&date='+(page==='habits'?logDate:page==='analytics'?analyticsContext.anchor:anchor));render();window.scrollTo({top:0,behavior:'instant'});}
@@ -955,10 +956,11 @@ function finishTaskMove(candidate,message,{openProjectId,...options}={}){
 }
 function undoChange(){
  if(window.nativeSloy?.canWrite===false)return;
- const entry=undoHistory.peek(state);
- if(!entry)return;
  const current=state;
+ let entry;
  try{
+  entry=undoHistory.peek(state);
+  if(!entry)return;
   state=validateBackup(entry.state);
   if(window.nativeSloy){
    const currentOrder=new Map(current.tasks.map((task,index)=>[task.id,index]));
@@ -974,7 +976,12 @@ function undoChange(){
    for(const {changed,task} of scopes.values())if(changed)rememberTaskListOrder(state,task);
   }
   if(!persist({track:false})){state=current;return;}
- }catch(error){state=current;toast(error.message);return;}
+ }catch(error){
+  state=current;
+  if(error instanceof StateMergeConflict){undoHistory.pop();toast('Отмена пропущена. '+error.message);}
+  else toast(error.message);
+  return;
+ }
  undoHistory.pop();
  vim.endRange();
  entry.onUndo?.();

@@ -32,7 +32,19 @@ test('native save refresh retains history while an external replacement clears i
  history.record(state);
  const reread={...state,tasks:[...state.tasks].reverse()};
  history.rebase(reread);
- assert.deepEqual(history.peek(reread).state.tasks,[{id:'a'},{id:'b'}]);
+ assert.deepEqual(history.peek(reread).state.tasks,[{id:'b'},{id:'a'}]);
  history.rebase(reread,{reset:true});
  assert.equal(history.available,false);
+});
+
+test('undo refuses an externally superseded field without changing another record',()=>{
+ const history=createUndoHistory(),base={projects:[],tasks:[{id:'a',title:'Before'},{id:'b',title:'Independent'}]};
+ history.rebase(base);
+ const edited=structuredClone(base);
+ edited.tasks[0].title='Local';
+ history.record(edited);
+ const latest=structuredClone(edited);
+ latest.tasks[0].title='External';
+ assert.throws(()=>history.peek(latest),/tasks \/ a \/ title/);
+ assert.deepEqual(latest.tasks,[{id:'a',title:'External'},{id:'b',title:'Independent'}]);
 });

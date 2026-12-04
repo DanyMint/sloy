@@ -1,9 +1,20 @@
+import {journalBlockTarget} from './journal-navigation.js';
+
 export const VIM_HELP_BUTTON_KEY='sloy-vim-help-button';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
 const interactive='button,a[href],summary,[role="button"],[role="link"],[role="checkbox"]';
 const customControl='[role="combobox"],[role="listbox"],[role="slider"],[role="spinbutton"],[role="tab"],[role="grid"],[role="tree"],[data-vim-ignore]';
 const layers='dialog[open],.idea-menu[open],#task-context-menu,#select-menu-popup,[data-weekly-menu][open],#task-filter-menu[open] .weekly-filter-label';
 const rowsSelector='[data-task-menu-row]';
+const listSelector='[data-vim-list]';
+const journalBlockSelector='[data-journal-vim-block]';
+const journalMoves=new Map([['KeyH','journal-prev'],['KeyL','journal-next'],['KeyJ','journal-finer'],['KeyK','journal-broader']]);
+const journalBlocks=[
+ ['KeyH','left','h','Блок слева'],['KeyJ','down','j','Блок ниже'],
+ ['KeyK','up','k','Блок выше'],['KeyL','right','l','Блок справа'],
+];
+const journalBlockByCode=new Map(journalBlocks.map(([code,direction])=>[code,'journal-block-'+direction]));
+const projectRowsSelector='.quarter-transfer:not(:disabled)';
 
 const listCommands=[
  ['down','j','Следующая видимая задача','KeyJ'],
@@ -18,14 +29,17 @@ const listCommands=[
  ['range','v','Начать или закончить выделение диапазона','KeyV'],
  ['add','a','Создать задачу','KeyA'],
  ['subtask','o','Создать подзадачу активной строки','KeyO'],
- ['complete','x','Изменить статус или завершить выбранные задачи','KeyX'],
+ ['complete','x','Завершить задачу или группу; вернуть выполненные в работу','KeyX'],
  ['move','m','Переместить задачи','KeyM'],
  ['plan','p','Запланировать задачи','KeyP'],
  ['undo','Ctrl+Z','Отменить последнее изменение']
 ];
 const destinations=[
  ['today','g t','Сегодня','KeyT'],
+ ['day','g d','Текущий день в Journal','KeyD'],
  ['week','g w','Текущая неделя в Journal','KeyW'],
+ ['quarter','g q','Текущий квартал в Journal','KeyQ'],
+ ['year','g y','Текущий год в Journal','KeyY'],
  ['projects','g p','Проекты','KeyP'],
  ['habits','g h','Привычки','KeyH']
 ];
@@ -56,17 +70,24 @@ export function vimHelpHTML(){
   '<div class="vim-help-grid">'+section('tasks','Список задач',listCommands)+
   section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей']])+
   '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['parent','h','Перейти к родителю'],['branch','z a','Свернуть или развернуть ветвь'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
+  section('planner','Journal',[['date','Shift+h / Shift+l','Предыдущий или следующий период'],['scale','Shift+j / Shift+k','К меньшему или большему периоду'],['blocks-horizontal','Ctrl+w h / Ctrl+w l','Перейти к блоку слева или справа'],['blocks-vertical','Ctrl+w j / Ctrl+w k','Перейти к блоку ниже или выше'],['focus','Tab','Перейти к нужному списку'],['move','j / k','Перемещаться внутри списка']])+
   section('ideas','Идеи',[['move','j / k','Следующая или предыдущая видимая идея'],['open','Enter','Открыть идею'],['add','a','Создать идею']])+
   section('search','Результаты поиска',[['focus','Tab','Перейти к результатам'],['move','j / k','Выбрать результат'],['open','l / Enter','Открыть результат'],['edit','/','Вернуться к запросу'],['close','Esc','Закрыть поиск']])+'</div></div>'+
-  '<p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
+  '<p class="vim-help-note vim-help-example">В браузере <kbd>Ctrl+w</kbd> может закрыть вкладку. Для перехода между блоками используйте <kbd>Tab</kbd>.</p><p class="vim-help-note vim-help-example">В плане Journal откройте меню задачи через <kbd>Shift</kbd>+<kbd>F10</kbd> и выберите «Добавить в открытый план» с указанной датой. В квартале так подписана стрелка добавления проекта; <kbd>Enter</kbd> на ней добавляет проект. <kbd>p</kbd> по-прежнему открывает выбор плана.</p><p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
 }
 
 export function vimKey(event,prefix=''){
- if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.ctrlKey||event.altKey||event.metaKey)return;
- const {code,shiftKey}=event;
+ if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.metaKey)return;
+ const {code,shiftKey,ctrlKey}=event;
+ if(ctrlKey){
+  if(shiftKey)return;
+  if(code==='KeyW')return 'journal-window-prefix';
+  return prefix==='window'?journalBlockByCode.get(code):undefined;
+ }
+ if(prefix==='window'&&code!=='Escape')return !shiftKey?journalBlockByCode.get(code):undefined;
  if(code==='Escape')return 'escape';
  if(code==='Slash')return shiftKey?'help':'search';
- if(shiftKey)return code==='KeyG'?'last':undefined;
+ if(shiftKey)return code==='KeyG'?'last':!prefix?journalMoves.get(code):undefined;
  if(prefix==='space')return code==='KeyE'?'explorer':undefined;
  if(prefix==='z')return code==='KeyA'?'branch':undefined;
  if(prefix)return code==='KeyG'?'first':destinationByCode.get(code);
@@ -77,6 +98,7 @@ export function vimKey(event,prefix=''){
 
 export function vimPrefixCommands(prefix,hasRows=false){
  if(prefix==='space')return [['Space e','Дерево проектов']];
+ if(prefix==='window')return journalBlocks.map(([,,letter,label])=>['Ctrl+w '+letter,label]);
  if(prefix==='z')return [['z a','Свернуть или развернуть ветвь']];
  return [...destinations.map(([,keys,label])=>[keys,label]),...(hasRows?[['g g','Первая строка']]:[])];
 }
@@ -122,62 +144,121 @@ export function rangeSelection(ids,anchor,end,base){
  return new Set([...base,...ids.slice(Math.min(first,last),Math.max(first,last)+1)]);
 }
 
-export function initVimNavigation({scope,selection,setSelection,run,navigate,help,search,hint,explorer}){
- const activeByScope=new Map(),settingsDrafts=new WeakMap();
+export function initVimNavigation({scope,selection,setSelection,run,navigate,help,search,hint,explorer,journalActive=()=>false,moveJournal=()=>false}){
+ const cursors=new Map(),lastListByScope=new Map(),lastJournalBlockByScope=new Map(),lastJournalPaneByScope=new Map(),settingsDrafts=new WeakMap();
  let range=null,prefix='',timer;
- const list=()=>[...document.querySelectorAll('main [data-vim-list]')].find(visible);
- const rowKey=row=>row?.closest('[data-task-list]')?.dataset.taskList+'|'+row?.dataset.taskId;
- const rows=()=>[...list()?.querySelectorAll(rowsSelector)||[]].filter(visible);
+ const shownList=node=>visible(node)&&!node.closest('details:not([open])');
+ const lists=()=>[...document.querySelectorAll('main '+listSelector)].filter(shownList);
+ const listName=container=>container.dataset.vimList;
+ const listKey=container=>JSON.stringify([scope(),listName(container)]);
+ const list=(target=document.activeElement)=>{
+  const shown=lists(),closest=target?.closest(listSelector);
+  return shown.includes(closest)?closest:shown.find(container=>listName(container)===lastListByScope.get(scope()))||
+   shown.find(container=>listName(container)==='planner-source')||shown[0];
+ };
+ const projects=container=>container?.classList.contains('quarter-catalog-scroll')||container?.classList.contains('quarter-focus-scroll');
+ const rowSelector=container=>projects(container)?projectRowsSelector:rowsSelector;
+ const rowKey=row=>row?.matches(projectRowsSelector)?row.dataset.id:row?.closest('[data-task-list]')?.dataset.taskList+'|'+row?.dataset.taskId;
+ const rows=container=>[...container?.querySelectorAll(rowSelector(container))||[]].filter(row=>visible(row)&&row.closest(listSelector)===container);
  const resetPrefix=()=>{
   prefix='';clearTimeout(timer);hint.hidden=true;
  };
  const status=()=>{
-  const container=list();
-  if(!container)return;
-  const selected=selection(),count=container.parentElement.querySelector('[data-vim-count]');
-  if(count)count.textContent='Выбрано: '+selected.size;
-  for(const row of container.querySelectorAll(rowsSelector))row.classList.toggle('is-task-selected',selected.has(row.dataset.taskId));
+  const selected=selection();
+  for(const container of lists()){
+   if(projects(container))continue;
+   const count=container.parentElement.querySelector('[data-vim-count]');
+   if(count)count.textContent='Выбрано: '+selected.size;
+   for(const row of container.querySelectorAll(rowsSelector))row.classList.toggle('is-task-selected',selected.has(row.dataset.taskId));
+  }
  };
- function activate(row,{focus=false,scroll=false}={}){
-  const container=list();
-  if(!container)return;
-  if(row)activeByScope.set(scope(),rowKey(row));
-  for(const item of container.querySelectorAll(rowsSelector))item.classList.toggle('is-vim-active',item===row);
+ function activate(container,row,{focus=false,scroll=false}={}){
+  const key=listKey(container);
+  if(row)cursors.set(key,rowKey(row));
+  for(const item of container.querySelectorAll(rowSelector(container))){
+   if(item.closest(listSelector)===container)item.classList.toggle('is-vim-active',item===row);
+  }
   if(focus&&(row||container)!==document.activeElement)(row||container).focus({preventScroll:true});
   if(scroll)row?.scrollIntoView({block:'nearest',inline:'nearest'});
  }
+ const journalBlocksInView=()=>[...document.querySelectorAll('#planner-view '+journalBlockSelector)].filter(visible);
+ const journalRegion=element=>element?.closest(journalBlockSelector);
+ const journalBlock=element=>journalRegion(element)?.dataset.journalVimBlock;
+ const listInBlock=block=>block?.matches(listSelector)?block:block?.querySelector(listSelector);
+ function focusJournalBlock(id){
+  const block=journalBlocksInView().find(item=>item.dataset.journalVimBlock===id);
+  if(!block)return false;
+  const pane=listInBlock(block);
+  const last=shownList(pane)?cursors.get(listKey(pane)):null;
+  const shown=shownList(pane)?rows(pane):[];
+  const row=shown.find(item=>rowKey(item)===last)||shown[0];
+  if(row)activate(pane,row,{focus:true,scroll:true});
+  else{
+   const target=block.querySelector(':scope > summary,button[aria-current="page"],button[aria-pressed="true"]')||(shownList(pane)?pane:block);
+   target.focus({preventScroll:true});
+   target.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  return true;
+ }
+ function shiftJournalBlock(direction){
+  const blocks=journalBlocksInView().map(block=>{
+   const {top,right,bottom,left}=block.getBoundingClientRect();
+   return {id:block.dataset.journalVimBlock,top,right,bottom,left};
+  });
+  const key=scope(),active=journalBlock(document.activeElement)||lastJournalBlockByScope.get(key)||'calendar';
+  const next=journalBlockTarget(blocks,active,direction,lastJournalPaneByScope.get(key));
+  if(next)focusJournalBlock(next);
+ }
+ function moveJournalControl(region,target,command){
+  if(!['left','right'].includes(command)||!['path','calendar'].includes(region?.dataset.journalVimBlock))return false;
+  const buttons=[...region.querySelectorAll('button[data-action="period-type"],button[data-action="select-period"],button[data-action="well-day"]')].filter(visible);
+  if(!buttons.length)return false;
+  const index=buttons.indexOf(target.closest('button'));
+  const next=index<0?buttons[0]:buttons[Math.max(0,Math.min(buttons.length-1,index+(command==='left'?-1:1)))];
+  next.focus({preventScroll:true});next.scrollIntoView({block:'nearest',inline:'nearest'});
+  return true;
+ }
  function snapshot(){
-  const container=list(),target=document.activeElement;
-  if(!container)return null;
-  const row=target?.closest(rowsSelector);
-  return {scope:scope(),active:activeByScope.get(scope()),ids:rows().map(rowKey),owned:container.contains(target),
+  const containers=lists(),target=document.activeElement,owner=target?.closest(listSelector);
+  if(!containers.length)return null;
+  const region=journalActive()?journalRegion(target):null;
+  const owned=containers.includes(owner)&&(!region||region.contains(owner));
+  const row=owned?target.closest(rowSelector(owner)):null;
+  return {scope:scope(),idsByList:new Map(containers.map(container=>[listName(container),rows(container).map(rowKey)])),
+   owned,owner:owned?listName(owner):undefined,
    rowId:rowKey(row),
    control:row&&row!==target?[...row.querySelectorAll(interactive)].indexOf(target):-1,
-   focused:target};
+   block:region?.dataset.journalVimBlock,focused:target};
  }
  function refresh(before,{restore=false}={}){
-  const container=list();
-  if(!container){range=null;return;}
-  const shown=rows(),ids=shown.map(rowKey),sameScope=before?.scope===scope();
-  if(range&&(range.scope!==scope()||!ids.includes(range.anchor)))range=null;
-  const id=recoverActiveId(sameScope?before.ids:[],ids,sameScope?before.active??activeByScope.get(scope()):activeByScope.get(scope()));
-  const row=shown.find(item=>rowKey(item)===id);
-  const focused=document.activeElement;
-  const lostFocus=focused===document.body||focused===container||!visible(focused);
-  const takeFocus=sameScope&&before.owned&&(lostFocus||restore&&focused===before.focused);
-  activate(row,{focus:takeFocus,scroll:takeFocus});
-  if(takeFocus&&!restore&&id===before.rowId&&before.control>=0){
-   const control=row?.querySelectorAll(interactive)[before.control];
-   if(visible(control)&&!control.disabled)control.focus({preventScroll:true});
+  const sameScope=before?.scope===scope();
+  for(const container of lists()){
+   const key=listKey(container),shown=rows(container),ids=shown.map(rowKey);
+   const focused=document.activeElement,lostFocus=focused===document.body||focused===container||!visible(focused);
+   const active=cursors.get(key),id=recoverActiveId(sameScope?before.idsByList.get(listName(container))||[]:[],ids,active);
+   // The quarter transfer action restores keyboard focus itself when a button disappears.
+   const detachedTransfer=projects(container)&&before?.focused?.matches(projectRowsSelector)&&!ids.includes(before.rowId);
+   const takeFocus=sameScope&&before.owned&&before.owner===listName(container)&&!detachedTransfer&&(lostFocus||restore&&focused===before.focused);
+   const row=shown.find(item=>rowKey(item)===id);
+   if(range?.scope===key&&!ids.includes(range.anchor))range=null;
+   activate(container,row,{focus:takeFocus,scroll:takeFocus});
+   if(takeFocus&&!restore&&id===before.rowId&&before.control>=0){
+    const control=row?.querySelectorAll(interactive)[before.control];
+    if(visible(control)&&!control.disabled)control.focus({preventScroll:true});
+   }
   }
+  if(sameScope&&!before.owned&&before.block&&!before.focused.closest(editable)&&document.activeElement===document.body)focusJournalBlock(before.block);
+  if(range&&!lists().some(container=>range.scope===listKey(container)))range=null;
   status();
  }
- function move(command){
-  const shown=rows(),row=shown.find(item=>rowKey(item)===activeByScope.get(scope()));
+ function move(command,container,fromPane){
+  const shown=rows(container),row=shown.find(item=>rowKey(item)===cursors.get(listKey(container)));
   const index=shown.indexOf(row);
   if(index<0)return false;
   let target;
-  if(command==='left'||command==='right'){
+  if(fromPane&&(command==='up'||command==='down'))target=row;
+  else if(command==='left'||command==='right'){
+   if(projects(container))return false;
    const branch=row.parentElement,children=branch.querySelector(':scope > .scope-branch-children');
    if(command==='left'){
     for(let parent=branch.parentElement.closest('.scope-branch');parent;parent=parent.parentElement.closest('.scope-branch')){
@@ -190,8 +271,8 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    target=shown[next];
   }
   if(!target)return false;
-  activate(target,{focus:true,scroll:true});
-  if(range&&['up','down'].includes(command)){
+  activate(container,target,{focus:true,scroll:true});
+  if(range?.scope===listKey(container)&&['up','down'].includes(command)){
    const keys=rangeSelection(shown.map(rowKey),range.anchor,rowKey(target),[]);
    setSelection(new Set([...range.base,...shown.filter(item=>keys.has(rowKey(item))).map(item=>item.dataset.taskId)]));
    status();
@@ -199,27 +280,34 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   return true;
  }
  function focusList(id){
-  if(!list())return false;
-  const shown=rows();
-  activate(shown.find(row=>id?row.dataset.taskId===id:rowKey(row)===activeByScope.get(scope()))||shown[0],{focus:true,scroll:true});
+  const container=list();
+  if(!container)return false;
+  const shown=rows(container);
+  activate(container,shown.find(row=>id?row.dataset.taskId===id:rowKey(row)===cursors.get(listKey(container)))||shown[0],{focus:true,scroll:true});
   return true;
  }
  document.addEventListener('focusin',event=>{
   resetPrefix();
   if(event.target.matches('#settings-view input[type=text],#settings-view input[type=password],#settings-view input:not([type]),#settings-view textarea'))settingsDrafts.set(event.target,event.target.value);
-  const container=list();
-  if(!container?.contains(event.target))return;
-  if(event.target===container&&!container.contains(event.relatedTarget))focusList();
+  const block=journalActive()&&journalBlock(event.target);
+  if(block){
+   lastJournalBlockByScope.set(scope(),block);
+   if(block==='source'||block==='focus')lastJournalPaneByScope.set(scope(),block);
+  }
+  const container=event.target.closest(listSelector);
+  if(!visible(container))return;
+  lastListByScope.set(scope(),listName(container));
+  if(event.target===container&&!listName(container)&&!container.contains(event.relatedTarget))focusList();
   else{
-   const row=event.target.closest(rowsSelector);
-   if(visible(row))activate(row);
+   const row=event.target.closest(rowSelector(container));
+   if(visible(row))activate(container,row);
   }
  });
  window.addEventListener('blur',resetPrefix);
  document.addEventListener('compositionstart',resetPrefix);
  document.addEventListener('toggle',event=>{
   if(event.target.open&&event.target.matches('dialog,[data-weekly-menu],#task-filter-menu'))resetPrefix();
-  if(event.target.matches('details')&&list()?.contains(event.target))refresh(null);
+  if(event.target.matches('details')&&event.target.closest(listSelector))refresh(null);
  },true);
  const normal=()=>{
   const main=document.querySelector('main');
@@ -256,17 +344,24 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(event.repeat&&event.code==='Space'&&(wasPrefixed==='space'||target.matches(rowsSelector)))event.preventDefault();
    return;
   }
-  const container=list(),inList=container?.contains(target),row=rows().find(item=>rowKey(item)===activeByScope.get(scope()));
-  const onControl=target.closest(interactive),inTree=explorer.active(target);
-  if(event.repeat&&!movement.has(command))return;
+  const region=journalActive()?journalRegion(target):null,owner=target.closest(listSelector);
+  const container=region?(region.contains(owner)&&shownList(owner)?owner:null):list(target);
+  const inList=container?.contains(target),projectList=projects(container);
+  const row=rows(container).find(item=>rowKey(item)===cursors.get(listKey(container)));
+  const onControl=target.closest(interactive),inTree=explorer.active(target),inJournal=journalActive()&&(target===document.body||!!target.closest('main'))&&!inTree;
+  if(command==='journal-window-prefix'){
+   if(!inJournal)return;
+   if(event.repeat){event.preventDefault();return;}
+  }
+  if(event.repeat&&!movement.has(command)&&!['journal-prev','journal-next'].includes(command))return;
   if(command==='escape'){
    if(!wasPrefixed){
     if(range){setSelection(range.base);range=null;status();}
     else{clearSelection();normal();}
    }
-  }else if(command==='prefix'||command==='branch-prefix'||command==='select'&&!inList&&!inTree&&!onControl){
+  }else if(command==='journal-window-prefix'||command==='prefix'||command==='branch-prefix'||command==='select'&&!inList&&!inTree&&!onControl){
    if(command==='branch-prefix'&&!inTree&&(!inList||!row))return;
-   prefix=command==='prefix'?'g':command==='branch-prefix'?'z':'space';
+   prefix=command==='journal-window-prefix'?'window':command==='prefix'?'g':command==='branch-prefix'?'z':'space';
    hint.replaceChildren(...vimPrefixCommands(prefix,Boolean(container||inTree)).map(([keys,label])=>{
     const item=document.createElement('span');
     for(const key of keys.split(' ')){
@@ -276,6 +371,17 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
     return item;
    }));
    hint.hidden=false;timer=setTimeout(resetPrefix,1100);
+  }else if(command.startsWith('journal-block-')){
+   if(!inJournal)return;
+   resetPrefix();
+   shiftJournalBlock(command.slice('journal-block-'.length));
+  }else if(command.startsWith('journal-')){
+   if(!inJournal)return;
+   const block=journalBlock(target);
+   if(moveJournal(command)){
+    if(block){if(!focusJournalBlock(block)&&!focusJournalBlock('calendar'))normal();}
+    else normal();
+   }
   }else if(command==='explorer'){
    if(!explorer.enter())return;
   }else if(wasPrefixed==='g'&&destinationByCode.get(event.code)===command){
@@ -293,13 +399,18 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    // Use the native Enter action on the focused title button.
   }else if(command==='add'){
    if(!run(command,row))return;
+  }else if(moveJournalControl(region,target,command)){
+   // The period path and calendar have their own horizontal controls.
   }else if(container&&movement.has(command)){
-   if(!move(command))return;
+   if(projectList&&!inList||!move(command,container,target===container&&!!listName(container)))return;
+  }else if(projectList){
+   // Project transfer controls keep native Enter, Space and Tab behavior.
+   return;
   }else if(inList&&command==='range'&&row){
    if(range)range=null;
    else{
     const id=row.dataset.taskId;
-    range={scope:scope(),anchor:rowKey(row),base:new Set(selection())};
+    range={scope:listKey(container),anchor:rowKey(row),base:new Set(selection())};
     setSelection(rangeSelection([id],id,id,range.base));
     status();
    }
@@ -312,5 +423,5 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   }else return;
   event.preventDefault();
  });
- return {snapshot,refresh,focusList,status,resetPrefix,clearSelection,focusNormal:normal,endRange:()=>{range=null;}};
+ return {snapshot,refresh,focusList,status,resetPrefix,clearSelection,focusNormal:normal,focusJournalBlock,endRange:()=>{range=null;}};
 }

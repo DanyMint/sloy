@@ -153,3 +153,15 @@ main[tabindex="-1"]:focus,
 .vim-key-separator {
  color:var(--muted);
 }
+
+/* One keyboard ring: on the focused control or row, otherwise on the block itself. */
+#planner-view [data-journal-vim-block] {scroll-margin-block:16px}
+#planner-view [data-journal-vim-block]:focus-visible,
+#planner-view [data-journal-vim-block] :is(button,summary,[data-vim-list],.is-vim-active):focus-visible {
+ outline:1px solid var(--focus);outline-offset:-1px;
+}
+#planner-view [data-journal-vim-block]:focus-visible {border-radius:8px}
+#planner-view [data-journal-vim-block="path"] button:focus-visible,
+#planner-view [data-journal-vim-block="calendar"] button:focus-visible {background:var(--accent-soft)}
+#planner-view .well-week-day.selected:focus-visible {box-shadow:none}
+#planner-view #journal-statistics:focus-visible {outline-offset:4px}

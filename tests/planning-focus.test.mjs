@@ -2,12 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {seedState,period,clone,validateBackup,tasksMarkdown,parseMarkdown,mergeTasks} from '../dist/model.js';
 import {saveProject,attachTask,setTaskStatus,setProjectCompleted,isProjectCompleted,isTaskActive,materializeRepeats} from '../dist/domain.js';
-import {journalPlan,selectFocus,freezeJournal,unfreezeJournal,addJournalTask,weeklyTasks,draftTaskCandidates,selectJournalTask} from '../dist/journal.js';
+import {journalPlan,selectFocus,freezeJournal,unfreezeJournal,addJournalTask,weeklyTasks,draftTaskCandidates,selectJournalTask,openPlanLabel} from '../dist/journal.js';
 import {weeklyPlanningContext,weeklySourcesHTML} from '../dist/weekly-planning.js';
 import {focusPlannerHTML,focusCount} from '../dist/journal-pages.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
 import {kanbanHTML,defaultBoard,applyBoard,moveKanbanTask} from '../dist/kanban.js';
 import {overdueTasks,addOverplan} from '../dist/day-flow.js';
+import {openTaskPlanOption,planTasks} from '../dist/task-commands.js';
 import {canSwipeTask} from '../dist/task-swipe.js';
 const day='2026-10-31';
 function fixture(){const s=seedState();s.plans={};s.tasks.forEach(t=>{t.done=false;t.completedAt='';});return s;}
@@ -26,7 +27,7 @@ test('quarter accepts either an annual project or a child milestone',()=>{
  assert.equal(selectFocus(s,q,'project',root.id),true);assert.equal(selectFocus(s,q,'project',child.id),true);
  assert.equal(selectFocus(s,q,'project',root.id),false);
  assert.deepEqual(journalPlan(s,q).focusProjects,[child.id]);
- assert.doesNotMatch(focusPlannerHTML(s,q),new RegExp('Добавить в фокус: '+root.name));
+ assert.doesNotMatch(focusPlannerHTML(s,q),new RegExp('Добавить в открытый план[^"]*: '+root.name));
  freezeJournal(s,q);assert.deepEqual(journalPlan(s,q).snapshot.focusProjects.map(p=>p.id),[child.id]);
 });
 test('weekly focus stays empty until the quarter is fixed and all other work remains available',()=>{
@@ -77,7 +78,7 @@ test('quarter picker uses arrows on the year side and removes selected children 
  annual(s);const child=saveProject(s,{name:'Отдельная веха',parentId:root.id});
  let [year,plan]=focusPlannerHTML(s,q).split('<section class="panel quarter-plan-panel"');
  assert.match(year,/quarter-catalog-panel/);
- assert.match(year,/aria-label="Добавить в фокус: Отдельная веха"[^>]*><svg/);
+ assert.match(year,/aria-label="Добавить в открытый план · [^"]*2026: Отдельная веха"[^>]*><svg/);
  assert.ok(year.includes('>Отдельная веха</span>'));
  assert.ok(!year.includes(root.name+' › '+child.name));
  assert.match(year,/\+ Подпроект/);
@@ -126,4 +127,28 @@ test('legacy draft duplicates can still be removed before fixing the plan',()=>{
  assert.equal(selectJournalTask(s,week,parent.id),true);
  freezeJournal(s,week);
  assert.deepEqual(journalPlan(s,week).snapshot.items.map(t=>t.id),[child.id]);
+});
+
+
+test('adding to the open plan targets the viewed draft, not today, and does not toggle or bypass eligibility',()=>{
+ const s=fixture(),task=s.tasks[0],nextDay='2027-01-01',week=period('week',nextDay),daily=period('day',nextDay);
+ task.due='';
+ assert.equal(openTaskPlanOption(s,daily,[task.id]),null);
+ assert.equal(openTaskPlanOption(s,period('quarter',nextDay),[task.id]),null);
+ const option=openTaskPlanOption(s,week,[task.id,'missing']);
+ assert.deepEqual(option,{id:'week',period:week,ids:[task.id]});
+ assert.match(openPlanLabel(week),/28 дек\. 2026 — 3 янв\. 2027/u);
+ assert.match(openPlanLabel(daily),/1 янв\. 2027/u);
+ const withWeek=planTasks(s,option);
+ assert.deepEqual(s.plans,{});
+ assert.deepEqual(Object.keys(withWeek.plans),[week.key]);
+ assert.equal(openTaskPlanOption(withWeek,week,[task.id]),null);
+ const dayOption=openTaskPlanOption(withWeek,daily,[task.id]);
+ assert.deepEqual(dayOption,{id:'day',period:daily,ids:[task.id]});
+ const withDay=planTasks(withWeek,dayOption);
+ assert.deepEqual(withDay.plans[daily.key].selected,[task.id]);
+ freezeJournal(withWeek,daily);
+ assert.equal(openTaskPlanOption(withWeek,daily,[task.id]),null);
+ freezeJournal(withWeek,week);
+ assert.equal(openTaskPlanOption(withWeek,week,[s.tasks[1].id]),null);
 });

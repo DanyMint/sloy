@@ -5,7 +5,7 @@ import {clone,period} from '../dist/model.js';
 import {freezeJournal} from '../dist/journal.js';
 import {createUndoHistory} from '../dist/undo-history.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
-import {taskMenuTargets,completionTargets,completeTasks,deleteTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
+import {taskMenuTargets,plannerCompletionIds,completionTargets,groupCompletion,completeTasks,deleteTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
 
 const day='2026-11-27';
 const fixture=()=>normalizeState({version:1,areas:[{id:'zone',name:'Зона',description:''}],
@@ -111,6 +111,75 @@ test('mixed completion creates one recurrence, preserves completed tasks and rol
  const before=clone(state);
  assert.throws(()=>completeTasks(state,targets,day));
  assert.deepEqual(state,before);
+});
+
+test('group toggle completes a mixed selection, then reopens the group in one undo step',()=>{
+ const initial=fixture(),[previous,,open]=initial.tasks;
+ Object.assign(previous,{done:true,completedAt:'2026-11-26'});
+ const first=groupCompletion(completionTargets(initial,[previous,open]));
+ assert.deepEqual(first,{done:true,tasks:[open]});
+ const {candidate:done}=completeTasks(initial,first.tasks,day);
+ assert.deepEqual(done.tasks[0],previous);
+ const second=groupCompletion(completionTargets(done,[done.tasks[0],done.tasks[2]]));
+ assert.deepEqual(second,{done:false,tasks:[done.tasks[0],done.tasks[2]]});
+ const {candidate:reopened}=completeTasks(done,second.tasks,day);
+ assert.deepEqual(reopened.tasks.map(task=>[task.done,task.completedAt]),Array(4).fill([false,'']));
+ const history=createUndoHistory();
+ history.rebase(done);
+ history.record(reopened);
+ assert.deepEqual(history.peek(reopened).state.tasks,done.tasks);
+ assert.deepEqual(groupCompletion([]),{done:false,tasks:[]});
+});
+
+test('group toggle uses eligible statuses only and keeps planner restrictions when reopening',()=>{
+ const state=fixture(),[completed,duplicate,source,nativeRepeat]=state.tasks;
+ for(const task of [completed,duplicate])Object.assign(task,{done:true,completedAt:day});
+ nativeRepeat.nativeRecurrenceRule='every workday';
+ const row=(task,planningOnly=false)=>({
+  dataset:{taskId:task.id},
+  hasAttribute:name=>planningOnly&&name==='data-planning-only-row',
+  closest:()=>null,
+ });
+ const allowedIds=plannerCompletionIds([row(completed),row(source,true),row(duplicate,true),row(duplicate),row(nativeRepeat)],{batch:true});
+ const toggle=groupCompletion(completionTargets(state,state.tasks,{allowedIds,native:true}));
+ assert.deepEqual(toggle,{done:false,tasks:[completed]});
+ const {candidate}=completeTasks(state,toggle.tasks,day);
+ assert.equal(candidate.tasks[0].done,false);
+ assert.deepEqual(candidate.tasks.slice(1),state.tasks.slice(1));
+});
+
+test('mixed completion changes only tasks allowed by the current planner rows and supports undo',()=>{
+ const state=fixture(),[planning,child,normal]=state.tasks;
+ const selection=new Set([planning.id,normal.id]),allowedIds=new Set([normal.id,child.id]);
+ const targets=taskMenuTargets(normal.id,selection).map(id=>state.tasks.find(task=>task.id===id));
+ const eligible=completionTargets(state,targets,{completeOnly:true,allowedIds});
+ assert.deepEqual(eligible,[normal]);
+ assert.deepEqual(completionTargets(state,[planning],{allowedIds}),[]);
+ assert.deepEqual(completionTargets(state,[planning]),[planning]);
+ const {candidate}=completeTasks(state,eligible,day);
+ assert.equal(candidate.tasks.find(task=>task.id===normal.id).done,true);
+ assert.equal(candidate.tasks.find(task=>task.id===planning.id).done,false);
+ const history=createUndoHistory();
+ history.rebase(state);
+ history.record(candidate);
+ assert.deepEqual(history.peek(candidate).state.tasks,state.tasks);
+});
+
+test('batch completion skips a weekly task that is also overdue, while its explicit overdue row still works',()=>{
+ const state=fixture(),[duplicated,,normal]=state.tasks;
+ const row=(task,planningOnly=false)=>({
+  dataset:{taskId:task.id},
+  hasAttribute:name=>planningOnly&&name==='data-planning-only-row',
+  closest:()=>null,
+ });
+ const rows=[row(duplicated),row(normal),row(duplicated,true)];
+ const options={completeOnly:true,allowedIds:plannerCompletionIds(rows,{batch:true})};
+ const targets=completionTargets(state,[normal,duplicated],options);
+ assert.deepEqual(targets,[normal]);
+ const {candidate}=completeTasks(state,targets,day);
+ assert.equal(candidate.tasks.find(task=>task.id===duplicated.id).done,false);
+ assert.deepEqual(completionTargets(state,[duplicated],{allowedIds:plannerCompletionIds(rows)}),[duplicated]);
+ assert.deepEqual(completionTargets(state,[duplicated],{allowedIds:plannerCompletionIds(rows,{planningOriginId:duplicated.id})}),[]);
 });
 
 test('week, day draft and today extras preserve dates, deduplicate and respect snapshots',()=>{

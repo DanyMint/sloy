@@ -21,7 +21,8 @@ import {initNestedScroll} from './nested-scroll.js';
 import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
 import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
-import {dayStartPage,addOverplan} from './day-flow.js';
+import {dayStartPage,addOverplan,canRescheduleDayTask,rescheduleDayTask} from './day-flow.js';
+import {rescheduledTo} from './planning-history.js';
 import {createDayRollover} from './day-rollover.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
@@ -29,6 +30,7 @@ import {boardConfig,boardSettingsHTML,applyBoard,moveKanbanTask} from './kanban.
 import {enableTaskDragging} from './drag-drop.js';
 import {taskBranches,taskListHTML,taskListScope,taskRowRenderer,tasksInScopeOrder} from './task-rows.js';
 import {journalPlan as getPlan,freezeJournal as freezePlan,weeklyTasks,draftTaskCandidates,selectJournalTask,selectFocus,addDayTask,addJournalTask,openPlanLabel,unifyDayReflection,unfreezeJournal,removeFromWeeklyDrafts,weeklyDraftRepeatError} from './journal.js';
+import {periodReview,periodReviewHTML} from './period-review.js';
 import {focusPlannerHTML,quarterTransferFocusId,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
 import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
@@ -335,12 +337,12 @@ function renderPlanner() {
   $('#year-statistics').setAttribute('aria-label',type==='quarter'?'Статистика фокуса квартала':'Статистика фокуса года');
   updateMarkup($('#year-statistics'),projectHorizon?(type==='year'?yearStatsHTML(state,p):quarterStatsHTML(state,p)):'');
   if(projectHorizon){$('#plan-content').innerHTML='';$('#task-list').innerHTML='';$('#reflection-section').innerHTML='';if(type==='quarter'){$('.quarter-catalog-scroll').scrollTop=quarterScroll;$('.quarter-focus-scroll').scrollTop=quarterFocusScroll;}return;}
-  const capacity=plan.snapshot?.capacity??plan.capacity;
+  const review=periodReview(state,p,c),capacity=plan.snapshot?.capacity??plan.capacity;
   const metrics=[
     {label:'В '+(frozen?'исходном плане':'черновике'),icon:'▤',value:c.total,unit:plural(c.total,['задача','задачи','задач']),desc:frozen?'состав сохранён':'выберите задачи для плана'},
     {label:'Выполнено по плану',icon:'✓',value:c.done,unit:'/ '+c.total,desc:Math.round(c.done/Math.max(c.total,1)*100)+'% в этом периоде',progress:c.done/Math.max(c.total,1)*100},
     {label:'Объём плана',icon:'◷',value:number(c.hours),unit:'ч / '+number(capacity)+' ч',desc:c.hours>capacity?'выше доступного времени на '+number(c.hours-capacity)+' ч':'есть '+number(Math.max(capacity-c.hours,0))+' ч свободного времени'},
-    {label:'Сделано вне плана',icon:'↗',value:c.extras.length,unit:plural(c.extras.length,['задача','задачи','задач']),desc:'видно в факте, не меняет план'}
+    {label:'Сделано вне плана',icon:'↗',value:review.outside.length,unit:plural(review.outside.length,['задача','задачи','задач']),desc:'видно в факте, не меняет план'}
   ];
   $('#metrics').innerHTML=metrics.map(m=>'<div class="metric"><div class="metric-label"><span class="metric-icon">'+m.icon+'</span>'+m.label+'</div><div class="metric-number">'+m.value+'<span>'+m.unit+'</span></div><div class="metric-desc">'+m.desc+(m.progress!==undefined?'<span class="tiny-progress"><i style="width:'+m.progress+'%"></i></span>':'')+'</div></div>').join('');
   $('#plan-content').innerHTML='<div class="panel-header"><div class="panel-heading"><div><h2>'+(frozen?'Зафиксированный план':type==='day'?'План дня':'Собираем план')+'</h2><p>'+(type==='day'?'Первоначальный план дня':frozen?'То, что вы решили в начале периода':'Что действительно важно в этом периоде')+'</p></div></div><span class="badge '+(frozen?'frozen':'')+'">'+(frozen?'◈ Зафиксирован':'Черновик')+'</span></div><div class="focus-block"><div class="focus-label"><span>◎</span> ФОКУС ПЕРИОДА</div>'+(frozen?'<div class="focus-text">'+esc(plan.snapshot.goal||'Фокус не задан')+'</div>':'<textarea id="plan-goal" aria-label="Фокус периода" placeholder="Какой результат сделает этот период удачным?" maxlength="2000">'+esc(plan.goal)+'</textarea>')+'</div><div class="plan-list-label"><span>'+(frozen?'ПЛАН НА СТАРТЕ':'ЗАДАЧИ В ПЛАНЕ')+'</span><span>'+(frozen?'ФАКТ':'ОЦЕНКА')+'</span></div><div id="plan-task-list" data-vim-list="planner-focus" data-task-list="journal-plan" class="plan-task-list" tabindex="0" aria-label="Задачи в плане">'+ (c.total?journalPlanRows(c.rows,p,frozen):'<div class="empty-state"><span class="empty-symbol">⊹</span>Оставьте в плане главное<p>Выберите задачи из списка.<br>Статусы выполнения останутся общими для всех периодов.</p></div>')+'</div><div class="plan-footer"><div class="capacity-row"><span>'+number(c.hours)+' ч из '+number(capacity)+' ч доступны</span>'+(frozen?'<span>'+Math.round(c.hours/Math.max(capacity,1)*100)+'% загрузки</span>':'<label>Ёмкость <input id="plan-capacity" type="number" min="0" max="8760" step="0.5" aria-label="Доступно часов" value="'+capacity+'"> ч</label>')+'</div><div class="capacity-bar '+(c.hours>capacity?'over':'')+'"><i style="width:'+Math.min(c.hours/Math.max(capacity,1)*100,100)+'%"></i></div>'+(frozen?'<div class="frozen-footer"><span>◈ '+dateFormat(plan.snapshot.at.slice(0,10),{day:'numeric',month:'short',year:'numeric'})+' · '+c.total+' '+plural(c.total,['задача','задачи','задач'])+'</span><button class="text-button" data-action="unfreeze">Снять фиксацию</button></div>':'<button class="primary-button wide" data-action="freeze" '+(!c.total&&!focusCount(state,p)&&type!=='day'?'disabled':'')+'><span>◇</span> Зафиксировать план</button><p class="button-caption">Состав и оценки сохранятся. Статусы останутся живыми.</p>')+'</div>';
@@ -350,7 +352,7 @@ function renderPlanner() {
   renderTasks();$('#task-list').scrollTop=liveScroll;$('#plan-task-list').scrollTop=planScroll;
   const dayExtras=[...c.extras,...(plan.overplan||[]).map(id=>state.tasks.find(t=>t.id===id)).filter(t=>t&&!c.extras.some(e=>e.id===t.id))];
   $('#reflection-section').innerHTML=type==='day'?'<section class="reflection-section" tabindex="0" data-journal-vim-block="review" aria-label="Рефлексия и задачи вне плана"><div><div class="reflection-title"><span>↳</span> Вне плана <span class="count">'+dayExtras.length+'</span></div>'+(dayExtras.length?'<div class="extra-items" tabindex="0" data-vim-list="planner-extras" data-task-list="journal-extras" aria-label="Задачи вне плана">'+taskListHTML(state,dayExtras,taskInteraction(),task=>({action:`<span class="muted-tag">${task.done?(task.completedAt?dateFormat(task.completedAt):'Выполнена без даты'):task.skipped?'Пропущена':task.cancelled?'Отменена':'Не выполнена'}</span>`}))+'</div>':'<div class="no-extras">Здесь появятся задачи, выполненные в этом периоде<br>и не включённые в исходный план.</div>')+'</div><div class="day-reflection"><div class="reflection-title"><span>✎</span> Что беру с собой дальше</div><textarea id="reflection" aria-label="Что беру с собой дальше" maxlength="20000" placeholder="Что получилось? Что перенести? Что изменить?">'+esc(plan.reflection)+'</textarea>'+plannerDiaryHTML(state,anchor,timeFormat)+'</div></section>':'';
-  updateMarkup($('#period-chart'),taskChartHTML(c,frozen));
+  updateMarkup($('#period-chart'),periodReviewHTML(review,p,frozen)+'<details class="period-review-chart" data-collapse-key="period-chart:'+p.key+'"><summary>График выполнения</summary>'+taskChartHTML(c,frozen)+'</details>');
   $('.journal-stats-heading h2').textContent=type==='day'?'Итоги дня':type==='week'?'Итоги недели':'Итоги квартала';
   $('.journal-stats-heading>span').textContent=frozen?'По зафиксированному плану':'По текущему черновику';
   const focus=$('#plan-content .focus-block');if(focus)focus.hidden=type==='day';
@@ -360,7 +362,8 @@ function plural(n,forms){return forms[n%10===1&&n%100!==11?0:[2,3,4].includes(n%
 function journalPlanRows(rows,p,frozen){
  const byId=new Map(rows.map(row=>[row.item.id,row]));
  const status=live=>{
-  const [label,color]=liveStatus(live,p);
+  const moved=p.type==='day'&&rescheduledTo(live,p.start);
+  const [label,color]=moved?['Перенесена на '+dateFormat(moved),'muted']:liveStatus(live,p);
   return `<span class="status-inline ${color}">${label}</span>`;
  };
  const liveTasks=rows.flatMap(row=>row.live?[row.live]:[]);
@@ -1202,6 +1205,11 @@ function taskMenuCompletionTargets(tasks,context,batch=false){
  return completionTargets(state,tasks,{native:!!window.nativeSloy,allowedIds});
 }
 
+function rescheduleSourceDay(list){
+ if(page==='today'&&['today-plan','today-overplan'].includes(list))return todayScreenDay;
+ if(page==='planner'&&type==='day'&&list==='journal-plan')return anchor;
+ return null;
+}
 function describeTaskMenu(row,origin,ids=taskMenuTargets(row.dataset.taskId,desktopTasks.selection),{keyboard=false,toggleSelection=false}={}){
  const rowId=row?.dataset.taskId;
  const context={...taskScreen(origin),rowId,list:row?.closest('[data-task-list]')?.dataset.taskList,ids,fromTrigger:origin.hasAttribute('data-task-menu-trigger'),day:today(),vim:keyboard};
@@ -1214,6 +1222,8 @@ function describeTaskMenu(row,origin,ids=taskMenuTargets(row.dataset.taskId,desk
  if(!group)add('open','Открыть');
  if(!toggleGroup&&eligible.length)add('toggle-done',task.done?'Вернуть в работу':'Завершить',{done:task.done});
  if(!group)add('subtask','Добавить подзадачу');
+ const from=rescheduleSourceDay(context.list);
+ if(!group&&from&&canRescheduleDayTask(state,from,task.id))add('reschedule-tomorrow',(from===today()?'Перенести на завтра · ':'Перенести на ')+dateFormat(addDays(from,1)),{from});
  if(planCount)add('plan',group?'Добавить в план… ('+planCount+')':'Запланировать…');
  const openPlan=page==='planner'?openTaskPlanOption(state,current(),ids):null;
  if(openPlan)add('open-plan',openPlanLabel(openPlan.period)+(group?' ('+openPlan.ids.length+')':''),{period:openPlan.period});
@@ -1276,6 +1286,11 @@ function executeTaskMenu(command,context){
       if(state!==context.screenState)closeModal();
      }catch(error){toast(error.message);}
     }});
+  }else if(command.id==='reschedule-tomorrow'){
+   if(ids.length!==1||command.from!==rescheduleSourceDay(context.list)){unavailable();return;}
+   const candidate=clone(state),to=rescheduleDayTask(candidate,command.from,id);
+   if(!to){unavailable();return;}
+   if(commitTaskChange(candidate,{message:'Перенос на завтра отменён'})){render();toast('Перенесено на '+dateFormat(to),true);}
   }else if(command.id==='open-plan'){
    if(!addTasksToOpenPlan(command.period,ids))unavailable();
   }else if(command.id==='plan'){

@@ -56,9 +56,10 @@ const taskProperties={
  nextOccurrenceId:'next_occurrence_id',previousOccurrenceId:'previous_occurrence_id',
  recurrence:'recurrence',repeatEvery:'repeat_every',repeatUnit:'repeat_unit',repeatFrom:'repeat_from',
  repeatMissed:'repeat_missed',repeatAnchor:'repeat_anchor',skippedAt:'skipped_at',
- kanbanColumnId:'kanban_column_id',kanbanOrder:'kanban_order',listOrder:'list_order'
+ kanbanColumnId:'kanban_column_id',kanbanOrder:'kanban_order',listOrder:'list_order',
+ planned_days:'planned_days',rescheduled:'rescheduled'
 };
-const trackedTaskFields=['title','blockId','done','cancelled','someday','skipped','due','completedAt','description',...Object.keys(taskProperties)];
+const trackedTaskFields=['title','blockId','done','cancelled','someday','skipped','due','completedAt','description',...Object.keys(taskProperties).filter(key=>key!=='planned_days'&&key!=='rescheduled')];
 const taskStart='<!-- sloy:task:start -->',taskEnd='<!-- sloy:task:end -->';
 const taskMarker=new RegExp('^'+taskStart+'\\r?\\n([^\\r\\n]*)\\r?\\n'+taskEnd+'(?:\\r?\\n){0,2}');
 function readTask(note){
@@ -186,6 +187,7 @@ export function encodeVault(state,decoded,settings={}){
   const parent=link(paths.get(task.parentTaskId||task.projectId||task.areaId))||task.unresolvedParent||null;
   if(binding&&!binding.needsSync&&JSON.stringify(note.meta.parent??null)===JSON.stringify(parent)&&
     JSON.stringify(task.attachments||[])===JSON.stringify(binding.task.attachments)&&
+    ['planned_days','rescheduled'].every(key=>JSON.stringify(task[key]??null)===JSON.stringify(binding.task[key]??null))&&
     trackedTaskFields.every(key=>task[key]===binding.task[key]||task[key]==null&&binding.task[key]==null))continue;
   writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:taskText(note,task,parent)});
  }

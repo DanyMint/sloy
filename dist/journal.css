@@ -125,3 +125,18 @@
 .quarter-transfer svg{display:block;flex:none}
 @media(max-width:900px){.quarter-board{grid-template-columns:minmax(0,1fr);gap:14px}.quarter-catalog-scroll,.quarter-focus-scroll{max-height:none;overflow:visible;overscroll-behavior-y:auto}}
 @media(pointer:coarse){.quarter-project-link,.quarter-new-child{min-height:44px}}
+
+.period-review h3{margin:0;font-size:14px;font-weight:600}
+.period-review-caption{margin:5px 0 12px;font-size:12px;color:var(--secondary)}
+.period-review-group{border-top:1px solid var(--line)}
+.period-review-group summary,.period-review-chart>summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.period-review-group summary::-webkit-details-marker,.period-review-chart>summary::-webkit-details-marker{display:none}
+.period-review-group summary::before,.period-review-chart>summary::before{content:'';flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;width:5px;height:5px;transform:rotate(-45deg);margin-inline:3px 5px}
+.period-review-group[open] summary::before,.period-review-chart[open]>summary::before{transform:rotate(45deg)}
+.period-review-group .count{margin-inline-start:auto}
+.period-review-group ul{margin:0 0 8px;padding:0;list-style:none}
+.period-review-group li{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;padding:6px 3px 6px 19px;font-size:12px;overflow-wrap:anywhere}
+.period-review-group small,.period-review-group p{font-size:11px;color:var(--secondary)}
+.period-review-group p{margin:0 0 12px;padding-inline-start:19px}
+.period-review-chart{margin-top:8px}
+.period-review-chart>summary{color:var(--secondary)}

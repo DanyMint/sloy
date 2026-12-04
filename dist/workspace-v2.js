@@ -3,6 +3,7 @@ import {habitGoalMet,habitStreaks} from './habit-streaks.js';
 import {period,addDays,today,dateOf} from './model.js';
 import {projectLabel,projectArea,isProjectArchived,isProjectCompleted,isTaskActive,compareTaskListOrder} from './domain.js';
 import {overdueTasks} from './day-flow.js';
+import {rescheduledTo} from './planning-history.js';
 import {overdueAddButton} from './weekly-planning.js';
 import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder} from './task-rows.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
@@ -37,11 +38,17 @@ export function todayHTML(state,interaction,day=today()){
  const byId=new Map(state.tasks.map(task=>[task.id,task]));
  const rows=items.map(item=>({item,live:byId.get(item.id)})),extras=(plan?.overplan||[]).map(id=>byId.get(id)).filter(Boolean);
  const renderRow=taskRowRenderer(state);
- const liveTasks=rows.flatMap(({live})=>live?[live]:[]);
+ const liveTasks=rows.flatMap(({live})=>live&&!rescheduledTo(live,day)?[live]:[]);
  const {roots,renderBranch}=taskBranches(state,liveTasks,{...interaction,renderRow});
  const rootTasks=new Set(roots(liveTasks));
- const plannedRows=rows.map(({item,live})=>live?(rootTasks.has(live)?renderBranch(live):''):`<div class="flow-empty">${esc(item.title)} · исходная задача отсутствует</div>`).join('');
- const overplanRows=taskListHTML(state,extras,{...interaction,renderRow});
+ const movedRow=(title,to)=>`<div class="flow-empty">${esc(title)} · перенесена на ${fmt(to)}</div>`;
+ const plannedRows=rows.map(({item,live})=>{
+  const moved=rescheduledTo(live,day);
+  if(moved)return movedRow(item.title,moved);
+  return live?(rootTasks.has(live)?renderBranch(live):''):`<div class="flow-empty">${esc(item.title)} · исходная задача отсутствует</div>`;
+ }).join('');
+ const overplanRows=taskListHTML(state,extras.filter(task=>!rescheduledTo(task,day)),{...interaction,renderRow})+
+  extras.flatMap(task=>{const moved=rescheduledTo(task,day);return moved?[movedRow(task.title,moved)]:[];}).join('');
  return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">${fixed?'План и итоги дня ↗':'Собрать план дня ↗'}</button></div>${todayHabitStripHTML(state,day)}${!fixed?'<div class="today-no-plan"><h2>Начните с плана дня</h2><p>Выберите задачи в Journal и зафиксируйте намерение.</p><button class="primary-button" data-action="open-day-journal">Перейти к планированию</button></div>':`<div class="today-section"><details class="flow-section today-tasks" data-collapse-key="today:${day}:plan" open><summary>По плану <span class="count">${rows.filter(r=>r.live?.done&&r.live.completedAt===day).length} / ${rows.length}</span></summary><div class="flow-section-body" data-task-list="today-plan">${plannedRows||'<p class="flow-empty">В исходном плане нет задач.</p>'}</div></details><span class="badge frozen today-section-status">◈ Зафиксирован</span></div><div class="today-section"><details class="flow-section today-tasks today-overplan" data-collapse-key="today:${day}:overplan" open><summary>Вне плана <span class="count">${extras.length}</span></summary><div class="flow-section-body" data-task-list="today-overplan">${overplanRows||'<p class="flow-empty">Здесь будут задачи, добавленные после фиксации.</p>'}</div></details><button class="text-button today-section-add" data-action="today-add">+ Добавить</button></div>`}`;
 }
 export function todayPickerHTML(state,weekly,day=today()){const plan=state.plans['day:'+day],ids=new Set([...(plan?.snapshot?.items||[]).map(t=>t.id),...(plan?.overplan||[])]),rows=weekly.filter(t=>!ids.has(t.id)&&isTaskActive(state,t)&&!t.done&&!t.cancelled);return `<h2>Добавить вне плана</h2><div class="modal-actions today-add-actions"><button class="primary-button" data-action="today-new-task">+ Новая задача</button></div><h3 class="picker-title">Из недельного плана</h3>${rows.length?rows.map(t=>`<div class="picker-task"><span>${esc(t.title)}</span><button class="select-task" ${attrs('today-pick',t.id)} aria-label="Взять на сегодня: ${esc(t.title)}">+</button></div>`).join(''):'<p class="flow-empty">Нет доступных задач недели.</p>'}`;}

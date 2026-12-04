@@ -4,6 +4,7 @@
 #modal:has(#quick-task-form)::backdrop{backdrop-filter:none;background:#30283b38}
 .quick-task-bar{display:flex;align-items:center;gap:4px;min-height:42px;padding:4px 6px 4px 10px;border:1px solid var(--accent-border);border-radius:8px;background:var(--field);color:var(--accent-text)}
 .quick-task-bar:focus-within{border-color:var(--accent-text)}
+@media (forced-colors:active){.quick-task-bar:has(input:focus){outline:1px solid Highlight;outline-offset:-1px}}
 .quick-task-bar input{flex:1;min-width:0;padding:5px;background:transparent;color:var(--ink);border:none;outline:none;font:inherit}
 .quick-task-bar button,.quick-task-meta button{padding:4px 7px;border:0;border-radius:5px;font:inherit;font-size:13px}
 .quick-task-bar [data-quick-token],.quick-task-meta [data-quick-context] button{background:var(--accent-soft);color:var(--accent-text)}

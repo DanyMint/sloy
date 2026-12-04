@@ -14,7 +14,8 @@ const journalBlocks=[
  ['KeyK','up','k','Блок выше'],['KeyL','right','l','Блок справа'],
 ];
 const journalBlockByCode=new Map(journalBlocks.map(([code,direction])=>[code,'journal-block-'+direction]));
-const projectRowsSelector='.quarter-transfer:not(:disabled)';
+const projectRowsSelector='[data-action="select-focus"][data-kind="project"]:not(:disabled)';
+const focusLists=new Set(['planner-source','planner-overdue','planner-focus','quarter-source','quarter-focus','year-projects']);
 
 const listCommands=[
  ['down','j','Следующая видимая задача','KeyJ'],
@@ -70,7 +71,7 @@ export function vimHelpHTML(){
   '<div class="vim-help-grid">'+section('tasks','Список задач',listCommands)+
   section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей']])+
   '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['parent','h','Перейти к родителю'],['branch','z a','Свернуть или развернуть ветвь'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
-  section('planner','Journal',[['date','Shift+h / Shift+l','Предыдущий или следующий период'],['scale','Shift+j / Shift+k','К меньшему или большему периоду'],['blocks-horizontal','Ctrl+w h / Ctrl+w l','Перейти к блоку слева или справа'],['blocks-vertical','Ctrl+w j / Ctrl+w k','Перейти к блоку ниже или выше'],['focus','Tab','Перейти к нужному списку'],['move','j / k','Перемещаться внутри списка']])+
+  section('planner','Journal',[['date','Shift+h / Shift+l','Предыдущий или следующий период'],['scale','Shift+j / Shift+k','К меньшему или большему периоду'],['blocks-horizontal','Ctrl+w h / Ctrl+w l','Перейти к блоку слева или справа'],['blocks-vertical','Ctrl+w j / Ctrl+w k','Перейти к блоку ниже или выше'],['focus','Tab','Перейти к нужному списку'],['move','j / k','Перемещаться внутри списка'],['toggle-focus','f','Добавить в фокус или убрать; курсор следует за элементом']])+
   section('ideas','Идеи',[['move','j / k','Следующая или предыдущая видимая идея'],['open','Enter','Открыть идею'],['add','a','Создать идею']])+
   section('search','Результаты поиска',[['focus','Tab','Перейти к результатам'],['move','j / k','Выбрать результат'],['open','l / Enter','Открыть результат'],['edit','/','Вернуться к запросу'],['close','Esc','Закрыть поиск']])+'</div></div>'+
   '<p class="vim-help-note vim-help-example">В браузере <kbd>Ctrl+w</kbd> может закрыть вкладку. Для перехода между блоками используйте <kbd>Tab</kbd>.</p><p class="vim-help-note vim-help-example">В плане Journal откройте меню задачи через <kbd>Shift</kbd>+<kbd>F10</kbd> и выберите «Добавить в открытый план» с указанной датой. В квартале так подписана стрелка добавления проекта; <kbd>Enter</kbd> на ней добавляет проект. <kbd>p</kbd> по-прежнему открывает выбор плана.</p><p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
@@ -93,6 +94,7 @@ export function vimKey(event,prefix=''){
  if(prefix)return code==='KeyG'?'first':destinationByCode.get(code);
  if(code==='Enter'||code==='NumpadEnter')return 'open';
  if(code==='Space')return 'select';
+ if(code==='KeyF')return 'toggle-focus';
  return code==='KeyG'?'prefix':code==='KeyZ'?'branch-prefix':byCode.get(code);
 }
 
@@ -156,7 +158,7 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   return shown.includes(closest)?closest:shown.find(container=>listName(container)===lastListByScope.get(scope()))||
    shown.find(container=>listName(container)==='planner-source')||shown[0];
  };
- const projects=container=>container?.classList.contains('quarter-catalog-scroll')||container?.classList.contains('quarter-focus-scroll');
+ const projects=container=>['quarter-source','quarter-focus','year-projects'].includes(container?.dataset.vimList);
  const rowSelector=container=>projects(container)?projectRowsSelector:rowsSelector;
  const rowKey=row=>row?.matches(projectRowsSelector)?row.dataset.id:row?.closest('[data-task-list]')?.dataset.taskList+'|'+row?.dataset.taskId;
  const rows=container=>[...container?.querySelectorAll(rowSelector(container))||[]].filter(row=>visible(row)&&row.closest(listSelector)===container);
@@ -279,6 +281,19 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   }
   return true;
  }
+ function followJournalFocus(id,names){
+  const shown=lists();
+  const targets=names.map(name=>shown.find(container=>listName(container)===name)).filter(Boolean);
+  for(const container of targets){
+   const row=rows(container).find(item=>(projects(container)?item.dataset.id:item.dataset.taskId)===id);
+   if(row){activate(container,row,{focus:true,scroll:true});return true;}
+  }
+  if(targets[0]){
+   activate(targets[0],null,{focus:true});
+   targets[0].scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  return false;
+ }
  function focusList(id){
   const container=list();
   if(!container)return false;
@@ -399,6 +414,10 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    // Use the native Enter action on the focused title button.
   }else if(command==='add'){
    if(!run(command,row))return;
+  }else if(command==='toggle-focus'){
+   if(!inJournal||!inList||!row?.contains(target)||!focusLists.has(listName(container))||
+    !run(command,row,{list:listName(container)}))return;
+   range=null;
   }else if(moveJournalControl(region,target,command)){
    // The period path and calendar have their own horizontal controls.
   }else if(container&&movement.has(command)){
@@ -423,5 +442,5 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   }else return;
   event.preventDefault();
  });
- return {snapshot,refresh,focusList,status,resetPrefix,clearSelection,focusNormal:normal,focusJournalBlock,endRange:()=>{range=null;}};
+ return {snapshot,refresh,focusList,followJournalFocus,status,resetPrefix,clearSelection,focusNormal:normal,focusJournalBlock,endRange:()=>{range=null;}};
 }

@@ -35,6 +35,10 @@ test('physical letter keys work in either layout while Shift selects a distinct 
  assert.equal(vimKey(key('KeyG','п'),true),'first');
  assert.equal(vimKey(key('KeyP','з'),true),'projects');
  assert.equal(vimKey(key('KeyP','з')),'plan');
+ assert.equal(vimKey(key('KeyF','а')),'toggle-focus');
+ assert.equal(vimKey(key('KeyF','А',{shiftKey:true})),undefined);
+ assert.equal(vimKey(key('KeyF','а',{ctrlKey:true})),undefined);
+ assert.equal(vimKey(key('KeyF','а'),'g'),undefined);
  assert.equal(vimKey(key('KeyG','П',{shiftKey:true})),'last');
  assert.equal(vimKey(key('KeyJ','О',{shiftKey:true})),'journal-finer');
  assert.equal(vimKey(key('KeyK','Л',{shiftKey:true})),'journal-broader');

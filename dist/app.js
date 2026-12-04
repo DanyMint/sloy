@@ -12,7 +12,7 @@ import {createUndoHistory} from './undo-history.js';
 import {initTaskEditor} from './task-editor.js';
 import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
-import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView,ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,parseTaskEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
+import {ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,parseTaskEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML,planSourceButton,planRemoveButton} from './weekly-planning.js';
 import {initVaultPicker} from './vault-picker.js';
 import {dismissPlannerMenu,initSelectMenus} from './select-menu.js';
@@ -53,7 +53,6 @@ let type=['day','week','quarter','year'].includes(query.get('view'))?query.get('
 if(query.get('page')==='diary')type='day';
 let anchor=/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')||'')&&!Number.isNaN(dateOf(query.get('date')).getTime())?query.get('date'):today();
 let timeFormat=readTimeFormat(),vimHelpButton=readVimHelpButton();
-let weeklyView=readWeeklyView(),weeklyScope='all';
 let estimateMinimums=readEstimateMinimums();
 let search='',filter='all',toastTimer,editingId=null;
 let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
@@ -95,7 +94,7 @@ function render(){
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
  if(page==='today')$('#today-view').innerHTML=todayHTML(state,taskInteraction());
  else if(page==='planner')renderPlanner();
- else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderWeeklyViewSetting();renderEstimateMinimums();renderTimeFormat();}
+ else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();}
  else if(page==='ideas')$('#ideas-view').innerHTML=ideasHTML(state);
  else if(wellnessPage())renderWellness();
  else if(['projects','areas'].includes(page))$('#collection-view').innerHTML=scopeHTML(state,collectionContext());
@@ -106,7 +105,6 @@ function render(){
  vim.refresh(vimBefore);
 }
 function renderTimeFormat(){document.querySelectorAll('input[name="time-format"]').forEach(input=>input.checked=input.value===timeFormat);}
-function renderWeeklyViewSetting(){document.querySelectorAll('input[name="weekly-source-view"]').forEach(input=>input.checked=input.value===weeklyView);}
 function renderEstimateMinimums(){
  for(const input of document.querySelectorAll('[data-estimate-minimum]')){
   input.value=estimateInputValue(estimateMinimums[input.dataset.estimateMinimum]);
@@ -280,7 +278,7 @@ function toast(message,undo=false,openProjectId) {
  toastTimer=setTimeout(()=>{notice.classList.remove('show');notice.querySelectorAll('button').forEach(button=>button.remove());},undo?8000:4200);
 }
 function current() {return period(type,anchor);}
-function navigate(nextType,nextAnchor=anchor) {vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page='planner';entityId='';type=nextType;anchor=nextAnchor;logDate=nextAnchor;search='';filter='all';weeklyScope='all';$('#task-search').value='';$('#task-filter').value='all';history.replaceState(null,'','?view='+type+'&date='+anchor);render();}
+function navigate(nextType,nextAnchor=anchor) {vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page='planner';entityId='';type=nextType;anchor=nextAnchor;logDate=nextAnchor;search='';filter='all';$('#task-search').value='';$('#task-filter').value='all';history.replaceState(null,'','?view='+type+'&date='+anchor);render();}
 function showPeriodJump(){openModal('<h2>Выбрать период</h2><form id="period-jump-form"><label class="form-label" for="jump-date">Дата</label><input class="field" id="jump-date" type="date" required value="'+anchor+'"><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit">Перейти</button></div></form>');}
 function projectPill(project) {const colors={Athena:'purple','Система':'green','Обучение':'blue','Личное':'orange','Карьера':'blue'};return '<span class="project-pill" data-color="'+(colors[project]||'purple')+'">'+esc(project)+'</span>';}
 function meta(t,showEstimate=true) {return projectPill(t.project)+(showEstimate&&t.estimate?'<span>·</span><span>'+number(t.estimate)+' ч</span>':'')+(t.due?'<span>·</span><span class="due '+(!t.done&&!t.cancelled&&t.due<today()?'overdue':'')+'">'+dateFormat(t.due)+'</span>':'');}
@@ -376,7 +374,7 @@ function renderTasks(){
  $('.live-panel').setAttribute('aria-label',day?'Из недельного плана':'Задачи недели');
  $('.live-panel .panel-heading p').textContent=day?'Выберите, что сделаете в этот день':'';
  $('.live-panel .panel-heading p').hidden=!day;
- $('.live-panel').dataset.sourceView=day?'day':weeklyView;
+ $('.live-panel').dataset.sourceView=day?'day':'groups';
  const tools=$('.live-panel .task-tools'),filterMenu=$('#task-filter-menu');
  if(tools.dataset.horizon!==type){filterMenu.open=day;tools.dataset.horizon=type;}
  const filterLabel=taskFilter.selectedOptions[0].textContent;
@@ -390,7 +388,7 @@ function renderTasks(){
  const interaction={...taskInteraction(),renderRow:taskRowRenderer(state)};
  if(!day){
   $('#task-list').setAttribute('aria-label','Фокусные проекты квартала и живые задачи');
-  $('#task-list').innerHTML=weeklySourcesHTML(weeklyContext,(tasks,options)=>weeklyTaskListHTML(state,tasks,{...options,selected:ids,frozen,estimate:effective,interaction}),{view:weeklyView,scope:weeklyScope});
+  $('#task-list').innerHTML=weeklySourcesHTML(weeklyContext,tasks=>weeklyTaskListHTML(state,tasks,{selected:ids,frozen,estimate:effective,interaction}));
  }else{
   const blocked=focusParentIds(state.tasks,ids);
   const tasks=pool.filter(t=>!ids.has(t.id)&&!blocked.has(t.id)&&(!search||(t.title+' '+t.project).toLowerCase().includes(search.toLowerCase()))&&(filter==='all'||filter==='open'&&!t.done&&!t.cancelled||filter==='done'&&t.done||filter==='cancelled'&&t.cancelled||filter==='selected'&&ids.has(t.id)));
@@ -744,7 +742,6 @@ document.addEventListener('click',event=>{
   else if(action==='cancel-task'){setTaskStatus(state,id,'cancelled',today());persist();render();toast('Задача отменена. Вернуть в работу можно в её карточке.');}
   else if(action==='close-modal'){if(!button.closest('#task-form')||!returnToParentTask())closeModal();}
   else if(action==='select-period'){if(button.getAttribute('aria-pressed')!=='true')navigate(type,button.dataset.date);}
-  else if(action==='weekly-source-scope'){weeklyScope=['focus','outside','all'].includes(button.dataset.scope)?button.dataset.scope:'all';$('#task-list').scrollTop=0;refreshTaskSources();}
   else if(action==='week-quarter')navigate('quarter');
   else if(action==='quarter-year')navigate('year');
   else if(action==='period-type'){if(type===button.dataset.type)showPeriodJump();else navigate(button.dataset.type);}
@@ -803,7 +800,6 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
    if(saveVimHelpButton(event.target.checked))vimHelpButton=event.target.checked;else toast('Не удалось сохранить настройку кнопки справки.');
    renderVimHelpButton();
   }else if(event.target.name==='time-format'){if(saveTimeFormat(value))timeFormat=value;else toast('Не удалось сохранить формат времени.');renderTimeFormat();}
-  else if(event.target.name==='weekly-source-view'){const next=normalizeWeeklyView(value);if(saveWeeklyView(next)){weeklyView=next;toast('Вид недельного списка сохранён');}else toast('Не удалось сохранить вид списка в этом браузере.');renderWeeklyViewSetting();}
   else if(event.target.dataset.estimateMinimum)changeEstimateMinimum(event.target);
   else if(id==='edit-task-parent'){
    const input=$('#edit-estimate');
@@ -844,7 +840,6 @@ window.addEventListener('storage',event=>{
   }catch{toast('Не удалось обновить данные из другой вкладки');}
  }
 });
-window.addEventListener('storage',event=>{if(event.key===WEEKLY_VIEW_KEY||event.key===null){weeklyView=event.key===null?readWeeklyView():normalizeWeeklyView(event.newValue);renderWeeklyViewSetting();if(page==='planner'&&type==='week')renderPlanner();}});
 window.addEventListener('storage',event=>{
  if(event.key!==null&&!Object.values(ESTIMATE_MINIMUM_KEYS).includes(event.key))return;
  estimateMinimums=readEstimateMinimums();
@@ -1322,7 +1317,37 @@ function showVimHelp(){
  openModal(vimHelpHTML());
 }
 
+function toggleJournalFocus(row,list){
+ if(page!=='planner'||window.nativeSloy?.canWrite===false)return false;
+ const p=current(),plan=state.plans[p.key];
+ if(plan?.snapshot)return false;
+ const project=['year','quarter'].includes(p.type);
+ const id=project?row.dataset.id:row.dataset.taskId;
+ if(!id||!project&&!row.querySelector('[data-action="select-task"]:not(:disabled),[data-action="add-day-task"]:not(:disabled)'))return false;
+ const removing=(project?plan?.focusProjects:plan?.selected)?.includes(id);
+ try{
+  let candidate;
+  if(project||removing){
+   candidate=clone(state);
+   if(!(project?selectFocus(candidate,p,'project',id):selectJournalTask(candidate,p,id)))return false;
+  }else{
+   const option=openTaskPlanOption(state,p,[id]);
+   if(!option)return false;
+   candidate=planTasks(state,option);
+  }
+  if(!commitTaskChange(candidate))return true;
+  render();
+  const target=project?(p.type==='year'?[list]:[removing?'quarter-source':'quarter-focus']):
+   removing?(p.type==='day'?['planner-source','planner-overdue']:['planner-source']):['planner-focus'];
+  if(!vim.followJournalFocus(id,target)){
+   toast(removing?'Убрано из фокуса. Строка скрыта фильтром или недоступна в списке.':'Добавлено в фокус. Строка скрыта в списке.',true);
+  }else toast(removing?'Убрано из фокуса':'Добавлено в фокус',true);
+ }catch(error){toast(error.message);}
+ return true;
+}
+
 function runVimCommand(command,row,options){
+ if(command==='toggle-focus')return toggleJournalFocus(row,options.list);
  if(command==='branch'){
   desktopTasks.modes.set(row.dataset.taskId,options.expanded?0:2);
   render();

@@ -1,4 +1,4 @@
-import {isTaskPlannable} from './domain.js';
+import {isTaskPlannable,isRecurringTask} from './domain.js';
 import {period,today} from './model.js';
 export function plannedDatesByTask(state){
  const dates=new Map();
@@ -16,8 +16,9 @@ export function overdueTasks(state,day=today()){
  return state.tasks.filter(t=>isTaskPlannable(state,t)&&!t.done&&(t.due&&t.due<day||history.has(t.id))).map(t=>({task:t,dates:(history.get(t.id)||[]).sort()}));
 }
 export function isDayEligible(state,day,id){
- const p=state.plans[period('week',day).key],weekly=p?.snapshot?.items||p?.selected?.map(id=>({id}))||[];
- return weekly.some(t=>t.id===id)||(state.plans['day:'+day]?.direct||[]).includes(id)||overdueTasks(state,day).some(r=>r.task.id===id);
+ const p=state.plans[period('week',day).key],weekly=p?.snapshot?p.snapshot.items.some(item=>item.id===id):
+  p?.selected?.includes(id)&&state.tasks.some(task=>task.id===id&&!isRecurringTask(task));
+ return weekly||(state.plans['day:'+day]?.direct||[]).includes(id)||overdueTasks(state,day).some(r=>r.task.id===id);
 }
 export function addOverplan(state,day,id){
  const plan=state.plans['day:'+day],task=state.tasks.find(t=>t.id===id&&isTaskPlannable(state,t));

@@ -47,10 +47,14 @@ export function comparison(state,p) {
     const live=index.get(task.id),liveEstimate=live&&(usesTotals?totals.get(live.id)??live.estimate:live.estimate);
     const item=plan.snapshot||!totals.has(task.id)?task:{...task,estimate:totals.get(task.id)};
     const changed=!!live&&(liveEstimate!==item.estimate||['title','project','due'].some(k=>String(live[k]??'')!==String(item[k]??'')));
-    return {item,live,liveEstimate,changed,done:!!live&&!live.cancelled&&live.done&&inPeriod(live.completedAt,p)};
+    const outcome=!live?'unavailable':live.cancelled?'cancelled':live.skipped?'unavailable':
+     live.done?(inPeriod(live.completedAt,p)?'done':'outside'):isTaskPlannable(state,live)?'open':'unavailable';
+    return {item,live,liveEstimate,changed,done:outcome==='done',outcome};
   });
+  const outcomes={done:0,open:0,outside:0,cancelled:0,unavailable:0};
+  for(const {outcome} of rows)outcomes[outcome]++;
   const extras=state.tasks.filter(t=>!t.cancelled&&t.done&&inPeriod(t.completedAt,p)&&!ids.has(t.id));
-  return {rows,extras,done:rows.filter(r=>r.done).length,total:rows.length,hours:plan.snapshot?.plannedHours??plannedTaskHours(items,plan.snapshot?null:state.tasks,totals),changed:rows.filter(r=>r.changed).length};
+  return {rows,extras,outcomes,done:outcomes.done,total:rows.length,hours:plan.snapshot?.plannedHours??plannedTaskHours(items,plan.snapshot?null:state.tasks,totals),changed:rows.filter(r=>r.changed).length};
 }
 export function hash(s) {let h=2166136261;for(const c of s) {h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);}
 export function parseMarkdown(text,source='Inbox.md') {

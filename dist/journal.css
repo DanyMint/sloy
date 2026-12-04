@@ -45,7 +45,9 @@
 .completion-bar>span{height:100%;display:block}
 .completion-done{background:var(--green)}
 .completion-open{background:var(--button-bg)}
-.completion-cancelled{background:var(--secondary)}
+.completion-outside{background:var(--blue)}
+.completion-cancelled{background:var(--orange)}
+.completion-unavailable{background:var(--secondary)}
 .completion-legend{display:flex;gap:22px;flex-wrap:wrap;font-size:10px;color:var(--secondary);margin-top:15px}
 .completion-legend span{display:flex;align-items:center;gap:7px}
 .completion-legend i{width:7px;height:7px;border-radius:3px;display:inline-block}

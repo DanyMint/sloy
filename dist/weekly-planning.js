@@ -39,8 +39,8 @@ export const DAY_SCHEDULE_LABEL='По расписанию';
 export function planSourceLabel(title,count){
  return `<h3 class="plan-source-label">${esc(title)} <span class="count">${count}</span></h3>`;
 }
-export function todayTransferButton(task){
- return planTransferButton(task.id,task.title,'Добавить вне плана',addToPlanIcon,undefined,'today-pick');
+export function todayTransferButton(task,label='Добавить на сегодня'){
+ return planTransferButton(task.id,task.title,label,addToPlanIcon,undefined,'today-pick');
 }
 export function overdueAddButton(task){
  return planTransferButton(task.id,task.title,'В план дня',addToPlanIcon,undefined,'add-day-task');

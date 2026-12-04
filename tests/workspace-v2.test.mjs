@@ -12,8 +12,8 @@ import {moveTaskRoots,taskBranchSelection} from '../dist/task-commands.js';
 const empty=()=>{const s=seedState();s.plans={};for(const t of s.tasks){t.done=false;t.completedAt='';t.due='';}return s;};
 const counter=()=>{let i=0;return ()=> 'occurrence-'+(++i);};
 
-test('home opens planning until the current day has a fixed plan, including an empty day',()=>{
- const s=empty(),day='2026-10-30';assert.equal(dayStartPage(s,day),'planner');freezeJournal(s,period('day',day));assert.equal(dayStartPage(s,day),'today');assert.equal(dayStartPage(s,'2026-10-31'),'planner');assert.equal(s.plans['day:'+day].snapshot.items.length,0);
+test('home opens Today before and after an optional plan snapshot',()=>{
+ const s=empty(),day='2026-10-30';assert.equal(dayStartPage(),'today');freezeJournal(s,period('day',day));assert.equal(dayStartPage(),'today');assert.equal(dayStartPage(),'today');assert.equal(s.plans['day:'+day].snapshot.items.length,0);
 });
 test('overplan membership is separate from the immutable baseline and does not inflate plan totals',()=>{
  const s=empty(),p=period('day','2026-10-30'),t=s.tasks[0],extra=s.tasks[1];journalPlan(s,p).direct=[t.id];addDayTask(s,p.start,t.id);freezeJournal(s,p);const saved=clone(getPlan(s,p).snapshot);

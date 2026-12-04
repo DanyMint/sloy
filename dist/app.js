@@ -27,6 +27,7 @@ import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,initTodayPicker,habi
 import {dayRecommendations,dayStartPage,addOverplan,canRescheduleDayTask,rescheduleDayTask} from './day-flow.js';
 import {rescheduledTo} from './planning-history.js';
 import {addCurrentDayTask} from './task-quick-planning.js';
+import {todayEntries,todayView,TODAY_VIEW_KEY,todayOrderKey,todayWorkingOrder,reorderToday} from './today-worklist.js';
 import {createDayRollover} from './day-rollover.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
@@ -65,8 +66,11 @@ let estimateMinimums=readEstimateMinimums();
 let search='',filter='all',toastTimer,editingId=null;
 let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
 const appDay=today();
+let todayGrouping='manual';
+try{todayGrouping=todayView(localStorage.getItem(TODAY_VIEW_KEY));}catch{}
+const readTodayOrder=day=>{try{return JSON.parse(localStorage.getItem(todayOrderKey(day))||'[]');}catch{return [];}};
 let todayScreenDay=appDay,habitEntryDate=appDay,editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
-try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');const previous=localStorage.getItem('kontur-open-day');if(previous&&previous!==appDay||query.get('page')==='tasks'||!query.has('page')&&!query.has('view')){page=dayStartPage(state,appDay);type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
+try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');const previous=localStorage.getItem('kontur-open-day');if(previous&&previous!==appDay||query.get('page')==='tasks'||!query.has('page')&&!query.has('view')){page=dayStartPage();type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
 let logDate=anchor,habitArchiveOpen=false,habitView='cards',analyticsContext={anchor,span:4,grain:'week',x:'sleep',y:'productivity',chart:'overlay'};
 try{if(localStorage.getItem('kontur-habit-view')==='list')habitView='list';}catch{}
 if(query.get('page')==='diary')history.replaceState(null,'','?page=planner&view='+type+'&date='+anchor);
@@ -92,7 +96,8 @@ function renderSidebar(){
  document.querySelectorAll('#page-nav [data-page],.sidebar-system [data-page],#mobile-nav [data-page],#mobile-menu [data-page]').forEach(b=>{const active=b.dataset.page===page||!!b.closest('#mobile-nav')&&b.dataset.page==='zones'&&['areas','projects'].includes(page);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
  mobileShell.sync(page);
 }
-function restoreSections(){document.querySelectorAll('[data-collapse-key]').forEach(e=>{if(Object.hasOwn(collapsedSections,e.dataset.collapseKey))e.open=collapsedSections[e.dataset.collapseKey];});}
+function restoreSections(){document.querySelectorAll('[data-collapse-key]').forEach(e=>{if(Object.hasOwn(collapsedSections,e.dataset.collapseKey))e.open=collapsedSections[e.dataset.collapseKey];});syncTodayWeek();}
+function syncTodayWeek(){$('[data-action="today-week"]')?.setAttribute('aria-expanded',String(!!$('#today-week-source')?.open));}
 function render(){
  const vimBefore=vim.snapshot();
  const restoreMenu=closeTaskMenu(false);
@@ -103,7 +108,7 @@ function render(){
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
  if(page==='today'){
   if(!modal.open)todayScreenDay=today();
-  $('#today-view').innerHTML=todayHTML(state,taskInteraction(),todayScreenDay);
+  $('#today-view').innerHTML=todayHTML(state,taskInteraction(),todayScreenDay,{view:todayGrouping,order:readTodayOrder(todayScreenDay)});
  }
  else if(page==='planner')renderPlanner();
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();}
@@ -745,9 +750,35 @@ document.addEventListener('click',event=>{
   else if(action==='mobile-menu-close')mobileShell.close();
   else if(action==='correlation-view'){analyticsContext.chart=button.dataset.chart==='scatter'?'scatter':'overlay';renderWellness();}
   else if(action==='open-day-journal')navigate('day',today());
-  else if(action==='today-add'){openModal(todayPickerHTML());initTodayPicker($('.day-picker'),()=>state,()=>todayScreenDay);}
-  else if(action==='today-new-task'){showQuickTask({destination:'overplan'});}
-  else if(action==='today-pick'){try{const candidate=clone(state);addCurrentDayTask(candidate,todayScreenDay,id);if(commitTaskChange(candidate)){closeModal();render();}}catch(e){toast(e.message);}}
+  else if(action==='today-add'){openModal(todayPickerHTML(!!state.plans['day:'+todayScreenDay]?.snapshot));initTodayPicker($('.day-picker'),()=>state,()=>todayScreenDay);}
+  else if(action==='today-new-task'){showQuickTask({destination:'today-screen'});}
+  else if(action==='today-week'){
+   const source=$('#today-week-source');
+   source.open=!source.open;
+   button.setAttribute('aria-expanded',source.open);
+   if(source.open)source.querySelector('[data-action="today-pick"]')?.focus();
+  }
+  else if(action==='today-freeze'){
+   if(page!=='today'||window.nativeSloy?.canWrite===false||state.plans['day:'+todayScreenDay]?.snapshot)return;
+   const candidate=clone(state);
+   try{freezePlan(candidate,period('day',todayScreenDay));if(commitTaskChange(candidate,{message:'Фиксация дня отменена'})){render();$('#today-grouping')?.focus({preventScroll:true});toast('План дня зафиксирован');}}catch(e){toast(e.message);}
+  }
+  else if(action==='today-pick'){
+   if(page!=='today'||window.nativeSloy?.canWrite===false)return;
+   const restore=!modal.open&&document.activeElement===button;
+   try{
+    const candidate=clone(state);addCurrentDayTask(candidate,todayScreenDay,id);
+    if(commitTaskChange(candidate)){
+     if(modal.open)closeModal();
+     render();
+     if(restore){
+      const row=findTaskRow(id,'today-work'),group=row?.closest('details');
+      if(group)group.open=true;
+      row?.focus({preventScroll:true});
+     }
+    }
+   }catch(e){toast(e.message);}
+  }
   else if(action==='add-day-task'){try{if(addDayTask(state,anchor,id)){persist();render();}}catch(e){toast(e.message);}}
   else if(action==='tree-toggle')toggleTree(button.dataset.key);
   else if(action==='edit-repeat')showRepeat(id);
@@ -836,7 +867,7 @@ document.addEventListener('click',event=>{
   else if(action==='clear-demo')openModal('<h2>Начать со своих задач</h2><p class="modal-description">Пространство будет очищено: задачи, планы, привычки и дневник. Вы сможете собрать план с нуля.</p><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" data-action="confirm-clear">Начать с чистого листа</button></div>');
   else if(action==='confirm-clear'){state=normalizeState({version:1,demo:false,tasks:[],plans:{},vault:state.vault||'',vaultPath:state.vaultPath||''});persist();closeModal();render();toast('Чистое пространство готово');}
 });
-document.addEventListener('toggle',event=>{if(event.target.id==='habit-archive')habitArchiveOpen=event.target.open;if(event.target.dataset.collapseKey)collapsedSections[event.target.dataset.collapseKey]=event.target.open;},true);
+document.addEventListener('toggle',event=>{if(event.target.id==='habit-archive')habitArchiveOpen=event.target.open;if(event.target.id==='today-week-source'&&event.target.isConnected)syncTodayWeek();if(event.target.dataset.collapseKey)collapsedSections[event.target.dataset.collapseKey]=event.target.open;},true);
 document.addEventListener('submit',event=>{if(event.target.id==='obsidian-settings-form'){event.preventDefault();state.vaultPath=$('#obsidian-vault-path').value.trim();if(persist({track:false})){$('#obsidian-vault-selection').textContent='';toast('Путь к хранилищу сохранён');}}else if(event.target.id==='repeat-settings-form')saveRepeat(event);else if(event.target.id==='kanban-settings-form'){event.preventDefault();try{applyBoard(state,kanbanDraft,entityId);persist({track:false});closeModal();render();toast('Доска сохранена');}catch(e){$('#kanban-error').textContent=e.message;}}else if(event.target.id==='period-jump-form'){event.preventDefault();const day=$('#jump-date').value;if(validDay(day)){closeModal();navigate(type,day);}}else if(event.target.id==='habit-form')saveHabitForm(event);else if(event.target.id==='habit-entry-form')saveHabitEntry(event);else if(event.target.id==='diary-form')saveDiary(event);else if(event.target.id==='idea-form')submitIdea(event);else if(event.target.id==='task-form')saveTask(event);else if(event.target.id==='entity-form')saveEntity(event);});
 document.addEventListener('input',event=>{const {id,value}=event.target;
   if(event.target.dataset.columnField&&kanbanDraft){kanbanDraft.columns[Number(event.target.closest('[data-column-index]').dataset.columnIndex)][event.target.dataset.columnField]=value;}
@@ -867,6 +898,7 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
   else if(id==='entity-parent'){const p=state.projects.find(p=>p.id===value);$('#entity-area').disabled=!!p;if(p)$('#entity-area').value=p.areaId||'';}
   else if(id==='diary-date'&&validDay(value))navigateDay(value);
   else if(id==='task-filter'){filter=value;refreshTaskSources();closeWeeklyMenus();}
+  else if(id==='today-grouping'){todayGrouping=todayView(value);try{localStorage.setItem(TODAY_VIEW_KEY,todayGrouping);}catch{toast('Не удалось запомнить вид задач.');}render();$('#today-grouping')?.focus({preventScroll:true});}
   else if(id==='plan-capacity'){getPlan(state,current()).capacity=Math.min(8760,Math.max(0,Number(value)||0));persist();render();}
 });
 modal.addEventListener('click',event=>{if(event.target===modal){const r=modal.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeModal();}});
@@ -951,19 +983,25 @@ function dropTaskBranch(parentId,ids,target){
 }
 function planTaskOrder(target){
  const list=target.closest('[data-task-list]')?.dataset.taskList;
- if(list==='today-overplan')return {periodKey:'day:'+today(),field:'overplan'};
  if(list==='journal-plan'&&!getPlan(state,current()).snapshot)return {periodKey:current().key,field:'selected'};
  return null;
 }
 function orderableTaskSiblings(target,ids){
  if(window.nativeSloy?.canWrite===false||target.closest('[data-vault-readonly]'))return [];
- if(target.closest('#collection-view')||planTaskOrder(target))return ids;
+ if(target.closest('[data-today-manual],#collection-view')||planTaskOrder(target))return ids;
  if(!target.closest('[data-task-list="journal-source"],[data-task-list="overdue"]'))return [];
  const scope=taskListScope(state.tasks.find(task=>task.id===target.dataset.taskId));
  const inScope=new Set(state.tasks.filter(task=>taskListScope(task)===scope).map(task=>task.id));
  return ids.filter(id=>inScope.has(id));
 }
+function saveManualTodayOrder(ids,targetId,after){
+ const next=reorderToday(todayEntries(state,todayScreenDay),readTodayOrder(todayScreenDay),ids,targetId,after);
+ if(!next)return false;
+ try{localStorage.setItem(todayOrderKey(todayScreenDay),JSON.stringify(next));}catch{toast('Не удалось запомнить порядок задач.');return false;}
+ render();return true;
+}
 function dropTaskOrder(targetId,ids,siblingIds,after,target){
+ if(target.closest('[data-today-manual]')){saveManualTodayOrder(ids,targetId,after);return;}
  const candidate=clone(state),order=planTaskOrder(target);
  if(order){
   const next=reorderedTaskIds(siblingIds,ids,targetId,after);
@@ -1239,7 +1277,7 @@ function taskMenuCompletionTargets(tasks,context,batch=false){
 }
 
 function rescheduleSourceDay(list){
- if(page==='today'&&['today-plan','today-overplan'].includes(list))return todayScreenDay;
+ if(page==='today'&&list==='today-work')return todayScreenDay;
  if(page==='planner'&&type==='day'&&list==='journal-plan')return anchor;
  return null;
 }
@@ -1253,6 +1291,11 @@ function describeTaskMenu(row,origin,ids=taskMenuTargets(row.dataset.taskId,desk
  const eligible=taskMenuCompletionTargets(tasks,context,toggleGroup);
  const planCount=new Set(taskPlanOptions(state,tasks,context.day).flatMap(option=>option.ids)).size;
  if(!group)add('open','Открыть');
+ if(!group&&row?.closest('[data-today-manual]')){
+  const siblings=manualOrderSiblings(row),index=siblings.indexOf(rowId);
+  if(index>0)add('today-move-up','Выше в списке');
+  if(index>=0&&index<siblings.length-1)add('today-move-down','Ниже в списке');
+ }
  if(!toggleGroup&&eligible.length)add('toggle-done',task.done?'Вернуть в работу':'Завершить',{done:task.done});
  if(!group)add('subtask','Добавить подзадачу');
  const from=rescheduleSourceDay(context.list);
@@ -1288,6 +1331,11 @@ function restoreModalFocus(){
 }
 modal.addEventListener('close',restoreModalFocus);
 
+function manualOrderSiblings(row){
+ const siblings=[...row.parentElement.parentElement.children].map(branch=>branch.querySelector(':scope > [data-task-id]'));
+ const supported=new Set(siblings.flatMap(item=>item?.hasAttribute('data-task-menu-row')?[item.dataset.taskId]:[]));
+ return todayWorkingOrder(todayEntries(state,todayScreenDay),readTodayOrder(todayScreenDay)).map(entry=>entry.id).filter(id=>supported.has(id));
+}
 function executeTaskMenu(command,context){
  const tasks=currentTaskTargets(context),{ids}=context,id=ids[0];
  const unavailable=()=>toast('Задачи или назначение больше недоступны');
@@ -1295,6 +1343,13 @@ function executeTaskMenu(command,context){
  try{
   if(command.id==='open')openExistingTask(id,context);
   else if(command.id==='subtask')openSubtask(id,context);
+  else if(command.id==='today-move-up'||command.id==='today-move-down'){
+   const row=findTaskRow(id,'today-work'),after=command.id==='today-move-down';
+   if(row?.closest('[data-today-manual]')){
+    const siblings=manualOrderSiblings(row),target=siblings[siblings.indexOf(id)+(after?1:-1)];
+    if(target&&saveManualTodayOrder([id],target,after))findTaskRow(id,'today-work')?.focus({preventScroll:true});
+   }
+  }
   else if(command.id==='archive')confirmTaskArchive(id,context);
   else if(command.id==='delete')confirmTaskDeletion(tasks);
   else if(command.id==='toggle-done'){
@@ -1510,7 +1565,7 @@ const checkNewDay=createDayRollover(appDay,{
  canAdvance:()=>!document.hidden&&!modal.open&&!$('#sleep-editor:not([hidden])')&&!document.activeElement?.closest(rolloverField),
  advance:day=>{
   vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();
-  anchor=logDate=day;type='day';page=dayStartPage(state,day);entityId='';search='';filter='all';
+  anchor=logDate=day;type='day';page=dayStartPage();entityId='';search='';filter='all';
   $('#task-search').value='';$('#task-filter').value='all';
   history.replaceState(null,'','?page='+page+'&view=day&date='+day);
   render();

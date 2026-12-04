@@ -1,13 +1,14 @@
 import {entityIcon} from './entity-icons.js';
 import {habitGoalMet,habitStreaks} from './habit-streaks.js';
 import {period,addDays,today,dateOf} from './model.js';
-import {projectLabel,projectArea,isProjectArchived,isProjectCompleted,isTaskPlannable,compareTaskListOrder} from './domain.js';
+import {projectLabel,projectArea,isRecurringTask,isProjectArchived,isProjectCompleted,isTaskPlannable,compareTaskListOrder} from './domain.js';
 import {overdueTasks} from './day-flow.js';
 import {focusParentIds,taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
 import {rescheduledTo} from './planning-history.js';
 import {overdueAddButton,todayTransferButton} from './weekly-planning.js';
 import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder} from './task-rows.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
+import {todayEntries,todayCandidateTasks,todayGroups,todayViews,todayView} from './today-worklist.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(s,o={day:'numeric',month:'short'})=>dateOf(s).toLocaleDateString('ru-RU',{...o,timeZone:'UTC'});
 const num=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
@@ -34,35 +35,46 @@ export function sidebarTreeHTML(state,{page,entityId,expanded,drag=false}){
  return `<ul class="space-tree-root">${areas}${item('area',{id:'__inbox',name:'Inbox'},unassigned)}</ul><div class="tree-create"><button class="text-button" data-action="new-area" title="Новая зона">+ <span>Зона</span></button><button class="text-button" data-action="new-project" title="Новый проект">+ <span>Проект</span></button></div><button class="text-button tree-archive" data-action="project-archive">Архив проектов <span class="count">${archivedCount}</span></button>`;
 }
 export function overdueHTML(state,day,interaction){const plan=state.plans['day:'+day],ids=new Set(plan?.snapshot?.items.map(t=>t.id)||plan?.selected||[]),rows=overdueTasks(state,day).filter(r=>!ids.has(r.task.id));return `<details class="flow-section overdue-section" data-journal-vim-block="overdue" data-collapse-key="overdue:${day}"><summary>Просроченные <span class="count">${rows.length}</span></summary><div class="flow-section-body" data-vim-list="planner-overdue" data-task-list="overdue">${rows.length?taskListHTML(state,tasksInScopeOrder(rows.map(row=>row.task)),interaction,task=>({action:plan?.snapshot?'':overdueAddButton(task)})):'<p class="flow-empty">Нет просроченных задач.</p>'}</div></details>`;}
-export function todayHTML(state,interaction,day=today()){
- const plan=state.plans['day:'+day],fixed=!!plan?.snapshot,items=plan?.snapshot?.items||[];
- const byId=new Map(state.tasks.map(task=>[task.id,task]));
- const rows=items.map(item=>({item,live:byId.get(item.id)})),extras=(plan?.overplan||[]).map(id=>byId.get(id)).filter(Boolean);
- const renderRow=taskRowRenderer(state);
- const liveTasks=rows.flatMap(({live})=>live&&!rescheduledTo(live,day)?[live]:[]);
- const {roots,renderBranch}=taskBranches(state,liveTasks,{...interaction,renderRow});
- const rootTasks=new Set(roots(liveTasks));
- const movedRow=(title,to)=>`<div class="flow-empty">${esc(title)} · перенесена на ${fmt(to)}</div>`;
- const plannedRows=rows.map(({item,live})=>{
-  const moved=rescheduledTo(live,day);
-  if(moved)return movedRow(item.title,moved);
-  return live?(rootTasks.has(live)?renderBranch(live):''):`<div class="flow-empty">${esc(item.title)} · исходная задача отсутствует</div>`;
- }).join('');
- const overplanRows=taskListHTML(state,extras.filter(task=>!rescheduledTo(task,day)),{...interaction,renderRow})+
-  extras.flatMap(task=>{const moved=rescheduledTo(task,day);return moved?[movedRow(task.title,moved)]:[];}).join('');
- return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">${fixed?'План и итоги дня ↗':'Собрать план дня ↗'}</button></div>${todayHabitStripHTML(state,day)}${!fixed?'<div class="today-no-plan"><h2>Начните с плана дня</h2><p>Выберите задачи в Journal и зафиксируйте намерение.</p><button class="primary-button" data-action="open-day-journal">Перейти к планированию</button></div>':`<div class="today-section"><details class="flow-section today-tasks" data-collapse-key="today:${day}:plan" open><summary>По плану <span class="count">${rows.filter(r=>r.live?.done&&r.live.completedAt===day).length} / ${rows.length}</span></summary><div class="flow-section-body" data-task-list="today-plan">${plannedRows||'<p class="flow-empty">В исходном плане нет задач.</p>'}</div></details><span class="badge frozen today-section-status">◈ Зафиксирован</span></div><div class="today-section"><details class="flow-section today-tasks today-overplan" data-collapse-key="today:${day}:overplan" open><summary>Вне плана <span class="count">${extras.length}</span></summary><div class="flow-section-body" data-task-list="today-overplan">${overplanRows||'<p class="flow-empty">Здесь будут задачи, добавленные после фиксации.</p>'}</div></details><button class="text-button today-section-add" data-action="today-add">+ Добавить</button></div>`}`;
+export function todayHTML(state,interaction,day=today(),preferences={}){
+ const fixed=!!state.plans['day:'+day]?.snapshot,view=todayView(preferences.view);
+ const entries=todayEntries(state,day),{week,schedule}=todayCandidateTasks(state,day);
+ const groups=todayGroups(state,entries,view,preferences.order),renderRow=taskRowRenderer(state);
+ const actionRows=tasks=>tasks.map(task=>`<div class="flow-task day-picker-task"><div class="flow-task-body"><div class="day-picker-task-title">${esc(task.title)}</div>${task.projectId?`<div class="flow-task-meta"><span>${esc(projectLabel(state,task.projectId))}</span></div>`:''}</div>${todayTransferButton(task)}</div>`).join('');
+ const weekSource=`<div class="today-section today-week-source"><details class="flow-section today-tasks" id="today-week-source" data-collapse-key="today:${day}:week-source"><summary>Из плана недели <span class="count">${week.length}</span></summary><div class="flow-section-body">${actionRows(week)||'<p class="flow-empty">Нет доступных задач в плане недели.</p>'}</div></details></div>`;
+ const groupHTML=({id,label,entries:group})=>{
+  const live=group.flatMap(({task})=>task&&!rescheduledTo(task,day)?[task]:[]);
+  const entryIndex=new Map(group.map(entry=>[entry.id,entry]));
+  const {roots,renderBranch}=taskBranches(state,live,{...interaction,renderRow,options:task=>({hideDue:entryIndex.get(task.id).origin==='schedule'})});
+  const rootIds=new Set(roots(live).map(task=>task.id));
+  const rows=group.map(({task,item})=>{
+   const moved=rescheduledTo(task,day);
+   if(moved)return `<div class="flow-empty">${esc(item?.title||task.title)} · перенесена на ${fmt(moved)}</div>`;
+   if(!task)return `<div class="flow-empty">${esc(item?.title)} · исходная задача отсутствует</div>`;
+   return rootIds.has(task.id)?renderBranch(task):'';
+  }).join('');
+  const suggestions=id==='schedule'?actionRows(schedule):'';
+  if(!rows&&!suggestions)return '';
+  const body=`<div class="flow-section-body" data-task-list="today-work" ${id==='manual'?'data-today-manual':''}>${rows}</div>`;
+  if(!label)return `<div class="today-section today-manual-section">${body}</div>`;
+  const count=id==='plan'&&fixed?group.filter(entry=>entry.task?.done&&entry.task.completedAt===day).length+' / '+group.length:group.length+(id==='schedule'?schedule.length:0);
+  return `<div class="today-section"><details class="flow-section today-tasks" data-collapse-key="today:${day}:${esc(id)}" open><summary>${esc(label)} <span class="count">${count}</span></summary>${body}${suggestions?`<div class="flow-section-body today-suggestions">${suggestions}</div>`:''}</details></div>`;
+ };
+ const work=groups.map(groupHTML).join('');
+ const scheduledSource=view!=='plan'&&schedule.length?groupHTML({id:'schedule',label:'По расписанию',entries:[]}):'';
+ const options=Object.entries(todayViews).map(([value,label])=>`<option value="${value}"${value===view?' selected':''}>${label}</option>`).join('');
+ return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">План и итоги дня ↗</button></div>${todayHabitStripHTML(state,day)}<div class="today-list-tools">${fixed?'':'<button type="button" class="text-button today-freeze" data-action="today-freeze">Зафиксировать план</button>'}<button type="button" class="text-button" data-action="today-week" aria-controls="today-week-source" aria-expanded="false">Из недели</button><button type="button" class="text-button" data-action="today-add">+ Добавить</button><select class="field" id="today-grouping" aria-label="Группировка задач">${options}</select></div>${weekSource}${work||'<p class="flow-empty">На сегодня пока нет задач.</p>'}${scheduledSource}`;
 }
-export function todayPickerHTML(){
- return `<div class="day-picker"><h2>Добавить вне плана</h2><div class="day-picker-controls"><input type="search" class="field" id="day-picker-search" aria-label="Найти задачу" aria-controls="day-picker-results" placeholder="Найти задачу…" autocomplete="off" maxlength="160"><button type="button" class="secondary-button" data-action="today-new-task">+ Новая задача</button></div><div id="day-picker-results" class="day-picker-list" hidden></div><p class="form-note day-picker-empty" role="status"></p></div>`;
+export function todayPickerHTML(fixed=true){
+ return `<div class="day-picker"><h2>${fixed?'Добавить вне плана':'Добавить на сегодня'}</h2><div class="day-picker-controls"><input type="search" class="field" id="day-picker-search" aria-label="Найти задачу" aria-controls="day-picker-results" placeholder="Найти задачу…" autocomplete="off" maxlength="160"><button type="button" class="secondary-button" data-action="today-new-task">+ Новая задача</button></div><div id="day-picker-results" class="day-picker-list" hidden></div><p class="form-note day-picker-empty" role="status"></p></div>`;
 }
 export function todayTaskMatches(state,day,query){
  const search=query.trim().toLocaleLowerCase(),terms=search.split(/\s+/u).filter(Boolean);
  if(!terms.length)return [];
- const plan=state.plans['day:'+day],chosen=new Set([...(plan?.snapshot?.items||[]).map(t=>t.id),...(plan?.overplan||[])]);
+ const chosen=new Set(todayEntries(state,day).map(entry=>entry.id));
  const blocked=focusParentIds(state.tasks,chosen),index=new Map(state.tasks.map(task=>[task.id,task]));
  const areas=new Map(state.areas.map(area=>[area.id,area.name]));
  return state.tasks.flatMap(task=>{
-  if(task.done||!isTaskPlannable(state,task)||chosen.has(task.id)||blocked.has(task.id)||rescheduledTo(task,day)||
+  if(task.done||!isTaskPlannable(state,task)||isRecurringTask(task)&&task.due>day||chosen.has(task.id)||blocked.has(task.id)||rescheduledTo(task,day)||
     taskAncestors(task,index).some(parent=>chosen.has(parent.id)))return [];
   const path=[areas.get(task.areaId),task.projectId?projectLabel(state,task.projectId):''].filter(Boolean).join(' › ')||'Inbox';
   const title=task.title.toLocaleLowerCase(),text=(title+' '+path.toLocaleLowerCase());

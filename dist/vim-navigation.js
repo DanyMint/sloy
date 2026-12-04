@@ -8,8 +8,9 @@ const rowsSelector='[data-task-menu-row]';
 const listCommands=[
  ['down','j','Следующая видимая задача','KeyJ'],
  ['up','k','Предыдущая видимая задача','KeyK'],
- ['left','h','Свернуть ветвь или перейти к родителю','KeyH'],
- ['right','l','Раскрыть ветвь или перейти к первому ребёнку','KeyL'],
+ ['left','h','Перейти к родительской задаче','KeyH'],
+ ['right','l','Перейти к первой видимой подзадаче','KeyL'],
+ ['branch','z a','Свернуть или развернуть подзадачи'],
  ['first','g g','Первая видимая задача'],
  ['last','G','Последняя видимая задача'],
  ['open','Enter','Открыть активную задачу'],
@@ -54,7 +55,7 @@ export function vimHelpHTML(){
  return '<div class="vim-help"><h2>Команды Vim</h2><p class="vim-help-note">Команды привязаны к физическим клавишам. На русской раскладке клавиша точки открывает поиск, а с <kbd>Shift</kbd> — справку. В полях ввода работает выбранная раскладка.</p>'+
   '<div class="vim-help-grid">'+section('tasks','Список задач',listCommands)+
   section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей']])+
-  '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['branch','h','Свернуть ветвь или перейти к родителю'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
+  '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['parent','h','Перейти к родителю'],['branch','z a','Свернуть или развернуть ветвь'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
   section('ideas','Идеи',[['move','j / k','Следующая или предыдущая видимая идея'],['open','Enter','Открыть идею'],['add','a','Создать идею']])+
   section('search','Результаты поиска',[['focus','Tab','Перейти к результатам'],['move','j / k','Выбрать результат'],['open','l / Enter','Открыть результат'],['edit','/','Вернуться к запросу'],['close','Esc','Закрыть поиск']])+'</div></div>'+
   '<p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
@@ -67,14 +68,16 @@ export function vimKey(event,prefix=''){
  if(code==='Slash')return shiftKey?'help':'search';
  if(shiftKey)return code==='KeyG'?'last':undefined;
  if(prefix==='space')return code==='KeyE'?'explorer':undefined;
+ if(prefix==='z')return code==='KeyA'?'branch':undefined;
  if(prefix)return code==='KeyG'?'first':destinationByCode.get(code);
  if(code==='Enter'||code==='NumpadEnter')return 'open';
  if(code==='Space')return 'select';
- return code==='KeyG'?'prefix':byCode.get(code);
+ return code==='KeyG'?'prefix':code==='KeyZ'?'branch-prefix':byCode.get(code);
 }
 
 export function vimPrefixCommands(prefix,hasRows=false){
  if(prefix==='space')return [['Space e','Дерево проектов']];
+ if(prefix==='z')return [['z a','Свернуть или развернуть ветвь']];
  return [...destinations.map(([,keys,label])=>[keys,label]),...(hasRows?[['g g','Первая строка']]:[])];
 }
 
@@ -176,11 +179,6 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
   let target;
   if(command==='left'||command==='right'){
    const branch=row.parentElement,children=branch.querySelector(':scope > .scope-branch-children');
-   const toggle=row.querySelector('[data-action="cycle-scope-subtasks"]');
-   const expanded=toggle?.getAttribute('aria-expanded')==='true';
-   if(toggle&&(command==='left'?expanded:!expanded)){
-    return run('branch',row,{expanded:command==='right'});
-   }
    if(command==='left'){
     for(let parent=branch.parentElement.closest('.scope-branch');parent;parent=parent.parentElement.closest('.scope-branch')){
      const candidate=parent.querySelector(':scope > '+rowsSelector);
@@ -252,8 +250,9 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    return;
   }
   if(target.closest(customControl))return;
-  if(wasPrefixed&&!(event.repeat&&['KeyG','Space'].includes(event.code))&&!event.ctrlKey&&!event.altKey&&!event.metaKey)resetPrefix();
-  if(!command||event.repeat&&['KeyG','Space'].includes(event.code)){
+  const repeatPrefix=event.repeat&&['KeyG','KeyZ','Space'].includes(event.code);
+  if(wasPrefixed&&!repeatPrefix&&!event.ctrlKey&&!event.altKey&&!event.metaKey)resetPrefix();
+  if(!command||repeatPrefix){
    if(event.repeat&&event.code==='Space'&&(wasPrefixed==='space'||target.matches(rowsSelector)))event.preventDefault();
    return;
   }
@@ -265,8 +264,9 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
     if(range){setSelection(range.base);range=null;status();}
     else{clearSelection();normal();}
    }
-  }else if(command==='prefix'||command==='select'&&!inList&&!inTree&&!onControl){
-   prefix=command==='prefix'?'g':'space';
+  }else if(command==='prefix'||command==='branch-prefix'||command==='select'&&!inList&&!inTree&&!onControl){
+   if(command==='branch-prefix'&&!inTree&&(!inList||!row))return;
+   prefix=command==='prefix'?'g':command==='branch-prefix'?'z':'space';
    hint.replaceChildren(...vimPrefixCommands(prefix,Boolean(container||inTree)).map(([keys,label])=>{
     const item=document.createElement('span');
     for(const key of keys.split(' ')){
@@ -286,6 +286,9 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(!search())return;
   }else if(inTree){
    if(!explorer.run(command,target))return;
+  }else if(command==='branch'){
+   const toggle=inList&&row?.querySelector('[data-action="cycle-scope-subtasks"]');
+   if(!toggle||!run(command,row,{expanded:toggle.getAttribute('aria-expanded')!=='true'}))return;
   }else if(runIdeas(command,target)){
    // Use the native Enter action on the focused title button.
   }else if(command==='add'){

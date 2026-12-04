@@ -1,6 +1,6 @@
 import {taskSwipeAttrs} from './task-swipe.js';
 import {taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
-import {DEFAULT_ESTIMATE_MINIMUMS,estimateInputValue,estimateMinimum} from './planning-preferences.js';
+import {DEFAULT_ESTIMATE_MINIMUMS,estimateInputValue,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
 import {entityIconPicker,entityIcon} from './entity-icons.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
 import {recurrenceLabel,repeatForm} from './recurrence.js';
@@ -123,7 +123,7 @@ export function taskForm(state,t,isNew,completionDay,native=false,minimums=DEFAU
     <div class="error-text" id="task-material-error" role="status"></div>
    </section>
    <div class="task-editor-options">
-   <div class="form-grid"><div><label class="form-label" for="edit-due">Срок</label><input class="field" id="edit-due" type="date" value="${esc(t.due)}"></div><div><label class="form-label" for="edit-estimate">Оценка, ч</label><input class="field" id="edit-estimate" type="text" inputmode="decimal" aria-describedby="edit-estimate-hint" value="${estimateInputValue(estimate)}" ${derived?'readonly':'required'}><p class="form-note task-estimate-hint" id="edit-estimate-hint">${derived?'Сумма оценок подзадач':'Минимум '+estimateInputValue(estimateMinimum(minimums,parent.value))+' ч'}</p></div></div>
+   <div class="form-grid"><div><label class="form-label" for="edit-due">Срок</label><input class="field" id="edit-due" type="date" value="${esc(t.due)}"></div><div><label class="form-label" for="edit-estimate">Оценка</label><input class="field" id="edit-estimate" type="text" aria-describedby="edit-estimate-hint" value="${estimateInputValue(estimate)}" ${derived?'readonly':'required'}><p class="form-note task-estimate-hint" id="edit-estimate-hint">${derived?'Сумма оценок подзадач':taskEstimateHint(estimateMinimum(minimums,parent.value))}</p></div></div>
    ${isNew?'':subtasksHTML(state,t,totals)}
    <div class="task-editor-rows"><button class="task-editor-row" type="button" data-editor-open="status">Статус <span id="task-status-value">${statusNames[status]}${status==='done'&&completed?' · '+date(completed):''}</span><span aria-hidden="true">›</span></button><button class="task-editor-row" type="button" data-editor-open="repeat">Повторение <span id="task-repeat-value">${t.recurrence&&t.recurrence!=='none'?esc(recurrenceLabel(t)):'Нет'}</span><span aria-hidden="true">›</span></button></div>
    </div></div>

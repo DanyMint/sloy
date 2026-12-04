@@ -11,7 +11,7 @@ import {createUndoHistory} from './undo-history.js';
 import {initTaskEditor} from './task-editor.js';
 import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
-import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView,ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum} from './planning-preferences.js';
+import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView,ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,parseTaskEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML,planSourceButton,planRemoveButton} from './weekly-planning.js';
 import {initVaultPicker} from './vault-picker.js';
 import {initSelectMenus} from './select-menu.js';
@@ -423,7 +423,7 @@ function newTaskEstimate(parentValue){
 }
 function renderTaskEstimateHint(){
  const input=$('#edit-estimate'),minimum=estimateMinimum(estimateMinimums,$('#edit-task-parent').value);
- $('#edit-estimate-hint').textContent=input.readOnly?'Сумма оценок подзадач':`Минимум ${estimateInputValue(minimum)} ч`;
+ $('#edit-estimate-hint').textContent=input.readOnly?'Сумма оценок подзадач':taskEstimateHint(minimum);
 }
 function refreshOpenTaskEstimate(){
  if(!modal.open||!$('#task-form'))return;
@@ -495,14 +495,14 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,due,projectId:chosen,attachments,week})=>{
-   showTask(null,{title,due,attachments,week,projectId:chosen??projectId,areaId,destination});
+  details:({title,description,due,projectId:chosen,attachments,week})=>{
+   showTask(null,{title,description,due,attachments,week,projectId:chosen??projectId,areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,due,projectId:chosen,attachments,week})=>{
+  submit:({title,description,due,projectId:chosen,attachments,week})=>{
    if(window.nativeSloy?.canWrite===false)return;
    const candidate=clone(state),id=newId('task'),project=chosen??projectId;
-   const task={id,blockId:'kt-'+id,title,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   const task={id,blockId:'kt-'+id,title,description,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
    setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
    normalizeState(candidate);
@@ -607,13 +607,13 @@ async function saveTask(event){
     const previousRepeat=[task.recurrence,task.repeatEvery||1,task.repeatUnit||'days',task.repeatFrom||'completion',task.due].join('|');
     const parentValue=$('#edit-task-parent').value,input=$('#edit-estimate');
     if(!input.readOnly&&!taskEstimateTotals(candidate.tasks).has(id)){
-     const value=input.value.trim(),hours=parseEstimateHours(value),minimum=estimateMinimum(estimateMinimums,parentValue);
+     const value=input.value.trim(),hours=parseTaskEstimateHours(value),minimum=estimateMinimum(estimateMinimums,parentValue);
      // Keep older estimates when the user edits other fields.
      const unchanged=task.estimate!==undefined&&(hours===task.estimate||value===estimateInputValue(task.estimate));
      if(!unchanged&&(hours===null||hours<minimum)){
       input.setAttribute('aria-invalid','true');
       input.focus();
-      throw new Error(hours===null?`Укажите оценку от 0 до ${MAX_ESTIMATE_HOURS} ч, до двух знаков после запятой.`:`Минимальная оценка — ${estimateInputValue(minimum)} ч.`);
+      throw new Error(hours===null?`Укажите оценку от 0 до ${MAX_ESTIMATE_HOURS} ч (например, 1h, 15m или 0,25).`:`Минимальная оценка — ${estimateInputValue(minimum)} ч.`);
      }
      if(!unchanged)task.estimate=hours;
     }

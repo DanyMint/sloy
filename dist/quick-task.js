@@ -42,13 +42,15 @@ export function quickTaskHTML(){
  return `<form id="quick-task-form" aria-label="Новая задача">
  <div class="quick-task-bar">
   <span aria-hidden="true">＋</span>
-  <input id="quick-task-input" aria-label="Название задачи" placeholder="Новая задача…" autocomplete="off" maxlength="1000">
+  <input id="quick-task-input" aria-keyshortcuts="Alt+1" aria-label="Название задачи" placeholder="Новая задача…" autocomplete="off" maxlength="1000">
   <button type="button" data-quick-token="@" aria-label="Выбрать срок" title="Срок">@</button>
   <button type="button" data-quick-token="#" aria-label="Выбрать проект" title="Проект">#</button>
   <button type="submit" class="primary-button" aria-label="Добавить задачу" title="Добавить задачу · Enter">↵</button>
  </div>
+ <textarea id="quick-task-description" class="field quick-task-description" aria-label="Описание задачи" aria-keyshortcuts="Alt+2" placeholder="Описание задачи…" maxlength="3000" rows="3" hidden></textarea>
  <div class="quick-task-meta">
   <span data-quick-context></span>
+  <button type="button" class="text-button" data-quick-description aria-controls="quick-task-description" aria-expanded="false" title="Описание · Alt+2">Описание</button>
   <button type="button" class="text-button" data-quick-details>Все поля</button>
   <button type="button" class="text-button" data-action="close-modal">Отмена</button>
  </div>
@@ -58,9 +60,27 @@ export function quickTaskHTML(){
 }
 
 export function initQuickTask(form,{projects,context,submit,details}){
- const input=form.querySelector('input'),menu=form.querySelector('.quick-task-options');
+ const input=form.querySelector('#quick-task-input'),description=form.querySelector('#quick-task-description'),menu=form.querySelector('.quick-task-options');
  const error=form.querySelector('[role="alert"]'),label=form.querySelector('[data-quick-context]');
+ const descriptionButton=form.querySelector('[data-quick-description]');
  const selected=new Map();
+ function showDescription(){
+  menu.hidden=true;
+  description.hidden=false;
+  descriptionButton.setAttribute('aria-expanded','true');
+  description.focus();
+ }
+ descriptionButton.onclick=showDescription;
+ form.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.isComposing||!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  if(event.code==='Digit1'||event.key==='1'){
+   event.preventDefault();
+   input.focus();
+  }else if(event.code==='Digit2'||event.key==='2'){
+   event.preventDefault();
+   showDescription();
+  }
+ });
  let options=[],active=0;
  const command=()=>input.value.match(/(?:^|\s)([@#])(?:"([^"]*)|([^\s@#"]*))$/u);
  function read(value){
@@ -139,13 +159,13 @@ export function initQuickTask(form,{projects,context,submit,details}){
   };
  }
  let pending=false,revision=0;
- input.addEventListener('input',()=>revision++);
+ form.addEventListener('input',()=>revision++);
  async function apply(action,requireTitle=false){
   if(pending)return;
   const initial=input.value,startRevision=revision;
   try{
    const {title,links,marker}=maskQuickLinks(initial);
-   const data=read(title);
+   const data={...read(title),description:description.value};
    if(requireTitle&&!data.title)throw new Error('Введите название.');
    if(!links.length){action(data);return;}
    pending=true;

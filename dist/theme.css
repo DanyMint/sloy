@@ -30,6 +30,8 @@
 }
 html,body{background:var(--bg);color:var(--ink);accent-color:var(--button-bg)}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:var(--focus)}
+.field:focus:not([aria-invalid=true]){border-color:var(--accent-text);outline:none}
+@media (forced-colors:active){.field:focus:not([aria-invalid=true]){outline:1px solid Highlight;outline-offset:-1px}}
 .sidebar,.topbar{background:var(--sidebar);border-color:var(--line)}
 .workspace,.workspace-icon,.avatar{background:var(--subtle);border-color:var(--line);color:var(--text)}
 .avatar{border-color:var(--surface)}

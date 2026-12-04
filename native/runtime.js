@@ -11,6 +11,12 @@ let selectedVault=null,lastSyncAt=null,syncStatus='',settingsTab='general',setti
 const date=()=>new Intl.DateTimeFormat('en-CA',{timeZone:settings?.folders.timezone||'Asia/Aqtobe',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dayEdits=new Map();
 const editingDayField=()=>document.activeElement?.matches('#reflection')||!!$('#sleep-editor:not([hidden])');
+let viewRefreshTimer,pointerEditing=false;
+function scheduleViewRefresh(){
+ if(!engine?.viewDirty)return;
+ clearTimeout(viewRefreshTimer);
+ viewRefreshTimer=setTimeout(()=>{if(!pointerEditing)engine.refreshView();},0);
+}
 function editDayField(key,update){
  const state=binding.get();
  update(state);
@@ -37,7 +43,7 @@ const native={editDayField,
  openAttachment:path=>invoke('open_task_attachment',{vaultPath:settings.vaultPath,path}),
  openLink:url=>invoke('open_task_link',{url}),
  linkHtml:url=>invoke('task_link_html',{url}),
- get canWrite(){return connected&&!busy;},get state(){return engine.state;},get settings(){return settings;},save:state=>{if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();}};window.nativeSloy=native;
+ get canWrite(){return connected&&!busy;},get state(){return structuredClone(engine.state);},get settings(){return settings;},save:state=>{if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();scheduleViewRefresh();}};window.nativeSloy=native;
 const desktopMcp=isDesktopMcp(navigator);
 let mcpSettings,mcpToken,mcpTickRunning=false,mcpWriting=false,mcpConfigureQueue=Promise.resolve();
 let mcpStatus={enabled:false,active:{},events:[]},mcpError='';
@@ -155,8 +161,15 @@ function installSettingsTabs(){
  showSettingsTab(connected?settingsTab:'storage');
 }
 function decorate(){updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
-async function recovery(){const rows=await invoke('vault_recovery');const modal=$('#modal');$('#modal-content').innerHTML='<h2>Несохранённые изменения</h2><p>Эти копии хранятся локально вне Obsidian. Перед повторной попыткой сравните их с файлами хранилища.</p>'+rows.map(r=>`<details><summary>${esc(r.name)}</summary><textarea class="field" rows="7" readonly>${esc(r.text)}</textarea></details>`).join('')+(!rows.length?'<p>Сохранённых копий нет.</p>':'')+'<div class="native-actions"><button type="button" class="secondary-button" data-native-retry>Повторить запись</button><button type="button" class="secondary-button" data-native-reload>Перечитать хранилище, сохранив копии</button></div>';if(!modal.open)modal.showModal();}
-async function check({force=false,rebuild=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
+async function recovery(){
+ const rows=await invoke('vault_recovery'),draft=engine.recoveryDraft,modal=$('#modal');
+ const copies=rows.map(row=>`<details><summary>${esc(row.name)}</summary><textarea class="field" rows="7" readonly>${esc(row.text)}</textarea></details>`).join('');
+ const live=draft.length?`<details open><summary>Текущий черновик</summary><p>Эти правки ещё не записаны. Скопируйте нужные изменения перед отказом от черновика.</p><textarea class="field" rows="7" aria-label="Текущий черновик" readonly>${esc(JSON.stringify(draft,null,2))}</textarea></details>`:'';
+ const reload=draft.length?'Отказаться от черновика и перечитать':'Перечитать хранилище, сохранив копии';
+ $('#modal-content').innerHTML=`<h2>Несохранённые изменения</h2><p>Перед повторной попыткой сравните правки с файлами хранилища.</p>${live}${copies||(!live?'<p>Сохранённых копий нет.</p>':'')}<div class="native-actions"><button type="button" class="secondary-button" data-native-retry>Повторить запись</button><button type="button" class="secondary-button" data-native-reload>${reload}</button></div>`;
+ if(!modal.open)modal.showModal();
+}
+async function check({force=false,rebuild=false,retry=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild,retry});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
 async function openVault(nextSettings,{force=true}={}){
  const previousPath=settings.vaultPath;
  await configureMcp(true);
@@ -246,7 +259,7 @@ document.addEventListener('click',event=>{
  if(event.target.closest('[data-native-sync-now]')&&settings.syncthing.enabled)check({force:true});
 });
 function dirtyModal(){const modal=$('#modal');if(!modal.open)return false;const form=modal.querySelector('form');if(!form)return true;if(!form.reportValidity())return true;form.requestSubmit();return modal.open;}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-native-sync],[data-native-browse],[data-native-rebuild],[data-native-recovery],[data-native-retry],[data-native-reload]');if(b){e.preventDefault();e.stopImmediatePropagation();(async()=>{if(b.hasAttribute('data-native-browse')){const path=await invoke('vault_pick');if(path){$('#native-vault').value=path.path;selectedVault=path;}}else if(b.hasAttribute('data-native-recovery'))await recovery();else if(b.hasAttribute('data-native-reload')){engine.discardPending();$('#modal').close();await check();}else if(b.hasAttribute('data-native-retry')){engine.failure=null;$('#modal').close();await check({force:true});}else if(!dirtyModal())await check({force:true,rebuild:b.hasAttribute('data-native-rebuild')});})().catch(error=>binding?.toast(String(error)));return;}const link=e.target.closest('a[href^="obsidian:"]');if(link){e.preventDefault();e.stopImmediatePropagation();engine.flush().then(()=>invoke('open_obsidian',{url:link.href})).catch(e=>binding?.toast(String(e)));return;}if(!connected&&e.target.closest('[data-action="new-task"],[data-action="new-project"],[data-action="new-area"],[data-action="new-habit"],.tree-create')){e.preventDefault();e.stopImmediatePropagation();binding?.toast('Сначала подключите хранилище в настройках');}},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-native-sync],[data-native-browse],[data-native-rebuild],[data-native-recovery],[data-native-retry],[data-native-reload]');if(b){e.preventDefault();e.stopImmediatePropagation();(async()=>{if(b.hasAttribute('data-native-browse')){const path=await invoke('vault_pick');if(path){$('#native-vault').value=path.path;selectedVault=path;}}else if(b.hasAttribute('data-native-recovery'))await recovery();else if(b.hasAttribute('data-native-reload')){engine.discardPending();$('#modal').close();await check();}else if(b.hasAttribute('data-native-retry')){$('#modal').close();await check({force:true,retry:true});}else if(!dirtyModal())await check({force:true,rebuild:b.hasAttribute('data-native-rebuild')});})().catch(error=>binding?.toast(String(error)));return;}const link=e.target.closest('a[href^="obsidian:"]');if(link){e.preventDefault();e.stopImmediatePropagation();engine.flush().then(()=>invoke('open_obsidian',{url:link.href})).catch(e=>binding?.toast(String(e)));return;}if(!connected&&e.target.closest('[data-action="new-task"],[data-action="new-project"],[data-action="new-area"],[data-action="new-habit"],.tree-create')){e.preventDefault();e.stopImmediatePropagation();binding?.toast('Сначала подключите хранилище в настройках');}},true);
 const vaultWriteActions=new Set(['new-task','new-subtask','edit-task','select-task','toggle-done','edit-project','activate-task','edit-repeat','clear-wellbeing']);
 const vaultDialogActions=new Set(['confirm-freeze','confirm-unfreeze','today-new-task','today-pick']);
 document.addEventListener('click',event=>{
@@ -269,7 +282,14 @@ if(!/Android/i.test(navigator.userAgent))installTaskFileDrop({
  invoke,toast:message=>binding?.toast(message)
 });
 settings=await invoke('settings_get');settings.folders={...defaults,...settings.folders};settings.syncthing??={};
-engine=new VaultEngine({commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath,writtenPaths)=>{const report=await invoke('vault_scan',{rebuild,initial,vaultPath,writtenPaths});report.knowledge[date()]??=0;return report;},sync:()=>invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}))},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onState:(state,{saved})=>{if(binding&&!engine.pending){applyDayEdits(state);binding.set(state,{refresh:!editingDayField(),reset:!saved});}},onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;paint();}});
+engine=new VaultEngine({commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath,writtenPaths)=>{const report=await invoke('vault_scan',{rebuild,initial,vaultPath,writtenPaths});report.knowledge[date()]??=0;return report;},sync:()=>invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}))},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onState:(state,{saved,externalIds})=>{
+ if(!binding)return;
+ // While the editor is open the displayed fields still describe the previous
+ // view. Keep that merge base until the form has been saved or dismissed.
+ if($('#modal').open||editingDayField()||pointerEditing)return false;
+ applyDayEdits(state);
+ binding.set(state,{reset:!saved,externalIds});
+},onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;paint();}});
 if(settings.vaultPath.trim()){
  try{await engine.reconcile({force:true});connected=true;}
  catch(e){status=String(e.message||e);}
@@ -279,6 +299,13 @@ if(!connected){
  else history.replaceState(null,'','?page=settings');
 }
 await import('./app.js');
+$('#modal').addEventListener('close',scheduleViewRefresh);
+// Wait until the gesture finishes before remounting views on a deferred scan.
+document.addEventListener('pointerdown',()=>{pointerEditing=true;},true);
+for(const event of ['pointerup','pointercancel'])document.addEventListener(event,()=>{pointerEditing=false;scheduleViewRefresh();},true);
+window.addEventListener('blur',()=>{pointerEditing=false;});
+document.addEventListener('focusout',event=>{if(event.target.matches('#reflection')||event.target.closest('#sleep-editor'))scheduleViewRefresh();});
+document.addEventListener('click',event=>{if(event.target.closest('[data-sleep-save],[data-sleep-cancel],[data-sleep-clear]'))scheduleViewRefresh();});
 if(desktopMcp){await configureMcp();setInterval(tickMcp,400);}
 function checkWhenIdle(){
  if(connected&&!document.hidden&&!editingDayField()&&!$('#modal').open&&!document.activeElement?.matches('input,textarea,select'))check();

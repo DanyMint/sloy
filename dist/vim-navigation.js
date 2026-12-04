@@ -72,6 +72,7 @@ export function vimHelpHTML(){
   section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей']])+
   '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['parent','h','Перейти к родителю'],['branch','z a','Свернуть или развернуть ветвь'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
   section('planner','Journal',[['date','Shift+h / Shift+l','Предыдущий или следующий период'],['scale','Shift+j / Shift+k','К меньшему или большему периоду'],['blocks-horizontal','Ctrl+w h / Ctrl+w l','Перейти к блоку слева или справа'],['blocks-vertical','Ctrl+w j / Ctrl+w k','Перейти к блоку ниже или выше'],['focus','Tab','Перейти к нужному списку'],['move','j / k','Перемещаться внутри списка'],['toggle-focus','f','Добавить в фокус или убрать; курсор следует за элементом']])+
+  section('today','Сегодня',[['add-idea','i','Записать идею, не выходя из плана']])+
   section('ideas','Идеи',[['move','j / k','Следующая или предыдущая видимая идея'],['open','Enter','Открыть идею'],['add','a','Создать идею']])+
   section('search','Результаты поиска',[['focus','Tab','Перейти к результатам'],['move','j / k','Выбрать результат'],['open','l / Enter','Открыть результат'],['edit','/','Вернуться к запросу'],['close','Esc','Закрыть поиск']])+'</div></div>'+
   '<p class="vim-help-note vim-help-example">В браузере <kbd>Ctrl+w</kbd> может закрыть вкладку. Для перехода между блоками используйте <kbd>Tab</kbd>.</p><p class="vim-help-note vim-help-example">В плане Journal откройте меню задачи через <kbd>Shift</kbd>+<kbd>F10</kbd> и выберите «Добавить в открытый план» с указанной датой. В квартале так подписана стрелка добавления проекта; <kbd>Enter</kbd> на ней добавляет проект. <kbd>p</kbd> по-прежнему открывает выбор плана.</p><p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
@@ -95,6 +96,7 @@ export function vimKey(event,prefix=''){
  if(code==='Enter'||code==='NumpadEnter')return 'open';
  if(code==='Space')return 'select';
  if(code==='KeyF')return 'toggle-focus';
+ if(code==='KeyI')return 'add-idea';
  return code==='KeyG'?'prefix':code==='KeyZ'?'branch-prefix':byCode.get(code);
 }
 
@@ -412,7 +414,7 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(!toggle||!run(command,row,{expanded:toggle.getAttribute('aria-expanded')!=='true'}))return;
   }else if(runIdeas(command,target)){
    // Use the native Enter action on the focused title button.
-  }else if(command==='add'){
+  }else if(command==='add'||command==='add-idea'){
    if(!run(command,row))return;
   }else if(command==='toggle-focus'){
    if(!inJournal||!inList||!row?.contains(target)||!focusLists.has(listName(container))||

@@ -47,6 +47,16 @@ test('physical letter keys work in either layout while Shift selects a distinct 
  assert.equal(vimKey(key('KeyJ','О',{shiftKey:true}),'g'),undefined);
 });
 
+test('physical i is reserved for quick idea capture without modifiers or a prefix',()=>{
+ assert.equal(vimKey(key('KeyI','i')),'add-idea');
+ assert.equal(vimKey(key('KeyI','ш')),'add-idea');
+ for(const modifier of ['shiftKey','ctrlKey','altKey','metaKey','isComposing']){
+  assert.equal(vimKey(key('KeyI','i',{[modifier]:true})),undefined);
+ }
+ for(const prefix of ['g','space','z','window'])assert.equal(vimKey(key('KeyI','i'),prefix),undefined);
+ assert.match(vimHelpHTML(),/Сегодня<\/h3>.*<kbd>i<\/kbd>.*Записать идею/);
+});
+
 test('punctuation and the Normal prefix follow physical codes in every layout',()=>{
  assert.equal(vimKey(key('Slash','?',{shiftKey:true})),'help');
  assert.equal(vimKey(key('Slash',',',{shiftKey:true})),'help');

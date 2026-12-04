@@ -1,6 +1,9 @@
+import {parseProjectPlanTitle,addProjectToPlan} from './project-plan-shortcuts.js';
+import {initEntityFormShortcuts} from './entity-form-shortcuts.js';
 import {journalNavigationTarget,journalPeriods} from './journal-navigation.js';
 import {ideaTarget,linkIdea,saveIdea} from './ideas.js';
 import {ideaDeleteHTML,ideaForm,ideasHTML,initIdeaMenus} from './ideas-view.js';
+import {ideaPaletteHTML,ideaDestinations,ideaDestinationFields,initIdeaPalette} from './idea-palette.js';
 import {addTaskAttachments,getTaskAttachments,maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {TASKS_FOLDER,taskNotePath,taskEstimateTotals,focusParentIds} from './task-hierarchy.js';
 import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js';
@@ -14,15 +17,16 @@ import {initTaskEditor} from './task-editor.js';
 import {initQuickTask,parseQuickTask,quickTaskHTML} from './quick-task.js';
 import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './sleep-picker.js';
 import {ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,parseTaskEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
-import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML,planSourceButton,planRemoveButton} from './weekly-planning.js';
+import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML,planSourceButton,planSourceLabel,DAY_SCHEDULE_LABEL,planRemoveButton} from './weekly-planning.js';
 import {initVaultPicker} from './vault-picker.js';
 import {dismissPlannerMenu,initSelectMenus} from './select-menu.js';
 import {initNestedScroll} from './nested-scroll.js';
 import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
-import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
-import {dayStartPage,addOverplan,canRescheduleDayTask,rescheduleDayTask} from './day-flow.js';
+import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,initTodayPicker,habitWeekHTML,overdueHTML} from './workspace-v2.js';
+import {dayRecommendations,dayStartPage,addOverplan,canRescheduleDayTask,rescheduleDayTask} from './day-flow.js';
 import {rescheduledTo} from './planning-history.js';
+import {addCurrentDayTask} from './task-quick-planning.js';
 import {createDayRollover} from './day-rollover.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
@@ -34,7 +38,7 @@ import {periodReview,periodReviewHTML} from './period-review.js';
 import {focusPlannerHTML,quarterTransferFocusId,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
 import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
-import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isWeeklyFocusEligible,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderedTaskIds,reorderTaskList} from './domain.js';
+import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderedTaskIds,reorderTaskList} from './domain.js';
 import {entityForm,taskForm,subtasksHTML} from './pages.js';
 import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,validateBackup,seedState} from './model.js';
 const $=s=>document.querySelector(s);
@@ -170,6 +174,9 @@ document.addEventListener('click',event=>{
 function showEntity(kind,id='',defaults={}){
  const entity=state[kind==='project'?'projects':'areas'].find(x=>x.id===id)||{name:defaults.name,description:defaults.description};
  openModal(entityForm(state,kind,entity,defaults));
+ const title=$('#entity-name');
+ initEntityFormShortcuts($('#entity-form'),{title,description:$('#entity-description')});
+ title.focus();
  if(defaults.ideaId)$('#entity-form').dataset.ideaId=defaults.ideaId;
  if(defaults.explorer){
   const form=$('#entity-form'),input=$('#entity-name'),note=document.createElement('p');
@@ -179,13 +186,12 @@ function showEntity(kind,id='',defaults={}){
    note.textContent='Введите название или путь Проект/Подпроект.';
    if(!input.value.includes('/'))return;
    try{
-    const path=projectPathDraft(state,input.value,entityFormArea());
+    const path=projectPathDraft(state,parseProjectPlanTitle(input.value).name,entityFormArea());
     note.textContent=path.parent?'Создать «'+path.childName+'» в проекте «'+path.parent.name+'».':
      'Будут созданы проект «'+path.parentName+'» и подпроект «'+path.childName+'».';
    }catch(error){note.textContent=error.message;}
   };
   form.addEventListener('input',update);form.addEventListener('change',update);update();
-  input.focus();
  }
 }
 function entityFormArea(){return $('#entity-area')?.value||null;}
@@ -194,13 +200,20 @@ function saveEntity(event){
  if(window.nativeSloy?.canWrite===false)return;
  const form=event.target,fields={id:form.dataset.id,name:$('#entity-name').value,icon:form.querySelector('input[name="entity-icon"]:checked')?.value||'',description:$('#entity-description').value,parentId:$('#entity-parent')?.value||null,areaId:entityFormArea()};
  try{
-  const candidate=clone(state);
+  const candidate=clone(state),isProject=form.dataset.kind==='project';
+  const originalName=isProject?state.projects.find(item=>item.id===fields.id)?.name:null;
+  const projectPlan=isProject?parseProjectPlanTitle(fields.name,originalName):null;
+  if(projectPlan)fields.name=projectPlan.name;
   if(form.hasAttribute('data-vim-project-path')&&fields.name.includes('/')){
    const path=projectPathDraft(candidate,fields.name,fields.areaId);
    const parent=path.parent||saveProject(candidate,{name:path.parentName,areaId:fields.areaId});
    fields.name=path.childName;fields.parentId=parent.id;
   }
-  const entity=form.dataset.kind==='project'?saveProject(candidate,fields):saveArea(candidate,fields);
+  const entity=isProject?saveProject(candidate,fields):saveArea(candidate,fields);
+  if(projectPlan?.horizons.length){
+   const date=today();
+   for(const horizon of projectPlan.horizons)addProjectToPlan(candidate,entity,horizon,date);
+  }
   if(form.dataset.ideaId)linkIdea(candidate,form.dataset.ideaId,'project',entity.id);
   if(!commitTaskChange(candidate))return;
   if(form.hasAttribute('data-vim-project-path')){
@@ -215,7 +228,10 @@ function saveEntity(event){
 }
 function openNewIdea(){
  if(window.nativeSloy?.canWrite===false||document.querySelector('main').inert)return false;
- openModal(ideaForm(state));
+ openModal(ideaPaletteHTML());
+ const form=$('#idea-form');
+ const fields=initIdeaPalette(form,ideaDestinations(state));
+ initEntityFormShortcuts(form,fields);
  return true;
 }
 function handleIdeaAction(action,id){
@@ -223,7 +239,11 @@ function handleIdeaAction(action,id){
  if(action==='idea-new'){openNewIdea();return;}
  const idea=state.ideas.find(item=>item.id===id);
  if(!idea)return;
- if(action==='idea-edit')openModal(ideaForm(state,idea));
+ if(action==='idea-edit'){
+  openModal(ideaForm(state,idea));
+  const form=$('#idea-form:not([data-idea-palette])');
+  if(form)initEntityFormShortcuts(form,{title:$('#idea-title'),description:$('#idea-description')});
+ }
  else if(action==='idea-delete')openModal(ideaDeleteHTML(idea,!!window.nativeSloy));
  else if(action==='idea-confirm-delete'){
   const candidate=clone(state);
@@ -235,9 +255,10 @@ function handleIdeaAction(action,id){
   else if(target?.kind==='project')navigatePage('projects',target.item.id);
  }else if(!ideaTarget(state,idea)){
   const project=state.projects.find(item=>item.id===idea.projectId&&isProjectAvailable(state,item));
-  const defaults={ideaId:id,description:idea.description.slice(0,3000)};
+  const areaId=project?projectArea(state,project):state.areas.find(area=>area.id===idea.areaId)?.id;
+  const defaults={ideaId:id,description:idea.description.slice(0,3000),areaId};
   if(action==='idea-to-task')showTask(null,{...defaults,title:idea.title,projectId:project?.id});
-  else if(action==='idea-to-project')showEntity('project','',{...defaults,name:idea.title,parentId:project&&!project.parentId?project.id:null,areaId:project?.areaId});
+  else if(action==='idea-to-project')showEntity('project','',{...defaults,name:idea.title,parentId:project&&!project.parentId?project.id:null});
  }
 }
 function submitIdea(event){
@@ -249,7 +270,7 @@ function submitIdea(event){
   $('#idea-error').textContent='Идея больше не доступна.';return;
  }
  try{
-  saveIdea(candidate,{id:form.dataset.id||newId('idea'),title:data.get('title'),description:data.get('description'),projectId:data.get('project')||null});
+  saveIdea(candidate,{id:form.dataset.id||newId('idea'),title:data.get('title'),description:data.get('description'),...ideaDestinationFields(data.get('destination'))});
   if(commitTaskChange(candidate)){closeModal();if(page==='ideas')render();toast('Идея сохранена');}
  }catch(error){$('#idea-error').textContent=error.message;}
 }
@@ -356,7 +377,7 @@ function renderPlanner() {
   $('.journal-stats-heading h2').textContent=type==='day'?'Итоги дня':type==='week'?'Итоги недели':'Итоги квартала';
   $('.journal-stats-heading>span').textContent=frozen?'По зафиксированному плану':'По текущему черновику';
   const focus=$('#plan-content .focus-block');if(focus)focus.hidden=type==='day';
-  if(type==='day'){const empty=$('#plan-content .empty-state');if(empty)empty.innerHTML='Выберите задачи на день<p>Перетащите задачи из недельного плана или нажмите +.</p>';}
+  if(type==='day'){const empty=$('#plan-content .empty-state');if(empty)empty.innerHTML='Выберите задачи на день<p>Перетащите задачу из списка или нажмите стрелку.</p>';}
 }
 function plural(n,forms){return forms[n%10===1&&n%100!==11?0:[2,3,4].includes(n%10)&&![12,13,14].includes(n%100)?1:2];}
 function journalPlanRows(rows,p,frozen){
@@ -382,11 +403,12 @@ function renderTasks(){
  const taskFilter=$('#task-filter'),selectedOption=taskFilter.querySelector('option[value=selected]');
  selectedOption.hidden=selectedOption.disabled=day||!frozen;
  if(selectedOption.disabled&&filter==='selected')filter=taskFilter.value='all';
- const pool=day?weeklyTasks(state,anchor):[];
+ const recommendations=day?dayRecommendations(state,anchor):[],recommended=new Set(recommendations.map(task=>task.id));
+ const pool=day?weeklyTasks(state,anchor).filter(task=>!recommended.has(task.id)):[];
  const weeklyContext=day?null:weeklyPlanningContext(state,anchor,{search,filter,selected:[...ids]});
  $('.live-panel').hidden=day&&frozen;
- $('.live-panel .panel-heading h2').innerHTML=(day?'Из недельного плана':'Задачи недели')+' <span class="count" id="live-count">'+ (weeklyContext?.total??pool.length)+'</span>';
- $('.live-panel').setAttribute('aria-label',day?'Из недельного плана':'Задачи недели');
+ $('.live-panel .panel-heading h2').innerHTML=(day&&recommendations.length?'Добавить на день':day?'Из недельного плана':'Задачи недели')+' <span class="count" id="live-count">'+ (weeklyContext?.total??pool.length+recommendations.length)+'</span>';
+ $('.live-panel').setAttribute('aria-label',day&&recommendations.length?'Добавить на день':day?'Из недельного плана':'Задачи недели');
  $('.live-panel .panel-heading p').textContent=day?'Выберите, что сделаете в этот день':'';
  $('.live-panel .panel-heading p').hidden=!day;
  $('.live-panel').dataset.sourceView=day?'day':'groups';
@@ -406,9 +428,12 @@ function renderTasks(){
   $('#task-list').innerHTML=weeklySourcesHTML(weeklyContext,tasks=>weeklyTaskListHTML(state,tasks,{selected:ids,frozen,estimate:effective,interaction}));
  }else{
   const blocked=focusParentIds(state.tasks,ids);
-  const tasks=pool.filter(t=>!ids.has(t.id)&&!blocked.has(t.id)&&(!search||(t.title+' '+t.project).toLowerCase().includes(search.toLowerCase()))&&(filter==='all'||filter==='open'&&!t.done&&!t.cancelled||filter==='done'&&t.done||filter==='cancelled'&&t.cancelled||filter==='selected'&&ids.has(t.id)));
-  $('#task-list').setAttribute('aria-label','Задачи из недельного плана');
-  $('#task-list').innerHTML=tasks.length?taskListHTML(state,tasksInScopeOrder(tasks),interaction,task=>({estimate:effective(task),action:planSourceButton(task,'day'),planningOnly:true})):'<div class="empty-state">'+(search||filter!=='all'?'Ничего не найдено':'Все задачи недели уже выбраны или неделя ещё пуста')+'<p>'+(search||filter!=='all'?'Измените запрос или фильтр.':'Сначала добавьте задачи в план недели.')+'</p><button class="secondary-button" data-action="period-type" data-type="week">Открыть неделю</button></div>';
+  const matches=t=>!ids.has(t.id)&&!blocked.has(t.id)&&(!search||(t.title+' '+t.project).toLowerCase().includes(search.toLowerCase()))&&(filter==='all'||filter==='open'&&!t.done&&!t.cancelled||filter==='done'&&t.done||filter==='cancelled'&&t.cancelled||filter==='selected'&&ids.has(t.id));
+  const tasks=pool.filter(matches),suggested=recommendations.filter(matches);
+  $('#live-count').textContent=tasks.length+suggested.length;
+  const rows=items=>taskListHTML(state,tasksInScopeOrder(items),interaction,task=>({estimate:effective(task),action:planSourceButton(task,'day'),planningOnly:true}));
+  $('#task-list').setAttribute('aria-label',recommendations.length?'Задачи для плана дня':'Задачи из недельного плана');
+  $('#task-list').innerHTML=tasks.length||suggested.length?(suggested.length?planSourceLabel(DAY_SCHEDULE_LABEL,suggested.length)+rows(suggested):'')+(tasks.length?(recommendations.length?planSourceLabel('Из недельного плана',tasks.length):'')+rows(tasks):''):'<div class="empty-state">'+(search||filter!=='all'?'Ничего не найдено':'Все задачи недели уже выбраны или неделя ещё пуста')+'<p>'+(search||filter!=='all'?'Измените запрос или фильтр.':'Сначала добавьте задачи в план недели.')+'</p><button class="secondary-button" data-action="period-type" data-type="week">Открыть неделю</button></div>';
  }
  restoreSections();
 }
@@ -458,14 +483,15 @@ function showTask(id=null,defaults={}) {
   editingTaskContext=defaults.context||null;
   if(!isProjectAvailable(state,id?state.tasks.find(t=>t.id===id)?.projectId:defaults.projectId)){toast('Сначала откройте или восстановите проект.');return;}
   editingTaskReturnId=defaults.returnId||null;
-  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',description:defaults.description||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:defaults.estimate??newTaskEstimate(defaults.parentTaskId?'task:'+defaults.parentTaskId:''),due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
+  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',description:defaults.description||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:defaults.estimate??newTaskEstimate(defaults.parentTaskId?'task:'+defaults.parentTaskId:''),due:'',suggestOn:defaults.suggestOn||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy,estimateMinimums));
   const form=$('#task-form');
   if(!id&&defaults.estimate!==undefined)form.dataset.inlineEstimate='true';
   if(defaults.ideaId)form.dataset.ideaId=defaults.ideaId;
   initTaskEditor(form,t.attachments);
-  if(defaults.week)enableWeekFocus(form);
+  if(defaults.day)enablePlanFocus(form,'day');
+  if(defaults.week)enablePlanFocus(form,'week');
   form.querySelector('#edit-title').addEventListener('blur',async()=>{
    try{await applyTaskTitleTokens(form);}catch(e){form.querySelector('#form-error').textContent=e.message;}
   });
@@ -481,7 +507,7 @@ function returnToParentTask(childId=editingId){
 }
 
 function taskDestination(){
- return page==='today'?'overplan':page==='planner'&&type==='day'?'day':'';
+ return page==='today'?'today-screen':page==='planner'&&type==='day'?'day':'';
 }
 function addTaskToDestination(candidate,id,destination){
  if(destination==='week'){
@@ -491,6 +517,8 @@ function addTaskToDestination(candidate,id,destination){
   if(!addJournalTask(candidate,week,id))throw new Error('Эту задачу нельзя добавить в план недели.');
   return;
  }
+ if(destination==='current-day')return addCurrentDayTask(candidate,today(),id);
+ if(destination==='today-screen')return addCurrentDayTask(candidate,todayScreenDay,id);
  if(destination==='overplan')addOverplan(candidate,todayScreenDay,id);
  if(destination==='day'){
   const plan=getPlan(candidate,current());
@@ -499,33 +527,32 @@ function addTaskToDestination(candidate,id,destination){
   addDayTask(candidate,anchor,id);
  }
 }
-function quickTaskProjects(){
- return state.projects.filter(project=>isProjectAvailable(state,project)).map(project=>({
-  id:project.id,name:project.name,path:state.projects.find(item=>item.id===project.parentId)?.name||state.areas.find(item=>item.id===projectArea(state,project))?.name
- }));
-}
 function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  if(window.nativeSloy?.canWrite===false)return false;
  if(!isProjectAvailable(state,projectId)){toast('Сначала откройте или восстановите проект.');return false;}
- const projects=quickTaskProjects();
- const context=projects.find(project=>project.id===projectId)?.name||state.areas.find(area=>area.id===areaId)?.name||'Inbox';
+ const projects=ideaDestinations(state);
+ const context=projects.find(project=>project.kind==='project'&&project.id===projectId)?.name||state.areas.find(area=>area.id===areaId)?.name||'Inbox';
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,description,due,projectId:chosen,attachments,week,estimate})=>{
-   showTask(null,{title,description,due,attachments,week,estimate,projectId:chosen??projectId,areaId,destination});
+  details:({title,description,suggestOn,projectId:chosenProject,areaId:chosenArea,attachments,day,week,estimate})=>{
+   showTask(null,{title,description,suggestOn,attachments,day,week,estimate,
+    projectId:chosenArea?null:chosenProject??projectId,areaId:chosenProject?null:chosenArea??areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,description,due,projectId:chosen,attachments,week,estimate})=>{
+  submit:({title,description,suggestOn,projectId:chosenProject,areaId:chosenArea,attachments,day,week,estimate})=>{
    if(window.nativeSloy?.canWrite===false)return;
    const minimum=estimateMinimum(estimateMinimums,'');
    if(estimate!==undefined&&estimate<minimum)throw new Error(`Минимальная оценка — ${estimateInputValue(minimum)} ч.`);
-   const candidate=clone(state),id=newId('task'),project=chosen??projectId;
-   const task={id,blockId:'kt-'+id,title,description,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:estimate??newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   const candidate=clone(state),id=newId('task');
+   const project=chosenArea?null:chosenProject??projectId,area=chosenProject?null:chosenArea??areaId;
+   const task={id,blockId:'kt-'+id,title,description,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:estimate??newTaskEstimate(''),due:'',...(suggestOn?{suggestOn}:{}),recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
-   setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
+   setTaskParent(candidate,task,project?'project':area?'area':'',project||area);
    normalizeState(candidate);
-   addTaskToDestination(candidate,id,week?'week':destination);
+   if(day)addTaskToDestination(candidate,id,'current-day');
+   if(week)addTaskToDestination(candidate,id,'week');
+   if(!day&&!week&&!suggestOn)addTaskToDestination(candidate,id,destination);
    if(!commitTaskChange(candidate))return;
    closeModal();render();toast('Задача сохранена');
   }
@@ -534,22 +561,23 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
 }
 
 const titleLookups=new WeakMap();
-function enableWeekFocus(form){
- if(form.querySelector('#edit-recurrence').value!=='none')return;
- form.querySelector('#task-week-focus').hidden=false;
- form.querySelector('#edit-week-focus').checked=true;
+function enablePlanFocus(form,scope){
+ form.querySelector('#task-'+scope+'-focus').hidden=false;
+ form.querySelector('#edit-'+scope+'-focus').checked=true;
 }
-function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachments,estimate}){
+function applyTitleResult(form,title,{title:cleaned,suggestOn,projectId,areaId,day,week,attachments,estimate}){
  if(!cleaned)return cleaned;
  title.defaultValue=cleaned;
  title.value=cleaned;
  title.dispatchEvent(new Event('input',{bubbles:true}));
- if(due)form.querySelector('#edit-due').value=due;
- if(projectId){
-  const option=[...form.querySelectorAll('[name="task-parent-choice"]')].find(input=>input.value==='project:'+projectId);
+ if(suggestOn)form.querySelector('#edit-suggest-on').value=suggestOn;
+ if(projectId||areaId){
+  const value=projectId?'project:'+projectId:'area:'+areaId;
+  const option=[...form.querySelectorAll('[name="task-parent-choice"]')].find(input=>input.value===value);
   if(option){
    const row=option.closest('label');
    const parent=form.querySelector('#edit-task-parent');
+   option.checked=true;
    parent.value=option.value;
    form.dataset.parentChanged='true';
    form.querySelector('#task-parent-name').textContent=row.querySelector('strong').textContent;
@@ -563,7 +591,8 @@ function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachmen
   estimateField.removeAttribute('aria-invalid');
   form.dataset.inlineEstimate='true';
  }
- if(week)enableWeekFocus(form);
+ if(day)enablePlanFocus(form,'day');
+ if(week)enablePlanFocus(form,'week');
  if(attachments?.length)addTaskAttachments(form,attachments);
  form.querySelector('#form-error').textContent='';
  return cleaned;
@@ -572,9 +601,9 @@ function applyTaskTitleTokens(form){
  const title=form.querySelector('#edit-title'),value=title.value;
  if(value===title.defaultValue)return value.trim();
  const {title:masked,links,marker}=maskQuickLinks(value);
- const data=parseQuickTask(masked,quickTaskProjects(),undefined,{inlineEstimate:!editingId});
+ const data=parseQuickTask(masked,ideaDestinations(state),undefined,{inlineEstimate:!editingId});
  if(!links.length){
-  if(!data.due&&!data.projectId&&!data.week&&data.estimate===undefined)return data.title;
+  if(!data.suggestOn&&!data.projectId&&!data.areaId&&!data.day&&!data.week&&data.estimate===undefined)return data.title;
   return applyTitleResult(form,title,data);
  }
  const previous=titleLookups.get(form);
@@ -643,6 +672,8 @@ async function saveTask(event){
      if(!unchanged)task.estimate=hours;
     }
     Object.assign(task,{title,description:$('#edit-description').value,attachments:getTaskAttachments(event.target),due:$('#edit-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value});
+    const suggestOn=$('#edit-suggest-on').value;
+    if(suggestOn)task.suggestOn=suggestOn;else delete task.suggestOn;
     if(previousRepeat!==[task.recurrence,task.repeatEvery,task.repeatUnit,task.repeatFrom,task.due].join('|'))task.repeatAnchor=null;
     if(task.recurrence!=='none'&&task.repeatFrom==='due'&&!task.due)task.due=today();
     const [parentKind,...parentId]=parentValue.split(':');
@@ -652,8 +683,10 @@ async function saveTask(event){
     if(task.done&&status==='done')task.completedAt=date;
     else next=setTaskStatus(candidate,id,status,date);
     const removedFromWeek=removeFromWeeklyDrafts(candidate,task);
-    if(form.querySelector('#edit-week-focus').checked&&isWeeklyFocusEligible(candidate,task))addTaskToDestination(candidate,id,'week');
-    else if(!editingId)addTaskToDestination(candidate,id,editingDestination);
+    const day=form.querySelector('#edit-day-focus').checked,week=form.querySelector('#edit-week-focus').checked;
+    if(day)addTaskToDestination(candidate,id,'current-day');
+    if(week)addTaskToDestination(candidate,id,'week');
+    if(!day&&!week&&!suggestOn&&!editingId)addTaskToDestination(candidate,id,editingDestination);
     if(form.dataset.ideaId)linkIdea(candidate,form.dataset.ideaId,'task',id);
     if(!commitTaskChange(candidate))return;
     if(!returnToParentTask(id))closeModal();
@@ -712,9 +745,9 @@ document.addEventListener('click',event=>{
   else if(action==='mobile-menu-close')mobileShell.close();
   else if(action==='correlation-view'){analyticsContext.chart=button.dataset.chart==='scatter'?'scatter':'overlay';renderWellness();}
   else if(action==='open-day-journal')navigate('day',today());
-  else if(action==='today-add')openModal(todayPickerHTML(state,weeklyTasks(state,todayScreenDay),todayScreenDay));
+  else if(action==='today-add'){openModal(todayPickerHTML());initTodayPicker($('.day-picker'),()=>state,()=>todayScreenDay);}
   else if(action==='today-new-task'){showQuickTask({destination:'overplan'});}
-  else if(action==='today-pick'){try{addOverplan(state,todayScreenDay,id);persist();closeModal();render();}catch(e){toast(e.message);}}
+  else if(action==='today-pick'){try{const candidate=clone(state);addCurrentDayTask(candidate,todayScreenDay,id);if(commitTaskChange(candidate)){closeModal();render();}}catch(e){toast(e.message);}}
   else if(action==='add-day-task'){try{if(addDayTask(state,anchor,id)){persist();render();}}catch(e){toast(e.message);}}
   else if(action==='tree-toggle')toggleTree(button.dataset.key);
   else if(action==='edit-repeat')showRepeat(id);
@@ -827,7 +860,7 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
   else if(event.target.dataset.kanbanMove){try{const next=moveKanbanTask(state,event.target.dataset.kanbanMove,value,today(),null,undefined,entityId);persist();render();toast(next?'Выполнено. Следующий экземпляр — '+dateFormat(next.due):'Карточка перемещена');}catch(e){toast(e.message);}}
   else if(event.target.dataset.columnField&&kanbanDraft){kanbanDraft.columns[Number(event.target.closest('[data-column-index]').dataset.columnIndex)][event.target.dataset.columnField]=value;}
   else if(event.target.dataset.boardField&&kanbanDraft)kanbanDraft.fields[event.target.dataset.boardField]=event.target.checked;
-  else if(id==='edit-recurrence'){$('#repeat-custom-wrap').hidden=value!=='custom';$('#edit-repeat-every').disabled=value!=='custom';$('#edit-repeat-unit').disabled=value!=='custom';$('#repeat-from-wrap').hidden=value==='none';$('#repeat-missed-wrap').hidden=value==='none';$('#repeat-help').hidden=value==='none';const weekFocus=event.target.form?.querySelector('#edit-week-focus');if(value!=='none'&&weekFocus){weekFocus.checked=false;weekFocus.closest('label').hidden=true;}}
+  else if(id==='edit-recurrence'){const dueWrap=$('#edit-repeat-due-wrap');if(dueWrap)dueWrap.hidden=value==='none';$('#repeat-custom-wrap').hidden=value!=='custom';$('#edit-repeat-every').disabled=value!=='custom';$('#edit-repeat-unit').disabled=value!=='custom';$('#repeat-from-wrap').hidden=value==='none';$('#repeat-missed-wrap').hidden=value==='none';$('#repeat-help').hidden=value==='none';}
   else if(id==='well-date'&&value)navigateDay(value);
   else if(event.target.name==='wellbeing'&&event.target.closest('#diary-form'))saveDiary(event);
   else if(id.startsWith('analytics-')){const key=id.replace('analytics-','');if(key==='date'&&!validDay(value))return;analyticsContext[key==='date'?'anchor':key]=key==='span'?Number(value):value;renderWellness();}

@@ -1,10 +1,11 @@
 import {entityIcon} from './entity-icons.js';
 import {habitGoalMet,habitStreaks} from './habit-streaks.js';
 import {period,addDays,today,dateOf} from './model.js';
-import {projectLabel,projectArea,isProjectArchived,isProjectCompleted,isTaskActive,compareTaskListOrder} from './domain.js';
+import {projectLabel,projectArea,isProjectArchived,isProjectCompleted,isTaskPlannable,compareTaskListOrder} from './domain.js';
 import {overdueTasks} from './day-flow.js';
+import {focusParentIds,taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
 import {rescheduledTo} from './planning-history.js';
-import {overdueAddButton} from './weekly-planning.js';
+import {overdueAddButton,todayTransferButton} from './weekly-planning.js';
 import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder} from './task-rows.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -51,7 +52,52 @@ export function todayHTML(state,interaction,day=today()){
   extras.flatMap(task=>{const moved=rescheduledTo(task,day);return moved?[movedRow(task.title,moved)]:[];}).join('');
  return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">${fixed?'План и итоги дня ↗':'Собрать план дня ↗'}</button></div>${todayHabitStripHTML(state,day)}${!fixed?'<div class="today-no-plan"><h2>Начните с плана дня</h2><p>Выберите задачи в Journal и зафиксируйте намерение.</p><button class="primary-button" data-action="open-day-journal">Перейти к планированию</button></div>':`<div class="today-section"><details class="flow-section today-tasks" data-collapse-key="today:${day}:plan" open><summary>По плану <span class="count">${rows.filter(r=>r.live?.done&&r.live.completedAt===day).length} / ${rows.length}</span></summary><div class="flow-section-body" data-task-list="today-plan">${plannedRows||'<p class="flow-empty">В исходном плане нет задач.</p>'}</div></details><span class="badge frozen today-section-status">◈ Зафиксирован</span></div><div class="today-section"><details class="flow-section today-tasks today-overplan" data-collapse-key="today:${day}:overplan" open><summary>Вне плана <span class="count">${extras.length}</span></summary><div class="flow-section-body" data-task-list="today-overplan">${overplanRows||'<p class="flow-empty">Здесь будут задачи, добавленные после фиксации.</p>'}</div></details><button class="text-button today-section-add" data-action="today-add">+ Добавить</button></div>`}`;
 }
-export function todayPickerHTML(state,weekly,day=today()){const plan=state.plans['day:'+day],ids=new Set([...(plan?.snapshot?.items||[]).map(t=>t.id),...(plan?.overplan||[])]),rows=weekly.filter(t=>!ids.has(t.id)&&isTaskActive(state,t)&&!t.done&&!t.cancelled);return `<h2>Добавить вне плана</h2><div class="modal-actions today-add-actions"><button class="primary-button" data-action="today-new-task">+ Новая задача</button></div><h3 class="picker-title">Из недельного плана</h3>${rows.length?rows.map(t=>`<div class="picker-task"><span>${esc(t.title)}</span><button class="select-task" ${attrs('today-pick',t.id)} aria-label="Взять на сегодня: ${esc(t.title)}">+</button></div>`).join(''):'<p class="flow-empty">Нет доступных задач недели.</p>'}`;}
+export function todayPickerHTML(){
+ return `<div class="day-picker"><h2>Добавить вне плана</h2><div class="day-picker-controls"><input type="search" class="field" id="day-picker-search" aria-label="Найти задачу" aria-controls="day-picker-results" placeholder="Найти задачу…" autocomplete="off" maxlength="160"><button type="button" class="secondary-button" data-action="today-new-task">+ Новая задача</button></div><div id="day-picker-results" class="day-picker-list" hidden></div><p class="form-note day-picker-empty" role="status"></p></div>`;
+}
+export function todayTaskMatches(state,day,query){
+ const search=query.trim().toLocaleLowerCase(),terms=search.split(/\s+/u).filter(Boolean);
+ if(!terms.length)return [];
+ const plan=state.plans['day:'+day],chosen=new Set([...(plan?.snapshot?.items||[]).map(t=>t.id),...(plan?.overplan||[])]);
+ const blocked=focusParentIds(state.tasks,chosen),index=new Map(state.tasks.map(task=>[task.id,task]));
+ const areas=new Map(state.areas.map(area=>[area.id,area.name]));
+ return state.tasks.flatMap(task=>{
+  if(task.done||!isTaskPlannable(state,task)||chosen.has(task.id)||blocked.has(task.id)||rescheduledTo(task,day)||
+    taskAncestors(task,index).some(parent=>chosen.has(parent.id)))return [];
+  const path=[areas.get(task.areaId),task.projectId?projectLabel(state,task.projectId):''].filter(Boolean).join(' › ')||'Inbox';
+  const title=task.title.toLocaleLowerCase(),text=(title+' '+path.toLocaleLowerCase());
+  return terms.every(term=>text.includes(term))?[{task,path,first:title.startsWith(search)}]:[];
+ }).sort((a,b)=>Number(b.first)-Number(a.first)||a.task.title.localeCompare(b.task.title,'ru'));
+}
+export function initTodayPicker(panel,getState,getDay){
+ const input=panel.querySelector('#day-picker-search'),list=panel.querySelector('#day-picker-results'),status=panel.querySelector('[role="status"]');
+ const limit=40;
+ function render(){
+  const state=getState(),query=input.value.trim(),matches=todayTaskMatches(state,getDay(),query);
+  const totals=matches.length?taskEstimateTotals(state.tasks):null;
+  list.innerHTML=matches.slice(0,limit).map(({task,path})=>{
+   const estimate=totals.get(task.id)??task.estimate;
+   return `<div class="flow-task day-picker-task"><div class="flow-task-body"><div class="day-picker-task-title">${esc(task.title)}</div><div class="flow-task-meta"><span>${esc(path)}</span>${estimate?`<span>${num(estimate)} ч</span>`:''}</div></div>${todayTransferButton(task)}</div>`;
+  }).join('');
+  list.hidden=!matches.length;
+  status.textContent=!query?'':!matches.length?'Ничего не найдено.':matches.length>limit?'Показаны первые 40 задач. Уточните запрос.':'';
+ }
+ input.addEventListener('input',render);
+ panel.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  const buttons=[...list.querySelectorAll('button:not(:disabled)')],index=buttons.indexOf(event.target);
+  if(!buttons.length)return;
+  if(event.target===input&&['ArrowDown','Enter'].includes(event.key)){
+   event.preventDefault();
+   buttons[0].focus();
+  }else if(index>=0&&['ArrowUp','ArrowDown'].includes(event.key)){
+   event.preventDefault();
+   const target=event.key==='ArrowUp'?(buttons[index-1]||input):(buttons[index+1]||buttons[index]);
+   target.focus();
+  }
+ });
+ input.focus({preventScroll:true});
+}
 const section=(key,title,body,count,dropStatus='')=>`<details class="flow-section" data-collapse-key="${esc(key)}"${dropStatus?` data-drop-task-status="${dropStatus}"`:''} open><summary>${title} <span class="count">${count}</span>${dropStatus?`<span class="task-drop-hint" aria-hidden="true">Отпустите, чтобы ${dropStatus==='someday'?'отложить':'вернуть в работу'}</span>`:''}</summary><div class="flow-section-body">${body}</div></details>`;
 export function projectArchiveHTML(state){
  const projects=state.projects.filter(p=>isProjectArchived(state,p));

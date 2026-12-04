@@ -57,7 +57,7 @@ const taskProperties={
  recurrence:'recurrence',repeatEvery:'repeat_every',repeatUnit:'repeat_unit',repeatFrom:'repeat_from',
  repeatMissed:'repeat_missed',repeatAnchor:'repeat_anchor',skippedAt:'skipped_at',
  kanbanColumnId:'kanban_column_id',kanbanOrder:'kanban_order',listOrder:'list_order',
- planned_days:'planned_days',rescheduled:'rescheduled'
+ suggestOn:'suggest_on',planned_days:'planned_days',rescheduled:'rescheduled'
 };
 const trackedTaskFields=['title','blockId','done','cancelled','someday','skipped','due','completedAt','description',...Object.keys(taskProperties).filter(key=>key!=='planned_days'&&key!=='rescheduled')];
 const taskStart='<!-- sloy:task:start -->',taskEnd='<!-- sloy:task:end -->';
@@ -135,6 +135,7 @@ export function decodeVault(documents,settings={},previousNotes=[]){
    seen.add(id);
    const idea={id,title:nameOf(n),description:n.body,projectId:n.meta.project_id??null,
     createdAt:String(n.meta.created_at||''),target:n.meta.target_id?{kind:n.meta.target_kind,id:n.meta.target_id}:null};
+   if(idea.projectId==null&&n.meta.area_id!=null)idea.areaId=n.meta.area_id;
    state.ideas.push(idea);bindings.set(id,{note:n,kind:'idea',idea:copy(idea)});
   }else if(n.kind==='journal'){
    const key=n.meta.period;if(!key||!/^((day|week):\d{4}-\d{2}-\d{2}|quarter:\d{4}-Q[1-4]|year:\d{4})$/.test(key))continue;
@@ -202,7 +203,7 @@ export function encodeVault(state,decoded,settings={}){
   usedPaths.add(path);
   const note=parseNote(binding?.note||{path,text:'',hash:null});
   const fields={sloy_type:'idea',sloy_id:idea.id,name:idea.title,project_id:idea.projectId||undefined,
-   created_at:idea.createdAt||undefined,target_kind:idea.target?.kind,target_id:idea.target?.id};
+   area_id:idea.projectId?undefined:idea.areaId??undefined,created_at:idea.createdAt||undefined,target_kind:idea.target?.kind,target_id:idea.target?.id};
   const text=patched(note,fields,idea.description);
   writes.set(path,{path,expectedHash:note.hash??null,text});
  }

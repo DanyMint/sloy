@@ -77,9 +77,20 @@
 .repeat-history{margin:10px 0;border-top:1px solid var(--line);padding-top:12px}
 .repeat-history>summary{font-size:11px;color:var(--secondary);cursor:pointer;margin-bottom:10px}
 .is-history{opacity:.75}
-.picker-title{font-size:12px;font-weight:500;margin:20px 0 10px}
+.plan-source-label{display:flex;align-items:center;gap:7px;margin:6px 0 0;padding-block:7px;font-size:11px;font-weight:600;line-height:1.5;color:var(--secondary)}
+.plan-source-label>.count{margin:0}
 .picker-task{display:flex;align-items:center;justify-content:space-between;gap:18px;border-top:1px solid var(--line);padding:13px 0;font-size:12px}
-.today-add-actions{justify-content:flex-start;margin-top:15px}
+.day-picker-controls{display:flex;align-items:center;gap:8px;margin-block-start:16px}
+.day-picker-controls input{flex:1;min-width:0;min-height:38px}
+.day-picker-controls button{flex-shrink:0;white-space:nowrap}
+.day-picker-list{margin-block-start:12px}
+.day-picker-empty:empty{display:none}
+@media(max-width:380px){.day-picker-controls{align-items:stretch;flex-direction:column}.day-picker-controls input{flex:auto}}
+@media(pointer:coarse){.day-picker-controls input,.day-picker-controls button{min-height:44px}}
+.day-picker-task.flow-task{align-items:center;flex-wrap:nowrap;gap:12px;padding:9px 0}
+.day-picker-task .flow-task-body{min-width:0}
+.day-picker-task-title{color:var(--text);font-size:13px;overflow-wrap:anywhere}
+.day-picker-task .flow-task-meta{margin-block-start:2px}
 .overdue-section{margin-top:20px;margin-bottom:20px;border-color:var(--accent-border)}
 .live-panel .add-task{padding:0}
 .live-panel .add-task>svg{display:block}

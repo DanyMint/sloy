@@ -192,6 +192,7 @@ function appendOccurrence(state,task,due,anchor,idFactory){
  if(task.source.startsWith(TASKS_FOLDER+'/'))next.source=taskNotePath(id);
  delete next.kanbanOrder;
  delete next.listOrder;
+ delete next.suggestOn;
  delete next.planned_days;
  delete next.rescheduled;
  task.nextOccurrenceId=id;

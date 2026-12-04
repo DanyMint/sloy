@@ -63,6 +63,7 @@ export function parseMarkdown(text,source='Inbox.md') {
     const match=line.match(/^\s*[-*+]\s+\[([ xX-])\]\s+(.+)$/); if(!match) continue;
     const raw=match[2],blockId=raw.match(/\^([\w-]+)\s*$/)?.[1]||'';
     const due=raw.match(/📅\s*(\d{4}-\d{2}-\d{2})/)?.[1]||'';
+    const suggestOn=raw.match(/\[suggest_on::\s*([^\]\s]+)\s*\]/)?.[1]||'';
     const completedAt=raw.match(/✅\s*(\d{4}-\d{2}-\d{2})/)?.[1]||'';
     const recurrence=raw.match(/\[repeat::\s*(none|daily|weekdays|weekly|monthly|yearly|custom)\s*\]/)?.[1];
     const someday=raw.match(/\[someday::\s*(true|false)\s*\]/)?.[1];
@@ -73,14 +74,14 @@ export function parseMarkdown(text,source='Inbox.md') {
     const areaId=raw.match(/\[area_id::\s*([^\]\s]+)\s*\]/)?.[1];
     const areaName=raw.match(/\[area::\s*([^\]\s]+)\s*\]/)?.[1];
     const estimate=Number(raw.match(/\[estimate::\s*([\d.]+)\s*\]/)?.[1]||0);
-    for(const value of [due,completedAt]) if(value&&(Number.isNaN(dateOf(value).getTime())||iso(dateOf(value))!==value)) throw new Error('Некорректная дата в задаче: '+value);
+    for(const value of [due,completedAt,suggestOn]) if(value&&(Number.isNaN(dateOf(value).getTime())||iso(dateOf(value))!==value)) throw new Error('Некорректная дата в задаче: '+value);
     if(!Number.isFinite(estimate)||estimate<0||estimate>8760) throw new Error('Некорректная оценка задачи. Укажите часы от 0 до 8760.');
     const project=raw.match(/(?:^|\s)#([\p{L}\p{N}_/-]+)/u)?.[1]||'Входящие';
-    const title=raw.replace(/\^[\w-]+\s*$/,'').replace(/[📅✅⏳🛫➕]\s*\d{4}-\d{2}-\d{2}/gu,'').replace(/\[estimate::\s*[\d.]+\s*\]/g,'').replace(/\[(?:repeat|repeat_every|repeat_unit|repeat_from|repeat_anchor|repeat_missed|project_id|area_id|area|someday)::[^\]]*\]/g,'').replace(/(?:^|\s)#[\p{L}\p{N}_/-]+/gu,'').trim();
+    const title=raw.replace(/\^[\w-]+\s*$/,'').replace(/[📅✅⏳🛫➕]\s*\d{4}-\d{2}-\d{2}/gu,'').replace(/\[estimate::\s*[\d.]+\s*\]/g,'').replace(/\[(?:repeat|repeat_every|repeat_unit|repeat_from|repeat_anchor|repeat_missed|project_id|area_id|area|someday|suggest_on)::[^\]]*\]/g,'').replace(/(?:^|\s)#[\p{L}\p{N}_/-]+/gu,'').trim();
     if(!title) continue;
     const id=blockId?'md:'+path+'#'+blockId:'md:'+path+'#auto-'+hash(title);
     if(seen.has(id)) throw new Error('В файле повторяется ID задачи: '+(blockId||title));
-    seen.add(id);tasks.push({id,title,project,estimate,due,done:match[1].toLowerCase()==='x',completedAt,source:path,blockId:blockId||'kt-'+hash(title),archived:false,cancelled:match[1]==='-',...(someday?{someday:someday==='true'&&match[1]===' '}:{}),...(recurrence?{recurrence}:{}),...(repeatEvery?{repeatEvery:Number(repeatEvery)}:{}),...(repeatUnit?{repeatUnit}:{}),...(repeatFrom?{repeatFrom}:{}),...(repeatAnchor?{repeatAnchor}:{}),...(repeatMissed?{repeatMissed}:{}),...(projectId?{projectId:projectId==='none'?null:projectId}:{}),...(areaId?{areaId:areaId==='none'?null:areaId}:{}),...(areaName?{areaName:decodeURIComponent(areaName)}:{})});
+    seen.add(id);tasks.push({id,title,project,estimate,due,...(suggestOn?{suggestOn}:{}),done:match[1].toLowerCase()==='x',completedAt,source:path,blockId:blockId||'kt-'+hash(title),archived:false,cancelled:match[1]==='-',...(someday?{someday:someday==='true'&&match[1]===' '}:{}),...(recurrence?{recurrence}:{}),...(repeatEvery?{repeatEvery:Number(repeatEvery)}:{}),...(repeatUnit?{repeatUnit}:{}),...(repeatFrom?{repeatFrom}:{}),...(repeatAnchor?{repeatAnchor}:{}),...(repeatMissed?{repeatMissed}:{}),...(projectId?{projectId:projectId==='none'?null:projectId}:{}),...(areaId?{areaId:areaId==='none'?null:areaId}:{}),...(areaName?{areaName:decodeURIComponent(areaName)}:{})});
   }
   return tasks;
 }
@@ -109,7 +110,7 @@ export function tasksMarkdown(state,source=null) {
   visit(null,0);
   return rows.map(({task:t,depth})=>{
     const area=state.areas?.find(a=>a.id===t.areaId);
-    return '    '.repeat(depth)+'- ['+(t.cancelled?'-':t.done?'x':' ')+'] '+t.title+' #'+(t.project||'Входящие').replace(/\s+/g,'_')+(t.estimate?' [estimate:: '+t.estimate+']':'')+(t.due?' 📅 '+t.due:'')+(t.done&&t.completedAt?' ✅ '+t.completedAt:'')+' [repeat:: '+(t.recurrence||'none')+']'+(t.recurrence==='custom'?' [repeat_every:: '+(t.repeatEvery||1)+'] [repeat_unit:: '+(t.repeatUnit||'days')+']':'')+(t.recurrence&&t.recurrence!=='none'?' [repeat_from:: '+(t.repeatFrom||'completion')+']':'')+(t.repeatMissed?' [repeat_missed:: '+t.repeatMissed+']':'')+(t.repeatAnchor?' [repeat_anchor:: '+t.repeatAnchor+']':'')+(Object.hasOwn(t,'someday')?' [someday:: '+t.someday+']':'')+' [project_id:: '+(t.projectId||'none')+'] [area_id:: '+(t.areaId||'none')+']'+(area?' [area:: '+encodeURIComponent(area.name)+']':'')+' ^'+t.blockId;
+    return '    '.repeat(depth)+'- ['+(t.cancelled?'-':t.done?'x':' ')+'] '+t.title+' #'+(t.project||'Входящие').replace(/\s+/g,'_')+(t.estimate?' [estimate:: '+t.estimate+']':'')+(t.due?' 📅 '+t.due:'')+(t.suggestOn?' [suggest_on:: '+t.suggestOn+']':'')+(t.done&&t.completedAt?' ✅ '+t.completedAt:'')+' [repeat:: '+(t.recurrence||'none')+']'+(t.recurrence==='custom'?' [repeat_every:: '+(t.repeatEvery||1)+'] [repeat_unit:: '+(t.repeatUnit||'days')+']':'')+(t.recurrence&&t.recurrence!=='none'?' [repeat_from:: '+(t.repeatFrom||'completion')+']':'')+(t.repeatMissed?' [repeat_missed:: '+t.repeatMissed+']':'')+(t.repeatAnchor?' [repeat_anchor:: '+t.repeatAnchor+']':'')+(Object.hasOwn(t,'someday')?' [someday:: '+t.someday+']':'')+' [project_id:: '+(t.projectId||'none')+'] [area_id:: '+(t.areaId||'none')+']'+(area?' [area:: '+encodeURIComponent(area.name)+']':'')+' ^'+t.blockId;
   }).join('\n')+'\n';
 }
 
@@ -139,6 +140,7 @@ export function validateBackup(input) {
   const dateOk=d=>typeof d==='string'&&(!d||/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(dateOf(d).getTime())&&iso(dateOf(d))===d);
   const ids=new Set();
   for(const t of input.tasks) {if(typeof t.id!=='string'||ids.has(t.id)||typeof t.title!=='string'||!t.title.trim()||typeof t.project!=='string'||typeof t.source!=='string'||typeof t.blockId!=='string'||!dateOk(t.due)||!dateOk(t.completedAt)||typeof t.done!=='boolean'||!Number.isFinite(t.estimate)||t.estimate<0) throw new Error('Некорректная задача в резервной копии.'); ids.add(t.id);}
+  if(input.tasks.some(task=>task.suggestOn!==undefined&&(!task.suggestOn||!dateOk(task.suggestOn))))throw new Error('Некорректная дата показа задачи.');
   if(input.tasks.some(task=>task.attachments!==undefined&&(!Array.isArray(task.attachments)||task.attachments.some(value=>typeof value!=='string'))))throw new Error('Некорректные вложения задачи.');
   if(input.tasks.some(task=>task.listOrder!==undefined&&(!Number.isSafeInteger(task.listOrder)||task.listOrder<0)))throw new Error('Некорректный порядок задач.');
   const taskIndex=new Map(input.tasks.map(task=>[task.id,task]));

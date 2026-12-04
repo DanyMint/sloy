@@ -1,13 +1,17 @@
+import {entityFormCommand,initEntityFormShortcuts} from './entity-form-shortcuts.js';
 import {initTaskMaterials} from './task-materials.js';
 import {recurrenceLabel} from './recurrence.js';
 
 const completeLabel=value=>value?new Date(value+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}):'';
 
 export function handleTaskEditorSaveShortcut(form,event){
- if(event.defaultPrevented||event.key!=='Enter'||!event.ctrlKey||event.altKey||event.shiftKey||event.metaKey||event.isComposing)return;
+ if(entityFormCommand(event)!=='submit')return;
  if(form.dataset.editorPanel!=='main'||event.target.closest('#task-link-editor'))return;
  event.preventDefault();
- if(event.repeat||form.dataset.copyingAttachment||form.dataset.savingTask)return;
+ if(!event.repeat)requestTaskEditorSubmit(form);
+}
+function requestTaskEditorSubmit(form){
+ if(form.dataset.copyingAttachment||form.dataset.savingTask)return;
  const submit=form.querySelector('[data-task-panel="main"] button[type="submit"]:not(:disabled)');
  if(submit)form.requestSubmit(submit);
 }
@@ -25,7 +29,15 @@ export function initTaskEditor(form,attachments){
  const repeatFields=[...get('[data-task-panel="repeat"]').querySelectorAll('input,select')];
  let current='main',trigger,priorDate,priorRepeat,filter='all';
  form.dataset.editorPanel=current;
- form.addEventListener('keydown',event=>handleTaskEditorSaveShortcut(form,event));
+ // The nested editors keep their own save behavior, while Alt+1/2 can
+ // return to the main fields without discarding any in-progress values.
+ initEntityFormShortcuts(form,{
+  title,description:get('#edit-description'),
+  revealTitle:()=>{if(current!=='main')show('main');},
+  revealDescription:()=>{if(current!=='main')show('main');},
+  enabled:(command,event)=>command!=='submit'||current==='main'&&!event.target.closest('#task-link-editor'),
+  submit:()=>requestTaskEditorSubmit(form)
+ });
 
  function resizeTitle(){
   if(!form.isConnected||!title.offsetWidth||CSS.supports('field-sizing','content'))return;

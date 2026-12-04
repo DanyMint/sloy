@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {initQuickTask,quickTaskHTML} from '../dist/quick-task.js';
+import {initQuickTask,parseQuickTask,quickTaskHTML} from '../dist/quick-task.js';
 
 function palette(){
  let focused;
@@ -25,7 +25,7 @@ function palette(){
   handlers.keydown({altKey:true,code,preventDefault(){prevented=true;},...options});
   return prevented;
  }
- return {input,description,descriptionButton,details,saved,opened,press,focus:()=>focused,
+ return {input,description,descriptionButton,details,saved,opened,press,error,focus:()=>focused,
   submit:()=>form.onsubmit({preventDefault(){}})};
 }
 
@@ -49,7 +49,7 @@ test('quick palette keeps description hidden until requested and switches focus 
 
 test('quick save and full task editor both receive the multiline description',()=>{
  const {input,description,descriptionButton,details,focus,submit,saved,opened}=palette();
- input.value='Тест @2026-12-04';
+ input.value='Тест 20m @2026-12-04';
  descriptionButton.onclick();
  assert.equal(focus(),description);
  description.value='Первая строка\nВторая строка';
@@ -58,6 +58,32 @@ test('quick save and full task editor both receive the multiline description',()
  for(const [task] of [saved,opened]){
   assert.equal(task.title,'Тест');
   assert.equal(task.due,'2026-12-04');
+  assert.equal(task.estimate,0.33);
   assert.equal(task.description,description.value);
  }
+});
+
+test('title estimates support both ends, compound units and other quick tokens',()=>{
+ const projects=[{id:'demo',name:'Demo Project'}];
+ const day='2026-12-04';
+ assert.deepEqual(parseQuickTask('2h Двух часовая задача #"Demo Project" @tomorrow',projects,day),
+  {title:'Двух часовая задача',due:'2026-12-05',projectId:'demo',estimate:2});
+ for(const [title,hours] of [['Тест 1h 15m',1.25],['1ч15мин Тест',1.25],['Тест 15 m',0.25],['0,5h Тест',0.5]]){
+  const result=parseQuickTask(title,projects,day);
+  assert.equal(result.title,'Тест');
+  assert.equal(result.estimate,hours);
+ }
+ assert.equal(parseQuickTask('Прочитать 20m документации',projects,day).estimate,undefined);
+ assert.equal(parseQuickTask('Тест 20',projects,day).title,'Тест 20');
+ assert.equal(parseQuickTask('Тест 20m',projects,day,{inlineEstimate:false}).title,'Тест 20m');
+});
+
+test('invalid or ambiguous quick estimates are not silently saved',()=>{
+ const {input,submit,saved,error}=palette();
+ for(const [value,message] of [['15m',/Введите название/u],['2h Тест 20m',/одну оценку/u],['Тест 8761h',/не должна превышать/u]]){
+  input.value=value;
+  submit();
+  assert.match(error.textContent,message);
+ }
+ assert.equal(saved.length,0);
 });

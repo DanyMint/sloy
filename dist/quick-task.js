@@ -1,11 +1,15 @@
 import {maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {addDays,today} from './model.js';
 import {validDay} from './wellness.js';
+import {MAX_ESTIMATE_HOURS,parseTaskEstimateHours} from './planning-preferences.js';
 
 const dates=[['сегодня',0],['завтра',1],['послезавтра',2],['today',0],['2day',0],['tomorrow',1],['2morrow',1]];
 const weekNames=['неделя','week'];
 const fold=value=>value.toLocaleLowerCase('ru');
 const tokenPattern=()=>/(^|\s)([@#])(?:"([^"\n]+)"|([^\s"]+))(?=\s|$)/gu;
+const duration=String.raw`(?:\d+\s*[hч]\s*\d+\s*(?:m|мин)|\d+(?:[,.]\d{1,2})?\s*[hч]|\d+\s*(?:m|мин))`;
+const leadingEstimate=new RegExp(`^(${duration})(?=\\s|$)`,'iu');
+const trailingEstimate=new RegExp(`(?:^|\\s)(${duration})$`,'iu');
 
 function taskDate(value,day){
  const relative=dates.find(([name])=>name===fold(value));
@@ -18,9 +22,9 @@ function taskDate(value,day){
  return validDay(result)?result:'';
 }
 
-export function parseQuickTask(value,projects,day=today()){
+export function parseQuickTask(value,projects,day=today(),{inlineEstimate=true}={}){
  let due='',projectId,week=false;
- const title=value.replace(tokenPattern(),(token,_space,symbol,quoted,plain)=>{
+ let title=value.replace(tokenPattern(),(token,_space,symbol,quoted,plain)=>{
   const query=quoted??plain;
   if(symbol==='@'){
    if(weekNames.includes(fold(query))){week=true;return '';}
@@ -35,14 +39,25 @@ export function parseQuickTask(value,projects,day=today()){
   }
   return '';
  }).trim();
- return {title,due,projectId,...(week?{week}:{})};
+ let estimate;
+ if(inlineEstimate){
+  const leading=leadingEstimate.exec(title),trailing=trailingEstimate.exec(title);
+  if(leading&&trailing&&leading[0].length<=trailing.index)throw new Error('Укажите одну оценку: в начале или в конце названия.');
+  const match=leading||trailing;
+  if(match){
+   estimate=parseTaskEstimateHours(match[1]);
+   if(estimate===null)throw new Error(`Оценка не должна превышать ${MAX_ESTIMATE_HOURS} ч.`);
+   title=(leading?title.slice(leading[0].length):title.slice(0,trailing.index)).trim();
+  }
+ }
+ return {title,due,projectId,...(week?{week}:{}),...(estimate===undefined?{}:{estimate})};
 }
 
 export function quickTaskHTML(){
  return `<form id="quick-task-form" aria-label="Новая задача">
  <div class="quick-task-bar">
   <span aria-hidden="true">＋</span>
-  <input id="quick-task-input" aria-keyshortcuts="Alt+1" aria-label="Название задачи" placeholder="Новая задача…" autocomplete="off" maxlength="1000">
+  <input id="quick-task-input" aria-keyshortcuts="Alt+1" aria-label="Название задачи" title="Оценка: 1h или 15m в начале или конце названия" placeholder="Новая задача…" autocomplete="off" maxlength="1000">
   <button type="button" data-quick-token="@" aria-label="Выбрать срок" title="Срок">@</button>
   <button type="button" data-quick-token="#" aria-label="Выбрать проект" title="Проект">#</button>
   <button type="submit" class="primary-button" aria-label="Добавить задачу" title="Добавить задачу · Enter">↵</button>

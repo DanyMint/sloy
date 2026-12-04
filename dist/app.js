@@ -15,7 +15,7 @@ import {openSleepEditor,readTimeFormat,saveTimeFormat,sleepFieldsHTML} from './s
 import {WEEKLY_VIEW_KEY,normalizeWeeklyView,readWeeklyView,saveWeeklyView,ESTIMATE_MINIMUM_KEYS,MAX_ESTIMATE_HOURS,estimateInputValue,parseEstimateHours,parseTaskEstimateHours,readEstimateMinimums,saveEstimateMinimum,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
 import {weeklyPlanningContext,weeklySourcesHTML,weeklyTaskListHTML,planSourceButton,planRemoveButton} from './weekly-planning.js';
 import {initVaultPicker} from './vault-picker.js';
-import {initSelectMenus} from './select-menu.js';
+import {dismissPlannerMenu,initSelectMenus} from './select-menu.js';
 import {initNestedScroll} from './nested-scroll.js';
 import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
@@ -406,7 +406,7 @@ function refreshTaskSources(){
  pruneTaskSelection();
  vim.refresh(before);
 }
-function closeWeeklyMenus(except=null){document.querySelectorAll('[data-weekly-menu],#task-filter-menu').forEach(menu=>{if(menu!==except&&(menu.id!=='task-filter-menu'||type==='week'))menu.open=false;});}
+function closeWeeklyMenus(except=null){document.querySelectorAll('[data-weekly-menu],#task-filter-menu').forEach(menu=>{if(menu!==except)dismissPlannerMenu(menu,type);});}
 function openModal(html){
  vim.resetPrefix();closeWeeklyMenus();
  if(!modal.open){
@@ -855,10 +855,8 @@ document.addEventListener('keydown',event=>{
  if(event.key==='Enter'&&event.target.dataset?.estimateMinimum){event.preventDefault();event.target.blur();return;}
  if(event.key!=='Escape'||event.defaultPrevented||modal.open)return;
  const active=document.activeElement,menu=active?.closest('[data-weekly-menu],#task-filter-menu');
- if(menu?.open){
-  menu.open=false;menu.querySelector('summary')?.focus();
-  event.preventDefault();
- }else closeWeeklyMenus();
+ if(dismissPlannerMenu(menu,type,{restoreFocus:true}))event.preventDefault();
+ else closeWeeklyMenus();
 });
 function scopeDestination(kind,id){
  if(kind==='background'){kind=page==='projects'?'project':'area';id=entityId;}

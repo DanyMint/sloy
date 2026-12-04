@@ -1,3 +1,11 @@
+// The day filter uses <details> for layout only; its select has its own popup.
+export function dismissPlannerMenu(menu,horizon,{restoreFocus=false}={}){
+ if(!menu?.open||menu.id==='task-filter-menu'&&horizon!=='week')return false;
+ menu.open=false;
+ if(restoreFocus)menu.querySelector('summary')?.focus();
+ return true;
+}
+
 // Keep native selects as the form controls and accessible, focusable triggers.
 // Only their popup is replaced, including selects rendered after startup.
 export function initSelectMenus() {

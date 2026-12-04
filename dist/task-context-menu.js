@@ -1,5 +1,15 @@
+import {vimKey,vimMenuKey} from './vim-navigation.js';
+
 const rowSelector='main [data-task-menu-row]';
-const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+
+export function taskMenuNavigation(event){
+ if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.target.closest(editable)||event.target.isContentEditable)return;
+ const command=vimKey(event);
+ if(command==='down'||command==='up')return {move:command==='down'?'ArrowDown':'ArrowUp'};
+ if(['ArrowDown','ArrowUp','Home','End'].includes(event.key))return {move:event.key};
+ if(['plan','move','complete'].includes(command))return {shortcut:vimMenuKey(command)};
+}
 
 export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen,onEscape}){
  let active=null;
@@ -41,6 +51,7 @@ export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen,on
    button.textContent=command.label;
    const key=shortcut?.(command,context);
    if(key){
+    button.dataset.menuKey=key;
     const kbd=document.createElement('kbd');
     kbd.textContent=key;button.append(kbd);
    }
@@ -83,9 +94,17 @@ export function initTaskContextMenu({describe,execute,restore,shortcut,onOpen,on
     else restore(context);
    }else if(event.key==='Tab'){
     close();
-   }else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+   }else if(index>=0){
+    const {move:key,shortcut:hint}=taskMenuNavigation(event)||{};
+    const item=hint&&buttons.find(button=>button.dataset.menuKey===hint);
+    if(item){
+     event.preventDefault();event.stopImmediatePropagation();
+     if(!event.repeat)item.click();
+     return;
+    }
+    if(!key)return;
     event.preventDefault();
-    const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;
+    const next=key==='Home'?0:key==='End'?buttons.length-1:(index+(key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;
     buttons[next]?.focus();
    }
    return;

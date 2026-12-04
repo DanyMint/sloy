@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {normalizeState,projectPathDraft,saveProject} from '../dist/domain.js';
 import {workspaceSearchKey,workspaceSearchResults} from '../dist/workspace-search.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
+import {journalBlockTarget,journalNavigationTarget} from '../dist/journal-navigation.js';
 import {initVimProjectTree} from '../dist/vim-project-tree.js';
 import {rangeSelection,readVimHelpButton,recoverActiveId,saveVimHelpButton,vimHelpHTML,vimKey,vimMenuKey,vimPrefixCommands,vimTaskTargets} from '../dist/vim-navigation.js';
 
@@ -26,7 +28,7 @@ test('the sidebar help button defaults to visible independently of the old Vim p
  assert.equal(readVimHelpButton(),true);
 });
 
-test('physical letter keys work in either layout and only shifted G goes to the end',()=>{
+test('physical letter keys work in either layout while Shift selects a distinct command',()=>{
  assert.equal(vimKey(key('KeyJ','о')),'down');
  assert.equal(vimKey(key('KeyK','л')),'up');
  assert.equal(vimKey(key('KeyG','п')),'prefix');
@@ -34,7 +36,11 @@ test('physical letter keys work in either layout and only shifted G goes to the 
  assert.equal(vimKey(key('KeyP','з'),true),'projects');
  assert.equal(vimKey(key('KeyP','з')),'plan');
  assert.equal(vimKey(key('KeyG','П',{shiftKey:true})),'last');
- assert.equal(vimKey(key('KeyJ','О',{shiftKey:true})),undefined);
+ assert.equal(vimKey(key('KeyJ','О',{shiftKey:true})),'journal-finer');
+ assert.equal(vimKey(key('KeyK','Л',{shiftKey:true})),'journal-broader');
+ assert.equal(vimKey(key('KeyH','Р',{shiftKey:true})),'journal-prev');
+ assert.equal(vimKey(key('KeyL','Д',{shiftKey:true})),'journal-next');
+ assert.equal(vimKey(key('KeyJ','О',{shiftKey:true}),'g'),undefined);
 });
 
 test('punctuation and the Normal prefix follow physical codes in every layout',()=>{
@@ -44,10 +50,27 @@ test('punctuation and the Normal prefix follow physical codes in every layout',(
  assert.equal(vimKey(key('Digit7','?',{shiftKey:true})),undefined);
  assert.equal(vimKey(key('KeyE','у'),'space'),'explorer');
  assert.equal(vimKey(key('KeyE','у')),undefined);
+ assert.equal(vimKey(key('KeyJ','о'),'space'),undefined);
+ assert.equal(vimKey(key('KeyK','л'),'space'),undefined);
  assert.equal(vimKey(key('Space',' ')),'select');
  for(const extra of [{isComposing:true},{keyCode:229},{defaultPrevented:true},{ctrlKey:true},{altKey:true},{metaKey:true}]){
   assert.equal(vimKey(key('KeyM','m',extra)),undefined);
  }
+});
+
+test('Ctrl+w starts a Journal panel prefix and supports released or held Ctrl without stealing Space',()=>{
+ assert.equal(vimKey(key('KeyW','ц',{ctrlKey:true})),'journal-window-prefix');
+ for(const [code,letter,direction] of [['KeyH','р','left'],['KeyJ','о','down'],['KeyK','л','up'],['KeyL','д','right']]){
+  for(const ctrlKey of [false,true])assert.equal(vimKey(key(code,letter,{ctrlKey}),'window'),'journal-block-'+direction);
+ }
+ assert.equal(vimKey(key('Escape','Escape'),'window'),'escape');
+ assert.equal(vimKey(key('Space',' ')),'select');
+ assert.equal(vimKey(key('KeyJ','о',{altKey:true})),undefined);
+ assert.equal(vimKey(key('KeyW','W',{ctrlKey:true,shiftKey:true})),undefined);
+ assert.equal(vimKey(key('KeyW','w',{ctrlKey:true,altKey:true})),undefined);
+ assert.equal(vimKey(key('KeyX','x'),'window'),undefined);
+ assert.deepEqual(vimPrefixCommands('window').map(([keys])=>keys),['Ctrl+w h','Ctrl+w j','Ctrl+w k','Ctrl+w l']);
+ assert.match(vimHelpHTML(),/<kbd>Ctrl\+w<\/kbd> <kbd>j<\/kbd>/);
 });
 
 test('za toggles branches using physical keys without remapping h, l or a',()=>{
@@ -106,9 +129,74 @@ test('tree branch toggles keep focus and never replace opening or parent navigat
 
 test('the prefix hint shows only available shortcuts and keeps their key sequences',()=>{
  assert.deepEqual(vimPrefixCommands('space'),[['Space e','Дерево проектов']]);
- assert.ok(vimPrefixCommands('g').some(([keys])=>keys==='g w'));
+ for(const [letter,code,period] of [['в','KeyD','day'],['ц','KeyW','week'],['й','KeyQ','quarter'],['н','KeyY','year']]){
+  assert.equal(vimKey(key(code,letter),'g'),period);
+  assert.ok(vimPrefixCommands('g').some(([keys])=>keys==='g '+code.at(-1).toLowerCase()));
+ }
  assert.ok(!vimPrefixCommands('g').some(([keys])=>keys==='g g'));
  assert.deepEqual(vimPrefixCommands('g',true).at(-1),['g g','Первая строка']);
+});
+
+test('Journal shifts dates without losing weekday or exceeding month length; zoom keeps the anchor',()=>{
+ assert.deepEqual(journalNavigationTarget('day','2026-12-31','journal-next'),{type:'day',anchor:'2027-01-01'});
+ assert.deepEqual(journalNavigationTarget('week','2026-12-04','journal-prev'),{type:'week',anchor:'2026-11-27'});
+ assert.deepEqual(journalNavigationTarget('quarter','2026-12-31','journal-prev'),{type:'quarter',anchor:'2026-09-30'});
+ assert.deepEqual(journalNavigationTarget('year','2024-02-29','journal-next'),{type:'year',anchor:'2025-02-28'});
+ assert.deepEqual(journalNavigationTarget('week','2026-12-04','journal-broader'),{type:'quarter',anchor:'2026-12-04'});
+ assert.deepEqual(journalNavigationTarget('week','2026-12-04','journal-finer'),{type:'day',anchor:'2026-12-04'});
+ assert.equal(journalNavigationTarget('day','2026-12-04','journal-finer'),null);
+ assert.equal(journalNavigationTarget('year','2026-12-04','journal-broader'),null);
+});
+
+test('Journal block navigation follows the layout and remembers the column below the calendar',()=>{
+ const block=(id,left,top,right,bottom)=>({id,left,top,right,bottom});
+ const calendar=block('calendar',0,0,200,30),source=block('source',0,40,95,200),focus=block('focus',105,40,200,240),blocks=[calendar,source,focus];
+ assert.equal(journalBlockTarget(blocks,undefined,'down'),'calendar');
+ assert.equal(journalBlockTarget(blocks,'source','right'),'focus');
+ assert.equal(journalBlockTarget(blocks,'focus','left'),'source');
+ assert.equal(journalBlockTarget(blocks,'source','up'),'calendar');
+ assert.equal(journalBlockTarget(blocks,'focus','up'),'calendar');
+ assert.equal(journalBlockTarget(blocks,'calendar','down','focus'),'focus');
+ assert.equal(journalBlockTarget(blocks,'calendar','right'),undefined);
+ assert.equal(journalBlockTarget(blocks,'source','down'),undefined);
+ assert.equal(journalBlockTarget(blocks,'calendar','up'),undefined);
+ assert.equal(journalBlockTarget([],undefined,'down'),undefined);
+ const stacked=[calendar,block('source',0,40,200,180),block('focus',0,190,200,400)];
+ assert.equal(journalBlockTarget(stacked,'source','down'),'focus');
+ assert.equal(journalBlockTarget(stacked,'focus','up'),'source');
+ assert.equal(journalBlockTarget(stacked,'source','right'),undefined);
+});
+
+test('all Journal day sections are reachable independently in wide and stacked layouts',()=>{
+ const block=(id,left,top,right,bottom)=>({id,left,top,right,bottom});
+ const path=block('path',0,0,75,28),calendar=block('calendar',0,40,200,110);
+ const overdue=block('overdue',0,125,200,185),source=block('source',0,200,95,400),focus=block('focus',105,200,200,400);
+ const review=block('review',0,420,200,540),metrics=block('metrics',0,560,200,700);
+ const wide=[path,calendar,overdue,source,focus,review,metrics];
+ for(const [from,direction,to,preferred] of [
+  ['path','down','calendar'],['calendar','up','path'],['calendar','down','overdue','focus'],
+  ['overdue','down','focus','focus'],['focus','left','source'],['source','up','overdue'],
+  ['focus','down','review'],['source','down','review'],['review','up','source','source'],
+  ['review','down','metrics'],['metrics','up','review'],['metrics','down',undefined],
+ ]){
+  assert.equal(journalBlockTarget(wide,from,direction,preferred),to,from+' '+direction);
+ }
+ const stacked=[path,calendar,overdue,block('source',0,200,200,292),block('focus',0,305,200,400),review,metrics];
+ for(let i=0;i<stacked.length-1;i++){
+  assert.equal(journalBlockTarget(stacked,stacked[i].id,'down'),stacked[i+1].id);
+  assert.equal(journalBlockTarget(stacked,stacked[i+1].id,'up'),stacked[i].id);
+ }
+});
+
+test('the Journal summary and chart share one keyboard destination',()=>{
+ const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
+ const start=html.indexOf('id="journal-statistics"'),end=html.indexOf('id="year-statistics"',start);
+ const summary=html.slice(start,end);
+ assert.match(summary,/^id="journal-statistics"[^>]*data-journal-vim-block="metrics"/);
+ assert.match(summary,/id="metrics"/);
+ assert.match(summary,/id="period-chart"/);
+ assert.equal(summary.match(/data-journal-vim-block/g)?.length,1);
+ assert.equal(summary.match(/tabindex/g)?.length,1);
 });
 
 test('active ID is kept on reorder and recovered next, then previous, when removed',()=>{

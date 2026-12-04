@@ -1,7 +1,7 @@
 import {isProjectArchived,isProjectAvailable,isTaskPlannable,isWeeklyFocusEligible} from './domain.js';
 import {isDayEligible} from './day-flow.js';
 import {focusParentIds,addFocusChoice} from './task-hierarchy.js';
-import {getPlan,emptyPlan,period,clone,freezePlan} from './model.js';
+import {getPlan,emptyPlan,period,clone,freezePlan,dateOf} from './model.js';
 
 // Earlier task-based horizons remain in legacyPlan when their focus model changes.
 export function journalPlan(state,p){
@@ -27,6 +27,12 @@ export function weeklyTasks(state,day){
   const ids=new Set(weeklyItems(state,day).map(t=>t.id));
   return state.tasks.filter(t=>ids.has(t.id)&&isTaskPlannable(state,t));
 }
+export function openPlanLabel(p){
+ const date=(day,year)=>dateOf(day).toLocaleDateString('ru-RU',{day:'numeric',month:'short',...(year?{year:'numeric'}:{}),timeZone:'UTC'}).replace(/ г\.$/u,'');
+ const range=p.type==='day'?date(p.start,true):date(p.start,p.start.slice(0,4)!==p.end.slice(0,4))+' — '+date(p.end,true);
+ return 'Добавить в открытый план · '+range;
+}
+
 export function draftTaskCandidates(state,p,ids){
  const plan=state.plans[p.key];
  if(plan?.snapshot)return [];

@@ -8,9 +8,29 @@ export function taskMenuTargets(id,selection){
  return selection.has(id)?[...selection]:[id];
 }
 
-export function completionTargets(state,tasks,{completeOnly=false,native=false}={}){
- return tasks.filter(task=>isTaskActive(state,task)&&!task.cancelled&&!task.skipped&&!task.someday&&
+export function plannerCompletionIds(rows,{batch=false,planningOriginId}={}){
+ const allowed=new Set(),planning=new Set();
+ for(const row of rows){
+  const id=row.dataset.taskId;
+  if(row.hasAttribute('data-planning-only-row'))planning.add(id);
+  else if(!row.closest('[data-vault-readonly]'))allowed.add(id);
+ }
+ // Batch selection holds task IDs, so it can't distinguish a weekly
+ // source task from its other representation in the overdue list.
+ if(batch)for(const id of planning)allowed.delete(id);
+ allowed.delete(planningOriginId);
+ return allowed;
+}
+
+export function completionTargets(state,tasks,{completeOnly=false,native=false,allowedIds}={}){
+ return tasks.filter(task=>(!allowedIds||allowedIds.has(task.id))&&isTaskActive(state,task)&&!task.cancelled&&!task.skipped&&!task.someday&&
   (!completeOnly||!task.done)&&(!native||task.done||!task.nativeRecurrenceRule));
+}
+
+export function groupCompletion(eligible){
+ const open=eligible.filter(task=>!task.done);
+ // Like a group checkbox: mixed selection completes; an all-done selection reopens.
+ return open.length?{done:true,tasks:open}:{done:false,tasks:eligible};
 }
 
 export function completeTasks(state,tasks,date){
@@ -46,6 +66,12 @@ export function taskPlanOptions(state,tasks,day){
    !dayPlan.snapshot.items.some(item=>item.id===task.id)&&!dayPlan.overplan?.includes(task.id)).map(task=>task.id):
    draftTaskCandidates(state,daily,eligible.map(t=>t.id))}
  ].filter(option=>option.ids.length);
+}
+
+export function openTaskPlanOption(state,p,ids){
+ if(!['day','week'].includes(p.type))return null;
+ const eligible=draftTaskCandidates(state,p,ids);
+ return eligible.length?{id:p.type,period:p,ids:eligible}:null;
 }
 
 export function planTasks(state,option){

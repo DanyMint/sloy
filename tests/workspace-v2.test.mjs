@@ -173,3 +173,13 @@ test('today and overdue lists use the same task controls as project lists',()=>{
  state.tasks=state.tasks.filter(t=>t.id!==task.id);
  assert.match(todayHTML(state,interaction),/исходная задача отсутствует/);
 });
+
+test('overdue rows use the plan transfer arrow and preserve the direct day action',()=>{
+ const state=empty(),day=today(),task=state.tasks[0];
+ task.title='Задача <сегодня>';
+ task.due=addDays(day,-1);
+ const markup=overdueHTML(state,day);
+ assert.match(markup,/<button type="button" class="select-task plan-transfer" data-action="add-day-task"[^>]*aria-label="В план дня: Задача &lt;сегодня&gt;"[^>]*><svg[^>]*aria-hidden="true"[^>]*><path d="M5 12h14m-6-6 6 6-6 6"/);
+ assert.equal(addDayTask(state,day,task.id),true);
+ assert.doesNotMatch(overdueHTML(state,day),/data-action="add-day-task"/);
+});

@@ -71,4 +71,4 @@ export function rescheduleDayTask(state,from,id){
  task.rescheduled=[...(task.rescheduled||[]),from+' → '+to];
  return to;
 }
-export const dayStartPage=(state,day=today())=>state.plans['day:'+day]?.snapshot?'today':'planner';
+export const dayStartPage=()=>'today';

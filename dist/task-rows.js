@@ -23,12 +23,12 @@ export function tasksInScopeOrder(tasks){
  return tasks.map(task=>groups.get(taskListScope(task)).pop());
 }
 
-function taskMeta(state,t,{dates,day,estimate,project,extraMeta}){const late=!t.done&&!t.cancelled&&!t.skipped&&!t.someday&&(t.due&&t.due<day||dates[0]<day);return `<div class="flow-task-meta">${project??(t.projectId?`<span>${esc(projectLabel(state,t.projectId))}</span>`:'')}${t.due?`<span>Срок ${fmt(t.due)}</span>`:''}${late?'<span class="overdue-tag">Просрочена</span>':''}${dates.length?`<span title="${esc(dates.map(fmt).join(', '))}">План: ${fmt(dates.at(-1))}${dates.length>1?' · ещё '+(dates.length-1):''}</span>`:''}${estimate?`<span>${num.format(Number(estimate))} ч</span>`:''}${t.skipped?'<span>Пропущена · история</span>':t.cancelled?'<span>Отменена</span>':''}${extraMeta}</div>`;}
+function taskMeta(state,t,{dates,day,estimate,project,extraMeta,hideDue}){const late=!t.done&&!t.cancelled&&!t.skipped&&!t.someday&&(t.due&&t.due<day||dates[0]<day);return `<div class="flow-task-meta">${project??(t.projectId?`<span>${esc(projectLabel(state,t.projectId))}</span>`:'')}${t.due&&!hideDue?`<span>Срок ${fmt(t.due)}</span>`:''}${late&&!hideDue?'<span class="overdue-tag">Просрочена</span>':''}${dates.length?`<span title="${esc(dates.map(fmt).join(', '))}">План: ${fmt(dates.at(-1))}${dates.length>1?' · ещё '+(dates.length-1):''}</span>`:''}${estimate?`<span>${num.format(Number(estimate))} ч</span>`:''}${t.skipped?'<span>Пропущена · история</span>':t.cancelled?'<span>Отменена</span>':''}${extraMeta}</div>`;}
 export function taskRowRenderer(state){
  const dates=plannedDatesByTask(state),day=today();
  return (task,options)=>flowTaskHTML(state,task,dates.get(task.id)||[],day,options);
 }
-function flowTaskHTML(state,t,dates,day,{readonly=false,history=isHistoricalTask(t),branch=null,menu=false,title=t.title,meta,estimate,project,extraMeta='',action='',planningOnly=false}={}){
+function flowTaskHTML(state,t,dates,day,{readonly=false,history=isHistoricalTask(t),branch=null,menu=false,title=t.title,meta,estimate,project,extraMeta='',action='',planningOnly=false,hideDue=false}={}){
  readonly||=history||!isTaskActive(state,t);
  const drag=branch&&branch.drag!==false&&!readonly?`data-drop-parent="${esc(t.id)}" data-task-parent="${esc(t.parentTaskId)}"`:'';
  const checkDisabled=readonly||t.cancelled||t.someday;
@@ -38,7 +38,7 @@ function flowTaskHTML(state,t,dates,day,{readonly=false,history=isHistoricalTask
  const actions=activate+action+(branch?.toggle||'')+menuButton+repeat;
  return `<div class="flow-task task-list-row ${t.done?'is-done':''} ${history?'is-history':''} ${branch?.selected&&!readonly?'is-task-selected':''}" ${drag} data-task-id="${esc(t.id)}" ${menuButton?'data-task-menu-row tabindex="-1"':''} ${planningOnly?'data-planning-only-row':''} ${readonly||planningOnly?'':taskSwipeAttrs(state,t)}>
  ${planningOnly?'':`<button class="task-check ${t.done?'checked':''}" ${attrs('toggle-done',t.id)} aria-label="${t.done?'Вернуть в работу':'Завершить'}: ${esc(t.title)}" aria-pressed="${t.done}" ${checkDisabled?'disabled':''}>${t.done?'✓':t.cancelled||t.skipped?'−':''}</button>`}
- <div class="flow-task-body"><button class="task-title ${t.done?'completed':''}" ${attrs('edit-task',t.id)} ${readonly?'disabled':''}>${esc(title)}</button>${meta??taskMeta(state,t,{dates,day,estimate,project,extraMeta})}</div>
+ <div class="flow-task-body"><button class="task-title ${t.done?'completed':''}" ${attrs('edit-task',t.id)} ${readonly?'disabled':''}>${esc(title)}</button>${meta??taskMeta(state,t,{dates,day,estimate,project,extraMeta,hideDue})}</div>
  ${actions?`<div class="task-row-actions">${actions}</div>`:''}</div>`;
 }
 export function taskBranches(state,visibleTasks,{selection=new Set(),modes=new Map(),drag=false,vim=true,options=()=>({}),renderRow}={}){

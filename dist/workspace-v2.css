@@ -259,19 +259,18 @@ details.flow-section>.flow-section-body{padding:0 0 3px 18px;min-width:0}
 .habit-archive.flow-section{margin-top:30px}
 .repeat-history.flow-section{margin:12px 0}
 details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
-.today-section{position:relative}
-.today-section .today-tasks>summary{padding-right:125px}
-.today-section-status{position:absolute;top:8px;right:0;pointer-events:none}
-.today-section-add{position:absolute;top:0;right:0;min-height:40px;padding:0 4px;font-size:11px}
+.today-list-tools{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin:-5px 0 12px}
+.today-list-tools .field{width:auto;max-width:100%;min-height:33px;padding:4px 25px 4px 9px;font-size:12px}
+.today-list-tools .today-freeze{margin-inline-end:auto}
+.today-section details.flow-section{margin-bottom:12px}
+.today-section details.flow-section>summary{padding-block:8px}
+.today-manual-section .flow-section-body{padding-inline-start:0}
+.today-suggestions .day-picker-task,.today-week-source .day-picker-task{margin-inline:0}
 @media(max-width:680px){
- details.flow-section{margin-bottom:17px}
- details.flow-section>summary{font-size:12px}
- details.flow-section>.flow-section-body{padding-left:14px}
- .today-section-add{min-height:44px}
- .today-section .today-tasks>summary{min-height:44px}
+ .today-list-tools{column-gap:9px}
+ .today-list-tools .text-button,.today-list-tools .field{min-height:44px}
 }
 
-.tree-archive{display:block;margin:14px 8px 0;padding:5px 0;text-align:left;font-size:10px;color:var(--secondary)}
 .zones-tree .tree-archive{font-size:12px;min-height:44px;margin:14px 0 0}
 @media(min-width:681px){html[data-sidebar="compact"] #sidebar .tree-archive{display:none}}
 .entity-lifecycle-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}

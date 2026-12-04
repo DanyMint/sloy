@@ -54,7 +54,7 @@ test('physical i is reserved for quick idea capture without modifiers or a prefi
   assert.equal(vimKey(key('KeyI','i',{[modifier]:true})),undefined);
  }
  for(const prefix of ['g','space','z','window'])assert.equal(vimKey(key('KeyI','i'),prefix),undefined);
- assert.match(vimHelpHTML(),/Сегодня<\/h3>.*<kbd>i<\/kbd>.*Записать идею/);
+ assert.match(vimHelpHTML(),/Везде<\/h3>.*<kbd>i<\/kbd>.*Записать идею/);
 });
 
 test('punctuation and the Normal prefix follow physical codes in every layout',()=>{

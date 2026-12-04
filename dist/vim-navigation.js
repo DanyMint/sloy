@@ -69,10 +69,9 @@ export function vimHelpHTML(){
   commands.map(([,key,label])=>'<dt>'+keys(key)+'</dt><dd>'+label+'</dd>').join('')+'</dl></section>';
  return '<div class="vim-help"><h2>Команды Vim</h2><p class="vim-help-note">Команды привязаны к физическим клавишам. На русской раскладке клавиша точки открывает поиск, а с <kbd>Shift</kbd> — справку. В полях ввода работает выбранная раскладка.</p>'+
   '<div class="vim-help-grid">'+section('tasks','Список задач',listCommands)+
-  section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей']])+
+  section('global','Везде',[...destinations,['search','/','Поиск проектов, зон и задач'],['explorer','Space e','Дерево проектов из Normal'],['help','?','Показать команды'],['escape','Esc','Закрыть верхний слой или вернуться в Normal'],['add','a','Создать задачу вне дерева и раздела идей'],['add-idea','i','Записать идею, не покидая экран']])+
   '<div class="vim-help-context">'+section('tree','Дерево проектов',[['move','j / k','Следующая или предыдущая строка'],['parent','h','Перейти к родителю'],['branch','z a','Свернуть или развернуть ветвь'],['edges','g g / G','Первая или последняя строка'],['open','l / Enter','Открыть проект или зону'],['add','a','Создать проект или подпроект']])+
   section('planner','Journal',[['date','Shift+h / Shift+l','Предыдущий или следующий период'],['scale','Shift+j / Shift+k','К меньшему или большему периоду'],['blocks-horizontal','Ctrl+w h / Ctrl+w l','Перейти к блоку слева или справа'],['blocks-vertical','Ctrl+w j / Ctrl+w k','Перейти к блоку ниже или выше'],['focus','Tab','Перейти к нужному списку'],['move','j / k','Перемещаться внутри списка'],['toggle-focus','f','Добавить в фокус или убрать; курсор следует за элементом']])+
-  section('today','Сегодня',[['add-idea','i','Записать идею, не выходя из плана']])+
   section('ideas','Идеи',[['move','j / k','Следующая или предыдущая видимая идея'],['open','Enter','Открыть идею'],['add','a','Создать идею']])+
   section('search','Результаты поиска',[['focus','Tab','Перейти к результатам'],['move','j / k','Выбрать результат'],['open','l / Enter','Открыть результат'],['edit','/','Вернуться к запросу'],['close','Esc','Закрыть поиск']])+'</div></div>'+
   '<p class="vim-help-note vim-help-example">В браузере <kbd>Ctrl+w</kbd> может закрыть вкладку. Для перехода между блоками используйте <kbd>Tab</kbd>.</p><p class="vim-help-note vim-help-example">В плане Journal откройте меню задачи через <kbd>Shift</kbd>+<kbd>F10</kbd> и выберите «Добавить в открытый план» с указанной датой. В квартале так подписана стрелка добавления проекта; <kbd>Enter</kbd> на ней добавляет проект. <kbd>p</kbd> по-прежнему открывает выбор плана.</p><p class="vim-help-note vim-help-example">Рамка отмечает активную строку, заливка — выделение. Отметьте задачи клавишей <kbd>Space</kbd>, затем нажмите <kbd>m</kbd> и выберите назначение. <kbd>Ctrl+Z</kbd> отменяет перенос.</p></div>';
@@ -354,6 +353,10 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    event.preventDefault();
    return;
   }
+  if(command==='add-idea'){
+   if(!event.repeat&&run(command))event.preventDefault();
+   return;
+  }
   if(target.closest(customControl))return;
   const repeatPrefix=event.repeat&&['KeyG','KeyZ','Space'].includes(event.code);
   if(wasPrefixed&&!repeatPrefix&&!event.ctrlKey&&!event.altKey&&!event.metaKey)resetPrefix();
@@ -414,7 +417,7 @@ export function initVimNavigation({scope,selection,setSelection,run,navigate,hel
    if(!toggle||!run(command,row,{expanded:toggle.getAttribute('aria-expanded')!=='true'}))return;
   }else if(runIdeas(command,target)){
    // Use the native Enter action on the focused title button.
-  }else if(command==='add'||command==='add-idea'){
+  }else if(command==='add'){
    if(!run(command,row))return;
   }else if(command==='toggle-focus'){
    if(!inJournal||!inList||!row?.contains(target)||!focusLists.has(listName(container))||

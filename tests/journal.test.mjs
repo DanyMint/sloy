@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {period,shiftPeriod,seedState,clone,getPlan,freezePlan,comparison,validateBackup,planMarkdown} from '../dist/model.js';
-import {journalPlan,freezeJournal,weeklyTasks,selectJournalTask,selectFocus,focusEntities,quarterYearProjects,quarterProjects,addJournalTask} from '../dist/journal.js';
+import {journalPlan,freezeJournal,weeklyTasks,selectJournalTask,selectFocus,focusEntities,quarterYearProjects,quarterProjects,addJournalTask,removeFromWeeklyDrafts,unfreezeJournal} from '../dist/journal.js';
 import {saveProject} from '../dist/domain.js';
-import {focusPlannerHTML,quarterStatsHTML} from '../dist/journal-pages.js';
+import {focusPlannerHTML,quarterStatsHTML,taskChartHTML} from '../dist/journal-pages.js';
 import {analyticsRows,analyticsSummary} from '../dist/analytics.js';
 
 test('day and quarter boundaries include leap days and cross years',()=>{
@@ -90,4 +90,64 @@ test('daily analytics uses explicit daily snapshot without double-counting weekl
  const row=analyticsRows(s,{anchor:day.start,span:1,grain:'day',now:day.start}).rows.find(r=>r.date===day.start);assert.equal(row.planned,1);assert.equal(row.productivity,100);
  assert.equal(analyticsSummary(s,{anchor:day.start,span:1,now:day.start}).productivity,50);
  const bad=clone(s);bad.plans[day.key].focusProjects='bad';assert.throws(()=>validateBackup(bad));
+});
+
+test('editing a selected one-off into a repeat removes it from all editable weeks but keeps existing daily and fixed choices',()=>{
+ const s=seedState();s.plans={};
+ const draft=period('week','2026-10-30'),nextDraft=period('week','2026-11-04'),fixed=period('week','2026-11-11');
+ const plannedDay=period('day','2026-10-30'),laterDay=period('day','2026-10-31'),task=s.tasks[6],other=s.tasks[5];
+ for(const p of [draft,nextDraft,fixed])assert.equal(addJournalTask(s,p,task.id),true);
+ assert.equal(addJournalTask(s,draft,other.id),true);
+ assert.equal(addJournalTask(s,plannedDay,task.id),true);
+ const historical=clone(freezeJournal(s,fixed)),fixedPlan=clone(journalPlan(s,fixed));
+ task.recurrence='weekly';
+ assert.equal(removeFromWeeklyDrafts(s,task),2);
+ assert.deepEqual(journalPlan(s,draft).selected,[other.id]);
+ assert.deepEqual(journalPlan(s,nextDraft).selected,[]);
+ assert.deepEqual(journalPlan(s,fixed),fixedPlan);
+ assert.deepEqual(journalPlan(s,plannedDay).selected,[task.id]);
+ assert.deepEqual(journalPlan(s,plannedDay).direct,[task.id]);
+ assert.deepEqual(weeklyTasks(s,plannedDay.start).map(t=>t.id),[other.id]);
+ assert.throws(()=>addJournalTask(s,laterDay,task.id),/Выберите задачу недели/);
+ assert.deepEqual(freezeJournal(s,draft).items.map(t=>t.id),[other.id]);
+ assert.deepEqual(freezeJournal(s,plannedDay).items.map(t=>t.id),[task.id]);
+ assert.equal(removeFromWeeklyDrafts(s,task),0);
+ assert.equal(unfreezeJournal(s,fixed),true);
+ assert.deepEqual(journalPlan(s,fixed).selected,[]);
+ assert.equal(historical.items[0].id,task.id);
+});
+
+test('a weekly draft invalidated outside the editor cannot be frozen, but a stale choice remains removable',()=>{
+ const s=seedState();s.plans={};
+ const week=period('week','2026-10-30'),task=s.tasks[6],other=s.tasks[5];
+ for(const t of [task,other])assert.equal(addJournalTask(s,week,t.id),true);
+ task.recurrence='weekly';
+ const before=clone(journalPlan(s,week));
+ assert.throws(()=>freezeJournal(s,week),/Уберите повторяющиеся задачи/);
+ assert.deepEqual(journalPlan(s,week),before);
+ assert.deepEqual(weeklyTasks(s,week.start).map(t=>t.id),[other.id]);
+ assert.equal(selectJournalTask(s,week,task.id),true);
+ assert.deepEqual(freezeJournal(s,week).items.map(t=>t.id),[other.id]);
+});
+
+for(const type of ['day','week'])test(type+' execution chart keeps the frozen denominator but excludes unavailable, skipped and already completed work from Осталось',()=>{
+ const s=seedState();s.plans={};const p=period(type,'2026-10-30');
+ const [done,open,outside,cancelled,missing,skipped,noDate]=s.tasks;
+ for(const task of s.tasks)Object.assign(task,{recurrence:'none',done:false,completedAt:'',cancelled:false,archived:false});
+ getPlan(s,p).selected=s.tasks.map(task=>task.id);
+ const snapshot=clone(freezePlan(s,p));
+ Object.assign(done,{done:true,completedAt:p.start,archived:true});
+ Object.assign(outside,{done:true,completedAt:'2026-11-04'});
+ cancelled.cancelled=true;
+ Object.assign(skipped,{skipped:true,archived:true});
+ noDate.done=true;
+ s.tasks=s.tasks.filter(t=>t!==missing);
+ const c=comparison(s,p),html=taskChartHTML(c,true);
+ assert.equal(c.total,7);
+ assert.equal(c.done,1);
+ assert.deepEqual(c.outcomes,{done:1,open:1,outside:2,cancelled:1,unavailable:2});
+ assert.equal(c.rows.find(row=>row.item.id===open.id).outcome,'open');
+ assert.deepEqual(getPlan(s,p).snapshot,snapshot);
+ assert.match(html,/aria-label="Выполнено 1, Осталось 1, Завершено вне периода или без даты 2, Отменено 1, Недоступно или пропущено 2"/);
+ assert.match(html,/class="completion-outside" style="width:28\.571/);
 });

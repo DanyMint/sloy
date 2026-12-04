@@ -1,4 +1,4 @@
-import {isProjectArchived,isProjectAvailable,isTaskPlannable,isWeeklyFocusEligible} from './domain.js';
+import {isProjectArchived,isProjectAvailable,isTaskPlannable,isWeeklyFocusEligible,isRecurringTask} from './domain.js';
 import {isDayEligible} from './day-flow.js';
 import {focusParentIds,addFocusChoice} from './task-hierarchy.js';
 import {getPlan,emptyPlan,period,clone,freezePlan,dateOf} from './model.js';
@@ -21,11 +21,27 @@ export function journalPlan(state,p){
 }
 export function weeklyItems(state,day){
   const plan=state.plans[period('week',day).key];
-  return plan?.snapshot?.items||((plan?.selected||[]).map(id=>state.tasks.find(t=>t.id===id)).filter(Boolean));
+  return plan?.snapshot?.items||((plan?.selected||[]).map(id=>state.tasks.find(t=>t.id===id&&!isRecurringTask(t))).filter(Boolean));
 }
 export function weeklyTasks(state,day){
   const ids=new Set(weeklyItems(state,day).map(t=>t.id));
   return state.tasks.filter(t=>ids.has(t.id)&&isTaskPlannable(state,t));
+}
+// A recurrence edit changes future choices, not the historical plan snapshots.
+export function removeFromWeeklyDrafts(state,task){
+ if(!isRecurringTask(task))return 0;
+ const removed=new Set();
+ for(const [key,plan] of Object.entries(state.plans)){
+  if(!key.startsWith('week:')||plan.snapshot||!plan.selected?.includes(task.id))continue;
+  plan.selected=plan.selected.filter(id=>id!==task.id);
+  removed.add(key);
+ }
+ // Already planned days retain the user's choice, independently of the weekly pool.
+ if(removed.size)for(const [key,plan] of Object.entries(state.plans)){
+  if(!key.startsWith('day:')||plan.snapshot||!plan.selected?.includes(task.id)||!removed.has(period('week',key.slice(4)).key))continue;
+  if(!plan.direct?.includes(task.id))(plan.direct??=[]).push(task.id);
+ }
+ return removed.size;
 }
 export function openPlanLabel(p){
  const date=(day,year)=>dateOf(day).toLocaleDateString('ru-RU',{day:'numeric',month:'short',...(year?{year:'numeric'}:{}),timeZone:'UTC'}).replace(/ г\.$/u,'');
@@ -71,10 +87,17 @@ export function unfreezeJournal(state,p){
  if(['year','quarter'].includes(p.type)){
   plan.selected=[];plan.focusAreas=[];plan.focusProjects=(saved.focusProjects||[]).map(e=>e.id).filter(id=>state.projects.some(e=>e.id===id));
  }else{
-  plan.selected=[...new Set([...saved.items.map(t=>t.id),...(p.type==='day'?plan.overplan||[]:[])])].filter(id=>state.tasks.some(t=>t.id===id&&isTaskPlannable(state,t)));
+  plan.selected=[...new Set([...saved.items.map(t=>t.id),...(p.type==='day'?plan.overplan||[]:[])])].filter(id=>state.tasks.some(t=>t.id===id&&(p.type==='week'?isWeeklyFocusEligible(state,t):isTaskPlannable(state,t))));
   if(p.type==='day'){plan.direct=[...new Set([...(plan.direct||[]),...plan.selected])];plan.overplan=[];}
  }
  plan.snapshot=null;return true;
+}
+export function weeklyDraftRepeatError(state,p){
+ const plan=state.plans[p.key];
+ if(p.type!=='week'||!plan||plan.snapshot)return '';
+ const selected=new Set(plan.selected);
+ return state.tasks.some(task=>selected.has(task.id)&&isRecurringTask(task)&&isTaskPlannable(state,task))?
+  'Уберите повторяющиеся задачи из плана недели перед фиксацией.':'';
 }
 export function freezeJournal(state,p,at){
   const plan=journalPlan(state,p);
@@ -83,6 +106,7 @@ export function freezeJournal(state,p,at){
    const blocked=focusParentIds(projects?state.projects:state.tasks,ids,projects?'parentId':'parentTaskId');
    if(ids.some(id=>blocked.has(id)))throw new Error('В плане есть родительский и дочерний элементы. Уберите родительский перед фиксацией.');
   }
+  const repeatError=weeklyDraftRepeatError(state,p);if(repeatError)throw new Error(repeatError);
   if(p.type==='quarter'&&!plan.snapshot){
     const eligible=new Set(quarterProjects(state,p).map(e=>e.id));
     if(plan.focusProjects.some(id=>!eligible.has(id)))throw new Error('Фокус года изменился. Уберите проекты вне годового фокуса или верните их в план года.');

@@ -21,12 +21,13 @@ import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
 import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
 import {dayStartPage,addOverplan} from './day-flow.js';
+import {createDayRollover} from './day-rollover.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
 import {boardConfig,boardSettingsHTML,applyBoard,moveKanbanTask} from './kanban.js';
 import {enableTaskDragging} from './drag-drop.js';
 import {taskBranches,taskListHTML,taskListScope,taskRowRenderer,tasksInScopeOrder} from './task-rows.js';
-import {journalPlan as getPlan,freezeJournal as freezePlan,weeklyTasks,draftTaskCandidates,selectJournalTask,selectFocus,addDayTask,addJournalTask,openPlanLabel,unifyDayReflection,unfreezeJournal} from './journal.js';
+import {journalPlan as getPlan,freezeJournal as freezePlan,weeklyTasks,draftTaskCandidates,selectJournalTask,selectFocus,addDayTask,addJournalTask,openPlanLabel,unifyDayReflection,unfreezeJournal,removeFromWeeklyDrafts,weeklyDraftRepeatError} from './journal.js';
 import {focusPlannerHTML,quarterTransferFocusId,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
 import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
@@ -56,7 +57,8 @@ let timeFormat=readTimeFormat(),vimHelpButton=readVimHelpButton();
 let estimateMinimums=readEstimateMinimums();
 let search='',filter='all',toastTimer,editingId=null;
 let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
-let appDay=today(),habitEntryDate=today(),editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
+const appDay=today();
+let todayScreenDay=appDay,habitEntryDate=appDay,editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
 try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');const previous=localStorage.getItem('kontur-open-day');if(previous&&previous!==appDay||query.get('page')==='tasks'||!query.has('page')&&!query.has('view')){page=dayStartPage(state,appDay);type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
 let logDate=anchor,habitArchiveOpen=false,habitView='cards',analyticsContext={anchor,span:4,grain:'week',x:'sleep',y:'productivity',chart:'overlay'};
 try{if(localStorage.getItem('kontur-habit-view')==='list')habitView='list';}catch{}
@@ -92,7 +94,10 @@ function render(){
  normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();
  $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();$('#ideas-view').hidden=page!=='ideas';
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
- if(page==='today')$('#today-view').innerHTML=todayHTML(state,taskInteraction());
+ if(page==='today'){
+  if(!modal.open)todayScreenDay=today();
+  $('#today-view').innerHTML=todayHTML(state,taskInteraction(),todayScreenDay);
+ }
  else if(page==='planner')renderPlanner();
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();}
  else if(page==='ideas')$('#ideas-view').innerHTML=ideasHTML(state);
@@ -476,7 +481,7 @@ function addTaskToDestination(candidate,id,destination){
   if(!addJournalTask(candidate,week,id))throw new Error('Эту задачу нельзя добавить в план недели.');
   return;
  }
- if(destination==='overplan')addOverplan(candidate,today(),id);
+ if(destination==='overplan')addOverplan(candidate,todayScreenDay,id);
  if(destination==='day'){
   const plan=getPlan(candidate,current());
   plan.direct??=[];
@@ -636,13 +641,15 @@ async function saveTask(event){
     let next;
     if(task.done&&status==='done')task.completedAt=date;
     else next=setTaskStatus(candidate,id,status,date);
+    const removedFromWeek=removeFromWeeklyDrafts(candidate,task);
     if(form.querySelector('#edit-week-focus').checked&&isWeeklyFocusEligible(candidate,task))addTaskToDestination(candidate,id,'week');
     else if(!editingId)addTaskToDestination(candidate,id,editingDestination);
     if(form.dataset.ideaId)linkIdea(candidate,form.dataset.ideaId,'task',id);
     if(!commitTaskChange(candidate))return;
     if(!returnToParentTask(id))closeModal();
     render();
-    toast(next?'Задача сохранена. Следующий экземпляр — '+dateFormat(next.due):'Задача сохранена');
+    const saved=next?'Задача сохранена. Следующий экземпляр — '+dateFormat(next.due):'Задача сохранена';
+    toast(saved+weeklyRemovalNotice(removedFromWeek));
   }catch(e){form.querySelector('#form-error').textContent=e.message||'Проверьте данные задачи.';}
   finally{delete form.dataset.savingTask;}
 }
@@ -672,6 +679,7 @@ function changeTaskDone(id,completeOnly=false,context=taskScreen()){
 function showFreeze(){
   const p=current(),plan=getPlan(state,p),c=comparison(state,p),focus=focusCount(state,p);
   if(plan.snapshot||!c.total&&!focus&&type!=='day')return;
+  const repeatError=weeklyDraftRepeatError(state,p);if(repeatError){toast(repeatError);return;}
   openModal('<h2>'+(type==='year'?'Зафиксировать фокус года':type==='quarter'?'Зафиксировать фокус квартала':'Зафиксировать план')+'</h2><p class="modal-description">'+dateFormat(p.start)+' — '+dateFormat(p.end)+'</p><div class="hint-box">'+(!['year','quarter'].includes(type)?c.total+' задач · '+number(c.hours)+' ч<br>':'')+(focus?focus+(type==='quarter'?' проектов в фокусе<br>':' проектов в фокусе<br>'):'')+esc(plan.goal||'')+'</div><p class="snapshot-info">Состав и формулировки сохранятся. Чтобы изменить состав, сначала снимите фиксацию плана.'+(type==='year'?' К фокусу можно вернуться, выбрав этот год.':type==='quarter'?' К фокусу можно вернуться, выбрав этот квартал.':' Статусы задач продолжат обновляться.')+'</p><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Вернуться</button><button class="primary-button" data-action="confirm-freeze">◇ Зафиксировать</button></div>');
 }
 function showHelp(){openModal('<h2>Намерение + живая реальность</h2><p class="modal-description">Journal: год, квартал, неделя и день.</p><div class="help-step"><b>1</b><div><strong>Один список задач</strong><p>Год — крупные проекты в зонах. Квартал — годовые проекты или их подпроекты. Неделя — конкретные действия для квартальных целей. День — задачи из плана этой недели. Статусы задач общие.</p></div></div><div class="help-step"><b>2</b><div><strong>Зафиксируйте план</strong><p>Выберите фокус или задачи кнопкой +. Фиксация сохраняет первоначальный выбор и формулировки. На странице дня отмечайте выполнение, привычки, самочувствие и сон.</p></div></div><div class="help-step"><b>3</b><div><strong>Работайте с живыми задачами</strong><p>Меняйте названия и отмечайте выполнение. План покажет изменения. В итог попадают выполнения с датой внутри периода; работа вне плана видна отдельно.</p></div></div><div class="help-step"><b>4</b><div><strong>Завершите период</strong><p>Планирование находится в начале страницы, статистика — в конце. На дне можно записать выводы.</p></div></div><div class="hint-box">В браузерной версии данные сохраняются на этом устройстве.</div><label class="form-label" for="vault-name">Имя хранилища Obsidian (для открытия задач)</label><input class="field" id="vault-name" value="'+esc(state.vault||'')+'" placeholder="Например: Мой мозг"><div class="form-note">Ссылка «Открыть в Obsidian» доступна в редакторе задачи.</div><div class="modal-actions"><button class="primary-button" data-action="save-settings">Понятно</button></div>');}
@@ -694,9 +702,9 @@ document.addEventListener('click',event=>{
   else if(action==='mobile-menu-close')mobileShell.close();
   else if(action==='correlation-view'){analyticsContext.chart=button.dataset.chart==='scatter'?'scatter':'overlay';renderWellness();}
   else if(action==='open-day-journal')navigate('day',today());
-  else if(action==='today-add')openModal(todayPickerHTML(state,weeklyTasks(state,today())));
+  else if(action==='today-add')openModal(todayPickerHTML(state,weeklyTasks(state,todayScreenDay),todayScreenDay));
   else if(action==='today-new-task'){showQuickTask({destination:'overplan'});}
-  else if(action==='today-pick'){try{addOverplan(state,today(),id);persist();closeModal();render();}catch(e){toast(e.message);}}
+  else if(action==='today-pick'){try{addOverplan(state,todayScreenDay,id);persist();closeModal();render();}catch(e){toast(e.message);}}
   else if(action==='add-day-task'){try{if(addDayTask(state,anchor,id)){persist();render();}}catch(e){toast(e.message);}}
   else if(action==='tree-toggle')toggleTree(button.dataset.key);
   else if(action==='edit-repeat')showRepeat(id);
@@ -776,7 +784,7 @@ document.addEventListener('click',event=>{
   else if(action==='confirm-archive')archiveTask(id,archiveTaskContext);
   else if(action==='undo-archive')restoreArchivedTask(id,archiveTaskContext);
   else if(action==='confirm-delete-task')deleteTaskSelection(taskModalOrigin);
-  else if(action==='unfreeze'){if(!getPlan(state,current()).snapshot)return;openModal('<h2>Снять фиксацию плана?</h2><p class="modal-description">План вернётся в черновик. Вы сможете изменить состав и зафиксировать его заново.</p><div class="hint-box">Статусы задач, сон и записи дня сохранятся. При следующей фиксации снимок этого периода будет заменён. Другие периоды не изменятся.</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" data-action="confirm-unfreeze">Снять фиксацию</button></div>');}
+  else if(action==='unfreeze'){if(!getPlan(state,current()).snapshot)return;openModal('<h2>Снять фиксацию плана?</h2><p class="modal-description">План вернётся в черновик. Вы сможете изменить состав и зафиксировать его заново.</p><div class="hint-box">Статусы задач, сон и записи дня сохранятся. При следующей фиксации снимок этого периода будет заменён. Другие периоды не изменятся.'+(type==='week'?' Повторяющиеся задачи не попадут в черновик недели.':'')+'</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" data-action="confirm-unfreeze">Снять фиксацию</button></div>');}
   else if(action==='confirm-unfreeze'){if(unfreezeJournal(state,current())){persist();closeModal();render();toast('План снова в черновике');}}
   else if(action==='freeze')showFreeze();
   else if(action==='confirm-freeze'){try{freezePlan(state,current());persist();closeModal();if(type==='day'&&anchor===today())navigatePage('today');else render();toast(type==='year'?'Фокус года зафиксирован':type==='quarter'?'Фокус квартала зафиксирован':'План зафиксирован');}catch(e){toast(e.message);}}
@@ -1432,6 +1440,26 @@ function showRepeat(id){
  const leaf=state.tasks.find(t=>(t.seriesId||t.id)===series&&!t.nextOccurrenceId&&!t.archived&&!t.cancelled)||clicked;editingRepeatId=leaf.id;
  openModal('<h2>Настройка повторения</h2><p class="modal-description">'+esc(clicked.title)+'</p><form id="repeat-settings-form"><label class="form-label" for="repeat-due">Ближайший срок</label><input class="field" type="date" id="repeat-due" value="'+esc(leaf.due||today())+'" required>'+repeatForm(leaf)+'<div class="error-text" id="repeat-error" role="alert"></div><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit">Сохранить повторение</button></div></form>');
 }
-function saveRepeat(event){event.preventDefault();try{const copy=clone(state),t=copy.tasks.find(t=>t.id===editingRepeatId);Object.assign(t,{due:$('#repeat-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value,repeatAnchor:null});state=validateBackup(copy);materializeRepeats(state,today());persist();closeModal();render();toast('Повторение сохранено');}catch(e){$('#repeat-error').textContent=e.message;}}
-function checkNewDay(){if(document.hidden||today()===appDay)return;appDay=today();mobileShell.close();analyticsDemoState=null;try{localStorage.setItem('kontur-open-day',appDay);}catch{}if(modal.open)closeModal();anchor=appDay;type='day';logDate=appDay;page=dayStartPage(state,appDay);desktopTasks.selection.clear();history.replaceState(null,'','?page='+page+'&view=day&date='+appDay);render();}
-document.addEventListener('visibilitychange',checkNewDay);window.addEventListener('focus',checkNewDay);setInterval(checkNewDay,30000);
+function weeklyRemovalNotice(count){return count?' · Повторяющаяся задача убрана из '+(count===1?'черновика недели':'черновиков недель'):'';}
+function saveRepeat(event){event.preventDefault();try{const copy=clone(state),t=copy.tasks.find(t=>t.id===editingRepeatId);Object.assign(t,{due:$('#repeat-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value,repeatAnchor:null});const candidate=validateBackup(copy),removedFromWeek=removeFromWeeklyDrafts(candidate,candidate.tasks.find(task=>task.id===editingRepeatId));materializeRepeats(candidate,today());if(!commitTaskChange(candidate))return;closeModal();render();toast('Повторение сохранено'+weeklyRemovalNotice(removedFromWeek));}catch(e){$('#repeat-error').textContent=e.message;}}
+const rolloverField='input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"]),textarea,select,[contenteditable]:not([contenteditable="false"])';
+const checkNewDay=createDayRollover(appDay,{
+ readDay:today,
+ canAdvance:()=>!document.hidden&&!modal.open&&!$('#sleep-editor:not([hidden])')&&!document.activeElement?.closest(rolloverField),
+ advance:day=>{
+  vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();
+  anchor=logDate=day;type='day';page=dayStartPage(state,day);entityId='';search='';filter='all';
+  $('#task-search').value='';$('#task-filter').value='all';
+  history.replaceState(null,'','?page='+page+'&view=day&date='+day);
+  render();
+  window.scrollTo({top:0,behavior:'instant'});
+  try{localStorage.setItem('kontur-open-day',day);}catch{}
+ }
+});
+document.addEventListener('visibilitychange',checkNewDay);
+window.addEventListener('focus',checkNewDay);
+modal.addEventListener('close',checkNewDay);
+// Let blur/change handlers finish saving against the old day before switching.
+document.addEventListener('focusout',event=>{if(event.target.closest(rolloverField))setTimeout(checkNewDay,0);});
+document.addEventListener('click',event=>{if(event.target.closest('[data-sleep-save],[data-sleep-clear],[data-sleep-cancel]'))setTimeout(checkNewDay,0);});
+setInterval(checkNewDay,30000);

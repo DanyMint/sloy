@@ -21,6 +21,7 @@ import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
 import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
 import {dayStartPage,addOverplan} from './day-flow.js';
+import {createDayRollover} from './day-rollover.js';
 import {enableHabitHold} from './habit-input.js';
 import {repeatForm} from './recurrence.js';
 import {boardConfig,boardSettingsHTML,applyBoard,moveKanbanTask} from './kanban.js';
@@ -56,7 +57,8 @@ let timeFormat=readTimeFormat(),vimHelpButton=readVimHelpButton();
 let estimateMinimums=readEstimateMinimums();
 let search='',filter='all',toastTimer,editingId=null;
 let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
-let appDay=today(),habitEntryDate=today(),editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
+const appDay=today();
+let todayScreenDay=appDay,habitEntryDate=appDay,editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
 try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');const previous=localStorage.getItem('kontur-open-day');if(previous&&previous!==appDay||query.get('page')==='tasks'||!query.has('page')&&!query.has('view')){page=dayStartPage(state,appDay);type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
 let logDate=anchor,habitArchiveOpen=false,habitView='cards',analyticsContext={anchor,span:4,grain:'week',x:'sleep',y:'productivity',chart:'overlay'};
 try{if(localStorage.getItem('kontur-habit-view')==='list')habitView='list';}catch{}
@@ -92,7 +94,10 @@ function render(){
  normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();
  $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();$('#ideas-view').hidden=page!=='ideas';
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
- if(page==='today')$('#today-view').innerHTML=todayHTML(state,taskInteraction());
+ if(page==='today'){
+  if(!modal.open)todayScreenDay=today();
+  $('#today-view').innerHTML=todayHTML(state,taskInteraction(),todayScreenDay);
+ }
  else if(page==='planner')renderPlanner();
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();}
  else if(page==='ideas')$('#ideas-view').innerHTML=ideasHTML(state);
@@ -476,7 +481,7 @@ function addTaskToDestination(candidate,id,destination){
   if(!addJournalTask(candidate,week,id))throw new Error('Эту задачу нельзя добавить в план недели.');
   return;
  }
- if(destination==='overplan')addOverplan(candidate,today(),id);
+ if(destination==='overplan')addOverplan(candidate,todayScreenDay,id);
  if(destination==='day'){
   const plan=getPlan(candidate,current());
   plan.direct??=[];
@@ -694,9 +699,9 @@ document.addEventListener('click',event=>{
   else if(action==='mobile-menu-close')mobileShell.close();
   else if(action==='correlation-view'){analyticsContext.chart=button.dataset.chart==='scatter'?'scatter':'overlay';renderWellness();}
   else if(action==='open-day-journal')navigate('day',today());
-  else if(action==='today-add')openModal(todayPickerHTML(state,weeklyTasks(state,today())));
+  else if(action==='today-add')openModal(todayPickerHTML(state,weeklyTasks(state,todayScreenDay),todayScreenDay));
   else if(action==='today-new-task'){showQuickTask({destination:'overplan'});}
-  else if(action==='today-pick'){try{addOverplan(state,today(),id);persist();closeModal();render();}catch(e){toast(e.message);}}
+  else if(action==='today-pick'){try{addOverplan(state,todayScreenDay,id);persist();closeModal();render();}catch(e){toast(e.message);}}
   else if(action==='add-day-task'){try{if(addDayTask(state,anchor,id)){persist();render();}}catch(e){toast(e.message);}}
   else if(action==='tree-toggle')toggleTree(button.dataset.key);
   else if(action==='edit-repeat')showRepeat(id);
@@ -1433,5 +1438,23 @@ function showRepeat(id){
  openModal('<h2>Настройка повторения</h2><p class="modal-description">'+esc(clicked.title)+'</p><form id="repeat-settings-form"><label class="form-label" for="repeat-due">Ближайший срок</label><input class="field" type="date" id="repeat-due" value="'+esc(leaf.due||today())+'" required>'+repeatForm(leaf)+'<div class="error-text" id="repeat-error" role="alert"></div><div class="modal-actions"><button type="button" class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit">Сохранить повторение</button></div></form>');
 }
 function saveRepeat(event){event.preventDefault();try{const copy=clone(state),t=copy.tasks.find(t=>t.id===editingRepeatId);Object.assign(t,{due:$('#repeat-due').value,recurrence:$('#edit-recurrence').value,repeatEvery:$('#edit-recurrence').value==='custom'?Number($('#edit-repeat-every').value):1,repeatUnit:$('#edit-recurrence').value==='custom'?$('#edit-repeat-unit').value:'days',repeatFrom:$('#edit-repeat-from').value,repeatMissed:$('#edit-repeat-missed').value,repeatAnchor:null});state=validateBackup(copy);materializeRepeats(state,today());persist();closeModal();render();toast('Повторение сохранено');}catch(e){$('#repeat-error').textContent=e.message;}}
-function checkNewDay(){if(document.hidden||today()===appDay)return;appDay=today();mobileShell.close();analyticsDemoState=null;try{localStorage.setItem('kontur-open-day',appDay);}catch{}if(modal.open)closeModal();anchor=appDay;type='day';logDate=appDay;page=dayStartPage(state,appDay);desktopTasks.selection.clear();history.replaceState(null,'','?page='+page+'&view=day&date='+appDay);render();}
-document.addEventListener('visibilitychange',checkNewDay);window.addEventListener('focus',checkNewDay);setInterval(checkNewDay,30000);
+const rolloverField='input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"]),textarea,select,[contenteditable]:not([contenteditable="false"])';
+const checkNewDay=createDayRollover(appDay,{
+ readDay:today,
+ canAdvance:()=>!document.hidden&&!modal.open&&!document.activeElement?.closest(rolloverField),
+ advance:day=>{
+  vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();
+  anchor=logDate=day;type='day';page=dayStartPage(state,day);entityId='';search='';filter='all';
+  $('#task-search').value='';$('#task-filter').value='all';
+  history.replaceState(null,'','?page='+page+'&view=day&date='+day);
+  render();
+  window.scrollTo({top:0,behavior:'instant'});
+  try{localStorage.setItem('kontur-open-day',day);}catch{}
+ }
+});
+document.addEventListener('visibilitychange',checkNewDay);
+window.addEventListener('focus',checkNewDay);
+modal.addEventListener('close',checkNewDay);
+// Let blur/change handlers finish saving against the old day before switching.
+document.addEventListener('focusout',event=>{if(event.target.closest(rolloverField))setTimeout(checkNewDay,0);});
+setInterval(checkNewDay,30000);

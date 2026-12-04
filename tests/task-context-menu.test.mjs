@@ -5,9 +5,23 @@ import {clone,period} from '../dist/model.js';
 import {freezeJournal} from '../dist/journal.js';
 import {createUndoHistory} from '../dist/undo-history.js';
 import {scopeHTML} from '../dist/workspace-v2.js';
+import {taskMenuNavigation} from '../dist/task-context-menu.js';
 import {taskMenuTargets,plannerCompletionIds,completionTargets,groupCompletion,completeTasks,deleteTasks,taskPlanOptions,planTasks,movableRoots,movingToScope,moveTaskRoots} from '../dist/task-commands.js';
 
 const day='2026-11-27';
+test('menu navigation accepts physical Vim keys and preserves standard arrow navigation',()=>{
+ const event=(code,key,extra={})=>({code,key,target:{closest:()=>null},...extra});
+ assert.deepEqual(taskMenuNavigation(event('KeyJ','о')),{move:'ArrowDown'});
+ assert.deepEqual(taskMenuNavigation(event('KeyK','л')),{move:'ArrowUp'});
+ assert.deepEqual(taskMenuNavigation(event('ArrowDown','ArrowDown')),{move:'ArrowDown'});
+ assert.deepEqual(taskMenuNavigation(event('Home','Home')),{move:'Home'});
+ assert.deepEqual(taskMenuNavigation(event('KeyP','з')),{shortcut:'p'});
+ assert.deepEqual(taskMenuNavigation(event('KeyM','ь')),{shortcut:'m'});
+ assert.equal(taskMenuNavigation(event('KeyJ','j',{ctrlKey:true})),undefined);
+ assert.equal(taskMenuNavigation(event('KeyJ','j',{isComposing:true})),undefined);
+ assert.equal(taskMenuNavigation(event('KeyJ','j',{target:{closest:()=>true}})),undefined);
+ assert.equal(taskMenuNavigation(event('Enter','Enter')),undefined);
+});
 const fixture=()=>normalizeState({version:1,areas:[{id:'zone',name:'Зона',description:''}],
  projects:[{id:'project',name:'Проект',description:'',areaId:'zone'}],
  tasks:['parent','child','other','destination'].map(id=>({id,title:id==='other'?'<b>Task</b>':id,

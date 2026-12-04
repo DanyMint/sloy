@@ -1445,7 +1445,7 @@ function saveRepeat(event){event.preventDefault();try{const copy=clone(state),t=
 const rolloverField='input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"]),textarea,select,[contenteditable]:not([contenteditable="false"])';
 const checkNewDay=createDayRollover(appDay,{
  readDay:today,
- canAdvance:()=>!document.hidden&&!modal.open&&!document.activeElement?.closest(rolloverField),
+ canAdvance:()=>!document.hidden&&!modal.open&&!$('#sleep-editor:not([hidden])')&&!document.activeElement?.closest(rolloverField),
  advance:day=>{
   vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();
   anchor=logDate=day;type='day';page=dayStartPage(state,day);entityId='';search='';filter='all';
@@ -1461,4 +1461,5 @@ window.addEventListener('focus',checkNewDay);
 modal.addEventListener('close',checkNewDay);
 // Let blur/change handlers finish saving against the old day before switching.
 document.addEventListener('focusout',event=>{if(event.target.closest(rolloverField))setTimeout(checkNewDay,0);});
+document.addEventListener('click',event=>{if(event.target.closest('[data-sleep-save],[data-sleep-clear],[data-sleep-cancel]'))setTimeout(checkNewDay,0);});
 setInterval(checkNewDay,30000);

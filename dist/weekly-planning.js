@@ -27,14 +27,18 @@ export function weeklyPlanningContext(state,day,{search='',filter='all',selected
  return {quarter,week,fixed,groups,outside,flatTasks,focusTaskIds:matchedFocusIds,filtered:!!q||filter!=='all',allChosen:!weekFrozen&&!pool.length&&!!candidates.length,total:pool.length};
 }
 const transferIcon=path=>`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
-function planTransferButton(id,taskTitle,label,icon,selected){
+const addToPlanIcon=transferIcon('M5 12h14m-6-6 6 6-6 6');
+function planTransferButton(id,taskTitle,label,icon,selected,action='select-task'){
  const toggle=selected===undefined?'':` aria-pressed="${selected}"`;
- return `<button type="button" class="select-task plan-transfer${selected?' selected':''}" data-action="select-task" data-id="${esc(id)}" aria-label="${label}: ${esc(taskTitle)}"${toggle} title="${label}">${icon}</button>`;
+ return `<button type="button" class="select-task plan-transfer${selected?' selected':''}" data-action="${action}" data-id="${esc(id)}" aria-label="${label}: ${esc(taskTitle)}"${toggle} title="${label}">${icon}</button>`;
 }
 export function planSourceButton(task,target,{selected=false}={}){
  if(task.cancelled||task.skipped||target==='week'&&isRecurringTask(task))return '';
  const title=selected?'Убрать из плана недели':target==='day'?'В план дня':'В план недели';
- return planTransferButton(task.id,task.title,title,selected?'✓':transferIcon('M5 12h14m-6-6 6 6-6 6'),selected);
+ return planTransferButton(task.id,task.title,title,selected?'✓':addToPlanIcon,selected);
+}
+export function overdueAddButton(task){
+ return planTransferButton(task.id,task.title,'В план дня',addToPlanIcon,undefined,'add-day-task');
 }
 export function planRemoveButton(task){
  return planTransferButton(task.id,task.title,'Убрать из плана',transferIcon('m6 6 12 12M18 6 6 18'));

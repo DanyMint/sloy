@@ -128,7 +128,7 @@ export function taskForm(state,t,isNew,completionDay,native=false,minimums=DEFAU
    <div class="task-editor-rows"><button class="task-editor-row" type="button" data-editor-open="status">Статус <span id="task-status-value">${statusNames[status]}${status==='done'&&completed?' · '+date(completed):''}</span><span aria-hidden="true">›</span></button><button class="task-editor-row" type="button" data-editor-open="repeat">Повторение <span id="task-repeat-value">${t.recurrence&&t.recurrence!=='none'?esc(recurrenceLabel(t)):'Нет'}</span><span aria-hidden="true">›</span></button></div>
    </div></div>
    <div class="error-text" id="form-error" role="alert"></div>
-   <div class="modal-actions task-editor-footer"><button class="secondary-button" type="button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit">Сохранить задачу</button></div>
+   <div class="modal-actions task-editor-footer"><button class="secondary-button" type="button" data-action="close-modal">Отмена</button><button class="primary-button" type="submit" aria-keyshortcuts="Control+Enter" title="Ctrl+Enter">Сохранить задачу</button></div>
   </section>
   ${parentPanel}${statusPanel}${repeatPanel}${actionsPanel}${filePanel}
  </form>`;

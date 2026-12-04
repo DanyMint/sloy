@@ -3,6 +3,15 @@ import {recurrenceLabel} from './recurrence.js';
 
 const completeLabel=value=>value?new Date(value+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}):'';
 
+export function handleTaskEditorSaveShortcut(form,event){
+ if(event.defaultPrevented||event.key!=='Enter'||!event.ctrlKey||event.altKey||event.shiftKey||event.metaKey||event.isComposing)return;
+ if(form.dataset.editorPanel!=='main'||event.target.closest('#task-link-editor'))return;
+ event.preventDefault();
+ if(event.repeat||form.dataset.copyingAttachment||form.dataset.savingTask)return;
+ const submit=form.querySelector('[data-task-panel="main"] button[type="submit"]:not(:disabled)');
+ if(submit)form.requestSubmit(submit);
+}
+
 export function initTaskEditor(form,attachments){
  const get=selector=>form.querySelector(selector);
  const panels=[...form.querySelectorAll('[data-task-panel]')];
@@ -15,6 +24,8 @@ export function initTaskEditor(form,attachments){
  const search=get('#task-parent-search');
  const repeatFields=[...get('[data-task-panel="repeat"]').querySelectorAll('input,select')];
  let current='main',trigger,priorDate,priorRepeat,filter='all';
+ form.dataset.editorPanel=current;
+ form.addEventListener('keydown',event=>handleTaskEditorSaveShortcut(form,event));
 
  function resizeTitle(){
   if(!form.isConnected||!title.offsetWidth||CSS.supports('field-sizing','content'))return;

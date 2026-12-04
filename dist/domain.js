@@ -1,4 +1,5 @@
 import {taskAncestors,TASKS_FOLDER,taskNotePath} from './task-hierarchy.js';
+import {normalizePlanningHistory,validatePlanningHistory} from './planning-history.js';
 import {validEntityIcon} from './entity-icons.js';
 import {repeatLabels,nextRepeat,validateRepeat} from './recurrence.js';
 export {repeatLabels} from './recurrence.js';
@@ -62,7 +63,7 @@ export function normalizeState(state){
     state.structureVersion=1;
   }
   const projectsById=new Map(state.projects.map(project=>[project.id,project]));
-  for(const t of state.tasks){t.projectId??=null;t.areaId??=null;t.cancelled??=false;t.cancelledAt??='';t.recurrence??='none';t.seriesId??=null;t.nextOccurrenceId??=null;t.previousOccurrenceId??=null;t.archived??=false;if(t.projectId){const p=projectsById.get(t.projectId);if(p){t.project=p.name;t.areaId=indexedProjectArea(projectsById,p);}}}
+  for(const t of state.tasks){normalizePlanningHistory(t);t.projectId??=null;t.areaId??=null;t.cancelled??=false;t.cancelledAt??='';t.recurrence??='none';t.seriesId??=null;t.nextOccurrenceId??=null;t.previousOccurrenceId??=null;t.archived??=false;if(t.projectId){const p=projectsById.get(t.projectId);if(p){t.project=p.name;t.areaId=indexedProjectArea(projectsById,p);}}}
   for(const p of state.projects)if(p.parentId)p.areaId=indexedProjectArea(projectsById,p);
   state.areas.sort(compareListOrder);
   return state;
@@ -74,7 +75,7 @@ export function validateStructure(state){
   for(const a of areas){if(!a||!isString(a.id,250)||!a.id||ids.has(a.id)||!isString(a.name,100)||!a.name.trim()||!isString(a.description,3000)||!validEntityIcon(a.icon)||a.listOrder!==undefined&&(!Number.isSafeInteger(a.listOrder)||a.listOrder<0))throw new Error('Некорректная зона ответственности.');ids.add(a.id);}
   const projectsById=new Map();for(const p of projects){if(!p||!isString(p.id,250)||!p.id||projectsById.has(p.id)||!isString(p.name,100)||!p.name.trim()||!isString(p.description,3000)||!validEntityIcon(p.icon)||p.archived!==undefined&&typeof p.archived!=='boolean'||p.completedAt!==undefined&&!(p.completedAt===''||validDate(p.completedAt))||!(p.parentId===null||typeof p.parentId==='string')||!(p.areaId===null||ids.has(p.areaId)))throw new Error('Некорректный проект.');projectsById.set(p.id,p);}
   for(const p of projects)if(p.parentId){const parent=projectsById.get(p.parentId);if(!parent||parent.id===p.id||parent.parentId||p.areaId!==parent.areaId)throw new Error('Допустимы только проект и один уровень подпроектов с общей зоной.');}
-  for(const t of state.tasks){validateRepeat(t);if(t.someday!==undefined&&typeof t.someday!=='boolean'||t.someday&&(t.done||t.cancelled))throw new Error('Некорректное состояние «Когда-нибудь».');if(t.skipped!==undefined&&typeof t.skipped!=='boolean'||t.skippedAt&&!validDate(t.skippedAt)||t.skipped&&(t.done||t.cancelled||!t.archived))throw new Error('Некорректная пропущенная задача.');if(t.projectId!=null&&!projectsById.has(t.projectId)||t.areaId!=null&&!ids.has(t.areaId)||t.cancelled!==undefined&&typeof t.cancelled!=='boolean'||t.recurrence!==undefined&&!Object.hasOwn(repeatLabels,t.recurrence)||t.cancelled&&t.done||t.cancelledAt&&!validDate(t.cancelledAt))throw new Error('Некорректные связи или статус задачи.');for(const k of ['seriesId','nextOccurrenceId','previousOccurrenceId'])if(t[k]!=null&&!isString(t[k],500))throw new Error('Некорректная серия повторений.');if(t.projectId){const p=projectsById.get(t.projectId);if(t.areaId!==indexedProjectArea(projectsById,p))throw new Error('Задача должна наследовать зону проекта.');}}
+  for(const t of state.tasks){validatePlanningHistory(t);validateRepeat(t);if(t.someday!==undefined&&typeof t.someday!=='boolean'||t.someday&&(t.done||t.cancelled))throw new Error('Некорректное состояние «Когда-нибудь».');if(t.skipped!==undefined&&typeof t.skipped!=='boolean'||t.skippedAt&&!validDate(t.skippedAt)||t.skipped&&(t.done||t.cancelled||!t.archived))throw new Error('Некорректная пропущенная задача.');if(t.projectId!=null&&!projectsById.has(t.projectId)||t.areaId!=null&&!ids.has(t.areaId)||t.cancelled!==undefined&&typeof t.cancelled!=='boolean'||t.recurrence!==undefined&&!Object.hasOwn(repeatLabels,t.recurrence)||t.cancelled&&t.done||t.cancelledAt&&!validDate(t.cancelledAt))throw new Error('Некорректные связи или статус задачи.');for(const k of ['seriesId','nextOccurrenceId','previousOccurrenceId'])if(t[k]!=null&&!isString(t[k],500))throw new Error('Некорректная серия повторений.');if(t.projectId){const p=projectsById.get(t.projectId);if(t.areaId!==indexedProjectArea(projectsById,p))throw new Error('Задача должна наследовать зону проекта.');}}
 }
 export function saveArea(state,fields){
   const name=String(fields.name||'').trim();if(!name||name.length>100)throw new Error('Введите название зоны до 100 символов.');
@@ -191,6 +192,8 @@ function appendOccurrence(state,task,due,anchor,idFactory){
  if(task.source.startsWith(TASKS_FOLDER+'/'))next.source=taskNotePath(id);
  delete next.kanbanOrder;
  delete next.listOrder;
+ delete next.planned_days;
+ delete next.rescheduled;
  task.nextOccurrenceId=id;
  state.tasks.push(next);
  return next;

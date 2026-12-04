@@ -442,10 +442,11 @@ function showTask(id=null,defaults={}) {
   editingTaskContext=defaults.context||null;
   if(!isProjectAvailable(state,id?state.tasks.find(t=>t.id===id)?.projectId:defaults.projectId)){toast('Сначала откройте или восстановите проект.');return;}
   editingTaskReturnId=defaults.returnId||null;
-  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',description:defaults.description||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:newTaskEstimate(defaults.parentTaskId?'task:'+defaults.parentTaskId:''),due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
+  editingDestination=defaults.destination||'';editingId=id;const t=id?state.tasks.find(t=>t.id===id):{title:defaults.title||'',description:defaults.description||'',attachments:defaults.attachments||[],project:'Входящие',projectId:defaults.projectId||null,areaId:defaults.areaId||null,parentTaskId:defaults.parentTaskId||null,estimate:defaults.estimate??newTaskEstimate(defaults.parentTaskId?'task:'+defaults.parentTaskId:''),due:defaults.due||'',done:false,cancelled:false,completedAt:'',source:window.nativeSloy?TASKS_FOLDER+'/':'Задачи.md',recurrence:defaults.recurrence||'none',repeatFrom:'due'};
   if(!id&&defaults.recurrence)t.due=today();
   openModal(taskForm(state,t,!id,page==='planner'&&type==='day'?anchor:today(),!!window.nativeSloy,estimateMinimums));
   const form=$('#task-form');
+  if(!id&&defaults.estimate!==undefined)form.dataset.inlineEstimate='true';
   if(defaults.ideaId)form.dataset.ideaId=defaults.ideaId;
   initTaskEditor(form,t.attachments);
   if(defaults.week)enableWeekFocus(form);
@@ -495,14 +496,16 @@ function showQuickTask({projectId,areaId,destination=taskDestination()}={}){
  openModal(quickTaskHTML());
  initQuickTask($('#quick-task-form'),{
   projects,context,
-  details:({title,description,due,projectId:chosen,attachments,week})=>{
-   showTask(null,{title,description,due,attachments,week,projectId:chosen??projectId,areaId,destination});
+  details:({title,description,due,projectId:chosen,attachments,week,estimate})=>{
+   showTask(null,{title,description,due,attachments,week,estimate,projectId:chosen??projectId,areaId,destination});
    $('#edit-title')?.focus();
   },
-  submit:({title,description,due,projectId:chosen,attachments,week})=>{
+  submit:({title,description,due,projectId:chosen,attachments,week,estimate})=>{
    if(window.nativeSloy?.canWrite===false)return;
+   const minimum=estimateMinimum(estimateMinimums,'');
+   if(estimate!==undefined&&estimate<minimum)throw new Error(`Минимальная оценка — ${estimateInputValue(minimum)} ч.`);
    const candidate=clone(state),id=newId('task'),project=chosen??projectId;
-   const task={id,blockId:'kt-'+id,title,description,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
+   const task={id,blockId:'kt-'+id,title,description,attachments:attachments||[],source:window.nativeSloy?taskNotePath(id):'Задачи.md',estimate:estimate??newTaskEstimate(''),due,recurrence:'none',repeatFrom:'due',done:false,cancelled:false,completedAt:'',archived:false};
    candidate.tasks.push(task);
    setTaskParent(candidate,task,project?'project':areaId?'area':'',project||areaId);
    normalizeState(candidate);
@@ -520,7 +523,7 @@ function enableWeekFocus(form){
  form.querySelector('#task-week-focus').hidden=false;
  form.querySelector('#edit-week-focus').checked=true;
 }
-function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachments}){
+function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachments,estimate}){
  if(!cleaned)return cleaned;
  title.defaultValue=cleaned;
  title.value=cleaned;
@@ -538,6 +541,12 @@ function applyTitleResult(form,title,{title:cleaned,due,projectId,week,attachmen
    parent.dispatchEvent(new Event('change',{bubbles:true}));
   }
  }
+ const estimateField=form.querySelector('#edit-estimate');
+ if(estimate!==undefined&&!estimateField.readOnly&&estimateField.value===estimateField.defaultValue){
+  estimateField.value=estimateField.defaultValue=estimateInputValue(estimate);
+  estimateField.removeAttribute('aria-invalid');
+  form.dataset.inlineEstimate='true';
+ }
  if(week)enableWeekFocus(form);
  if(attachments?.length)addTaskAttachments(form,attachments);
  form.querySelector('#form-error').textContent='';
@@ -547,9 +556,9 @@ function applyTaskTitleTokens(form){
  const title=form.querySelector('#edit-title'),value=title.value;
  if(value===title.defaultValue)return value.trim();
  const {title:masked,links,marker}=maskQuickLinks(value);
- const data=parseQuickTask(masked,quickTaskProjects());
+ const data=parseQuickTask(masked,quickTaskProjects(),undefined,{inlineEstimate:!editingId});
  if(!links.length){
-  if(!data.due&&!data.projectId&&!data.week)return data.title;
+  if(!data.due&&!data.projectId&&!data.week&&data.estimate===undefined)return data.title;
   return applyTitleResult(form,title,data);
  }
  const previous=titleLookups.get(form);
@@ -786,7 +795,7 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
   else if(event.target.dataset.estimateMinimum)changeEstimateMinimum(event.target);
   else if(id==='edit-task-parent'){
    const input=$('#edit-estimate');
-   if(!editingId&&input.value===input.defaultValue)input.value=input.defaultValue=estimateInputValue(newTaskEstimate(value));
+   if(!editingId&&!input.form?.dataset.inlineEstimate&&input.value===input.defaultValue)input.value=input.defaultValue=estimateInputValue(newTaskEstimate(value));
    renderTaskEstimateHint();
   }
   else if(event.target.dataset.kanbanMove){try{const next=moveKanbanTask(state,event.target.dataset.kanbanMove,value,today(),null,undefined,entityId);persist();render();toast(next?'Выполнено. Следующий экземпляр — '+dateFormat(next.due):'Карточка перемещена');}catch(e){toast(e.message);}}

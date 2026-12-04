@@ -41,3 +41,33 @@ test('old browser backups have empty Ideas and malformed restored ideas are reje
  state.ideas=[{id:'i',title:'Idea',description:'',createdAt:'',target:{kind:'area',id:'a'}}];
  assert.throws(()=>validateBackup(state),/Некорректная идея/);
 });
+
+test('idea destinations are explicit, optional, and mutually exclusive',()=>{
+ const state={...draft(),areas:[{id:'a',name:'Дом <личное>'}]};
+ const save=destination=>saveIdea(state,{id:'i',title:'Idea',...destination});
+ assert.equal(save({areaId:'a'}).areaId,'a');
+ assert.equal(save({}).projectId,null);
+ assert.equal(save({}).areaId,'a');
+ assert.match(ideasHTML(state),/Дом &lt;личное&gt;/);
+ assert.throws(()=>save({areaId:'missing'}),/Зона больше не доступна/);
+ assert.throws(()=>save({areaId:123}),/Зона больше не доступна/);
+ state.areas.length=0;
+ assert.equal(save({areaId:'a'}).areaId,'a');
+ assert.equal(save({projectId:'p'}).projectId,'p');
+ assert.equal(Object.hasOwn(state.ideas[0],'areaId'),false);
+ assert.equal(save({}).projectId,'p');
+ assert.equal(save({projectId:null,areaId:null}).projectId,null);
+ state.areas=[{id:'a',name:'Дом'}];
+ save({projectId:'p'});
+ assert.equal(save({areaId:'a'}).projectId,null);
+});
+
+test('browser backups accept old and standalone-zone ideas but reject conflicting destinations',()=>{
+ const state=seedState(), idea={id:'i',title:'Idea',description:'',projectId:null,createdAt:'',target:null};
+ state.ideas=[idea];
+ assert.deepEqual(validateBackup(state).ideas,[idea]);
+ state.ideas=[{...idea,areaId:'a'}];
+ assert.equal(validateBackup(state).ideas[0].areaId,'a');
+ state.ideas=[{...idea,areaId:'a',projectId:'p'}];
+ assert.throws(()=>validateBackup(state),/Некорректная идея/);
+});

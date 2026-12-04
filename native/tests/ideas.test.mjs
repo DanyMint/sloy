@@ -34,3 +34,25 @@ test('editing a bound idea preserves unknown YAML and uses its current hash',()=
  assert.match(write.text,/custom: keep # comment/);
  assert.equal(parseNote(write).body,'Line\n');
 });
+
+test('standalone zones roundtrip in idea notes and do not duplicate project relationships',()=>{
+ const area={path:'Areas/Home.md',hash:'a1',text:'---\nsloy_type: area\nsloy_id: a\nname: Home\n---\n'};
+ const project={path:'Projects/P.md',hash:'p1',text:'---\nsloy_type: project\nsloy_id: p\nname: Project\n---\n'};
+ const decoded=decodeVault([area,project]);
+ saveIdea(decoded.state,{id:'i',title:'Idea',description:'Line\n',areaId:'a'});
+ const write=encodeVault(decoded.state,decoded).writes.find(entry=>entry.path==='Ideas/i.md');
+ assert.equal(parseNote(write).meta.area_id,'a');
+ assert.equal(parseNote(write).meta.project_id,undefined);
+
+ const doc={...write,text:write.text.replace('area_id: a','area_id: a\ncustom: keep # comment'),hash:'i1'};
+ const reloaded=decodeVault([area,project,doc]);
+ assert.equal(reloaded.state.ideas[0].areaId,'a');
+ assert.equal(encodeVault(reloaded.state,reloaded).writes.some(entry=>entry.path===doc.path),false);
+
+ saveIdea(reloaded.state,{id:'i',title:'New',description:'Line\n',projectId:'p'});
+ const updated=encodeVault(reloaded.state,reloaded).writes.find(entry=>entry.path===doc.path);
+ assert.equal(parseNote(updated).meta.area_id,undefined);
+ assert.equal(parseNote(updated).meta.project_id,'p');
+ assert.match(updated.text,/custom: keep # comment/);
+ assert.equal(parseNote(updated).body,'Line\n');
+});

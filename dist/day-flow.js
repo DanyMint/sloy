@@ -17,8 +17,18 @@ export function overdueTasks(state,day=today()){
  const tasks=new Map(state.tasks.map(t=>[t.id,t])),history=new Map();for(const [key,p] of Object.entries(state.plans)){if(!key.startsWith('day:')||key.slice(4)>=day||!p.snapshot)continue;for(const id of new Set([...p.snapshot.items.map(t=>t.id),...(p.overplan||[])])){const task=tasks.get(id),moved=rescheduledTo(task,key.slice(4));if(moved&&moved>=day)continue;const dates=history.get(id)||[];dates.push(key.slice(4));history.set(id,dates);}}
  return state.tasks.filter(t=>isTaskPlannable(state,t)&&!t.done&&!rescheduledTo(t,day)&&(t.due&&t.due<day||history.has(t.id))).map(t=>({task:t,dates:(history.get(t.id)||[]).sort()}));
 }
+export function isDayRecommendation(state,day,task){
+ return Boolean(task&&!task.done&&isPlanningDate(task.suggestOn)&&task.suggestOn<=day&&isTaskPlannable(state,task)&&!rescheduledTo(task,day));
+}
+export function dayRecommendations(state,day=today()){
+ const plan=state.plans['day:'+day],chosen=new Set(plan?.snapshot?
+  [...plan.snapshot.items.map(item=>item.id),...(plan.overplan||[])]:plan?.selected);
+ return state.tasks.filter(task=>!chosen.has(task.id)&&isDayRecommendation(state,day,task));
+}
 export function isDayEligible(state,day,id){
- if(rescheduledTo(state.tasks.find(task=>task.id===id),day))return false;
+ const task=state.tasks.find(task=>task.id===id);
+ if(rescheduledTo(task,day))return false;
+ if(isDayRecommendation(state,day,task))return true;
  const p=state.plans[period('week',day).key],weekly=p?.snapshot?p.snapshot.items.some(item=>item.id===id):
   p?.selected?.includes(id)&&state.tasks.some(task=>task.id===id&&!isRecurringTask(task));
  return weekly||(state.plans['day:'+day]?.direct||[]).includes(id)||overdueTasks(state,day).some(r=>r.task.id===id);

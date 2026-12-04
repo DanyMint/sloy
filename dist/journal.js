@@ -1,5 +1,5 @@
 import {isProjectArchived,isProjectAvailable,isTaskPlannable,isWeeklyFocusEligible,isRecurringTask} from './domain.js';
-import {isDayEligible} from './day-flow.js';
+import {isDayEligible,isDayRecommendation} from './day-flow.js';
 import {recordPlannedDay,rescheduledTo} from './planning-history.js';
 import {focusParentIds,addFocusChoice} from './task-hierarchy.js';
 import {getPlan,emptyPlan,period,clone,freezePlan,dateOf} from './model.js';
@@ -65,10 +65,16 @@ export function selectJournalTask(state,p,id){
   if(plan.snapshot||!t||!isTaskPlannable(state,t))return false;
   if(plan.selected.includes(id)){plan.selected=plan.selected.filter(x=>x!==id);return true;}
   if(p.type==='week'&&!isWeeklyFocusEligible(state,t))return false;
-  if(p.type==='day'&&!isDayEligible(state,p.start,id))throw new Error('Выберите задачу недели, просроченную или новую задачу дня.');
+  if(p.type==='day'&&!isDayEligible(state,p.start,id))throw new Error('Выберите задачу из списка «По расписанию», плана недели или незавершённых задач.');
   const next=addFocusChoice(state.tasks,plan.selected,id);
   if(!next)return false;
-  plan.selected=next;if(p.type==='day')recordPlannedDay(t,p.start);return true;
+  plan.selected=next;
+  if(p.type==='day'){
+   // Explicitly accepting a suggestion keeps that choice when its recommendation date changes.
+   if(isDayRecommendation(state,p.start,t)&&!plan.direct?.includes(id))(plan.direct??=[]).push(id);
+   recordPlannedDay(t,p.start);
+  }
+  return true;
 }
 export function selectFocus(state,p,kind,id){
  if(!['year','quarter'].includes(p.type)||kind!=='project')return false;

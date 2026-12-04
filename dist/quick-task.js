@@ -1,12 +1,15 @@
+import {matchIdeaDestinations} from './idea-palette.js';
+import {planHorizon,planWords} from './plan-words.js';
+import {initEntityFormShortcuts} from './entity-form-shortcuts.js';
 import {maskQuickLinks,resolveQuickLinks} from './task-materials.js';
 import {addDays,today} from './model.js';
 import {validDay} from './wellness.js';
 import {MAX_ESTIMATE_HOURS,parseTaskEstimateHours} from './planning-preferences.js';
 
 const dates=[['сегодня',0],['завтра',1],['послезавтра',2],['today',0],['2day',0],['tomorrow',1],['2morrow',1]];
-const weekNames=['неделя','week'];
+const taskPlanOptions=[{name:'день',horizon:'day',label:'@d · В план дня'},{name:'неделя',horizon:'week',label:'@w · В план недели'}];
 const fold=value=>value.toLocaleLowerCase('ru');
-const tokenPattern=()=>/(^|\s)([@#])(?:"([^"\n]+)"|([^\s"]+))(?=\s|$)/gu;
+const tokenPattern=()=>/(^|\s)(@)(?:"([^"\n]+)"|([^\s"]+))(?=\s|$)/gu;
 const duration=String.raw`(?:\d+\s*[hч]\s*\d+\s*(?:m|мин)|\d+(?:[,.]\d{1,2})?\s*[hч]|\d+\s*(?:m|мин))`;
 const leadingEstimate=new RegExp(`^(${duration})(?=\\s|$)`,'iu');
 const trailingEstimate=new RegExp(`(?:^|\\s)(${duration})$`,'iu');
@@ -22,21 +25,29 @@ function taskDate(value,day){
  return validDay(result)?result:'';
 }
 
-export function parseQuickTask(value,projects,day=today(),{inlineEstimate=true}={}){
- let due='',projectId,week=false;
- let title=value.replace(tokenPattern(),(token,_space,symbol,quoted,plain)=>{
-  const query=quoted??plain;
-  if(symbol==='@'){
-   if(weekNames.includes(fold(query))){week=true;return '';}
-   const date=taskDate(query,day);
-   if(!date)return token;
-   due=date;
-  }else{
-   const matches=projects.filter(project=>fold(project.name)===fold(query));
-   if(matches.length>1)throw new Error('Выберите нужный проект из подсказок.');
-   if(!matches.length)return token;
-   projectId=matches[0].id;
+export function taskPlacementToken(value){
+ const start=[...value.matchAll(/(?:^|\s)\+(?=\S|$)/gu)].at(-1);
+ if(!start)return null;
+ const at=start.index+start[0].length,tail=value.slice(at),nextAt=tail.search(/\s@(?=\S|$)/u);
+ const raw=(nextAt<0?tail:tail.slice(0,nextAt)).trimEnd();
+ const estimate=trailingEstimate.exec(raw);
+ const query=(estimate?raw.slice(0,estimate.index):raw).trim();
+ return {start:start.index,end:at+(estimate?estimate.index:raw.length),query:query.replace(/^"|"$/g,'')};
+}
+
+export function parseQuickTask(value,_destinations,day=today(),{inlineEstimate=true}={}){
+ let suggestOn='';const horizons=new Set();
+ let title=value.replace(tokenPattern(),(token,_space,_symbol,quoted,plain)=>{
+  const query=quoted??plain,plan=planHorizon(query);
+  if(plan==='quarter'||plan==='year')throw new Error('Квартал и год планируются для проектов. Для задачи используйте @d или @w.');
+  if(plan){horizons.add(plan);return '';}
+  const date=taskDate(query,day);
+  if(!date){
+   if(/^(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\.\d{1,2}(?:\.\d{4})?)$/u.test(query))throw new Error('Укажите действительную дату показа.');
+   return token;
   }
+  if(suggestOn&&suggestOn!==date)throw new Error('Укажите одну дату показа.');
+  suggestOn=date;
   return '';
  }).trim();
  let estimate;
@@ -50,16 +61,16 @@ export function parseQuickTask(value,projects,day=today(),{inlineEstimate=true}=
    title=(leading?title.slice(leading[0].length):title.slice(0,trailing.index)).trim();
   }
  }
- return {title,due,projectId,...(week?{week}:{}),...(estimate===undefined?{}:{estimate})};
+ return {title,suggestOn,projectId:undefined,...(horizons.has('day')?{day:true}:{}),...(horizons.has('week')?{week:true}:{}),...(estimate===undefined?{}:{estimate})};
 }
 
 export function quickTaskHTML(){
  return `<form id="quick-task-form" aria-label="Новая задача">
  <div class="quick-task-bar">
   <span aria-hidden="true">＋</span>
-  <input id="quick-task-input" aria-keyshortcuts="Alt+1" aria-label="Название задачи" title="Оценка: 1h или 15m в начале или конце названия" placeholder="Новая задача…" autocomplete="off" maxlength="1000">
-  <button type="button" data-quick-token="@" aria-label="Выбрать срок" title="Срок">@</button>
-  <button type="button" data-quick-token="#" aria-label="Выбрать проект" title="Проект">#</button>
+  <input id="quick-task-input" aria-keyshortcuts="Alt+1" aria-label="Название задачи" title="Место: +название · План: @d или @w · Показать с даты: @завтра · Оценка: 15m или 1h" placeholder="Новая задача…" autocomplete="off" maxlength="1000">
+  <button type="button" data-quick-token="@" aria-label="Выбрать дату показа или план" title="Дата показа или план">@</button>
+  <button type="button" data-quick-token="+" aria-label="Выбрать зону или проект" title="Зона или проект">+</button>
   <button type="submit" class="primary-button" aria-label="Добавить задачу" title="Добавить задачу · Enter">↵</button>
  </div>
  <textarea id="quick-task-description" class="field quick-task-description" aria-label="Описание задачи" aria-keyshortcuts="Alt+2" placeholder="Описание задачи…" maxlength="3000" rows="3" hidden></textarea>
@@ -86,40 +97,48 @@ export function initQuickTask(form,{projects,context,submit,details}){
   description.focus();
  }
  descriptionButton.onclick=showDescription;
- form.addEventListener('keydown',event=>{
-  if(event.defaultPrevented||event.isComposing||!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
-  if(event.code==='Digit1'||event.key==='1'){
-   event.preventDefault();
-   input.focus();
-  }else if(event.code==='Digit2'||event.key==='2'){
-   event.preventDefault();
-   showDescription();
-  }
- });
- let options=[],active=0;
- const command=()=>input.value.match(/(?:^|\s)([@#])(?:"([^"]*)|([^\s@#"]*))$/u);
+
+ const destinations=projects.map(option=>({...option,kind:option.kind||'project',path:option.path||option.name}));
+ let options=[],active=0,ignoredPlacement=null;
+ const placementMatches=value=>{
+  const token=taskPlacementToken(value);
+  return token?matchIdeaDestinations(destinations,token.query):[];
+ };
+ function command(){
+  const value=input.value;
+  const location=taskPlacementToken(value),at=/(?:^|\s)@(?:"([^"]*)|([^\s@+"]*))$/u.exec(value);
+  if(value!==ignoredPlacement&&location&&(!at||location.start>at.index||placementMatches(value).length))return {...location,kind:'placement'};
+  return at?{kind:'time',start:at.index,end:value.length,query:at[1]??at[2]??''}:null;
+ }
  function read(value){
+  if(input.value!==ignoredPlacement&&placementMatches(value).length)throw new Error('Выберите зону или проект через Enter или закройте подсказки через Esc.');
   const parsed=parseQuickTask(value,projects);
-  return {...parsed,due:parsed.due||selected.get('@')?.id||'',projectId:parsed.projectId??selected.get('#')?.id,
-   week:!!(parsed.week||selected.has('week'))};
+  const placement=selected.get('placement');
+  const result={...parsed,suggestOn:parsed.suggestOn||selected.get('suggestOn')?.id||'',projectId:placement?.kind==='project'?placement.id:undefined};
+  if(placement?.kind==='area')result.areaId=placement.id;
+  if(parsed.day||selected.has('plan:day'))result.day=true;
+  if(parsed.week||selected.has('plan:week'))result.week=true;
+  return result;
  }
  function renderContext(){
   label.replaceChildren();
-  if(!selected.has('#'))label.append(context);
-  for(const [symbol,option] of selected){
+  if(!selected.has('placement'))label.append(context);
+  for(const [kind,option] of selected){
    const chip=document.createElement('button');
    chip.type='button';
-   chip.textContent=(symbol==='week'?'@':symbol)+' '+option.name+' ×';
+   chip.textContent=(kind==='placement'?'+ '+option.path:kind.startsWith('plan:')?option.label:'Показать: '+option.name)+' ×';
    chip.setAttribute('aria-label','Убрать: '+option.name);
-   chip.onclick=()=>{selected.delete(symbol);renderContext();input.focus();};
+   chip.onclick=()=>{selected.delete(kind);renderContext();input.focus();};
    label.append(chip);
   }
  }
  function choose(option){
   const match=command();
   if(!match)return;
-  selected.set(option.week?'week':match[1],option);
-  input.value=input.value.slice(0,match.index).trimEnd();
+  const kind=match.kind==='placement'?'placement':option.horizon?'plan:'+option.horizon:'suggestOn';
+  selected.set(kind,option);
+  input.value=(input.value.slice(0,match.start).trimEnd()+' '+input.value.slice(match.end).trimStart()).trim();
+  ignoredPlacement=null;
   renderContext();
   renderOptions();
   input.focus();
@@ -130,31 +149,35 @@ export function initQuickTask(form,{projects,context,submit,details}){
   menu.hidden=!match;
   options=[];
   if(!match)return;
-  const [,symbol,quoted,plain]=match,query=fold(quoted??plain??'');
-  const day=today();
-  const date=taskDate(query,day);
-  const choices=symbol==='#'?projects:[
-   ...dates.map(([name,offset])=>({name,id:addDays(day,offset)})),
-   ...weekNames.map(name=>({name,week:true}))
-  ];
-  options=choices.filter(option=>fold(option.name).includes(query));
-  if(symbol==='@'&&date&&!options.length)options.push({name:query,id:date});
+  const query=fold(match.query),day=today();
+  if(match.kind==='placement')options=matchIdeaDestinations(destinations,match.query).slice(0,24);
+  else{
+   const date=taskDate(query,day);
+   options=[
+    ...taskPlanOptions.filter(option=>planWords[option.horizon].some(word=>word.includes(query))),
+    ...dates.filter(([name])=>name.includes(query)).map(([name,offset])=>({name,id:addDays(day,offset)}))
+   ];
+   if(date&&!options.length)options.push({name:query,id:date});
+  }
   active=Math.min(active,Math.max(0,options.length-1));
   if(!options.length)menu.textContent='Совпадений нет';
   for(const [index,option] of options.entries()){
    const button=document.createElement('button');
    button.type='button';
-   button.textContent=option.path?option.name+' · '+option.path:option.name;
+   button.textContent=match.kind==='placement'?(option.kind==='area'?'Зона':'Проект')+' · '+option.path:option.label||'Показать · '+option.name;
    button.setAttribute('aria-current',String(index===active));
    button.onclick=()=>choose(option);
    menu.append(button);
   }
  }
- input.oninput=()=>{active=0;error.textContent='';renderOptions();};
+ function update(){active=0;ignoredPlacement=null;error.textContent='';renderOptions();}
+ input.oninput=event=>{if(!event.isComposing)update();};
+ input.addEventListener('compositionend',update);
  input.onkeydown=event=>{
-  if(menu.hidden||event.isComposing)return;
+  if(menu.hidden||event.isComposing||event.keyCode===229||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
   if(event.key==='Escape'){
    event.preventDefault();
+   if(command()?.kind==='placement')ignoredPlacement=input.value;
    menu.hidden=true;
   }else if(options.length&&['ArrowDown','ArrowUp'].includes(event.key)){
    event.preventDefault();
@@ -165,12 +188,11 @@ export function initQuickTask(form,{projects,context,submit,details}){
  };
  for(const button of form.querySelectorAll('[data-quick-token]')){
   button.onclick=()=>{
-   const match=command();
-   const title=(match?input.value.slice(0,match.index):input.value).trimEnd();
-   input.value=(title?title+' ':'')+button.dataset.quickToken;
-   active=0;
-   renderOptions();
-   input.focus();
+   const match=command(),symbol=button.dataset.quickToken;
+   const remove=match?.kind===(symbol==='+'?'placement':'time');
+   const title=remove?(input.value.slice(0,match.start)+' '+input.value.slice(match.end)).trim():input.value.trim();
+   input.value=(title?title+' ':'')+symbol;
+   update();input.focus();
   };
  }
  let pending=false,revision=0;
@@ -195,13 +217,14 @@ export function initQuickTask(form,{projects,context,submit,details}){
    if(error.textContent==='Получаем заголовок страницы…')error.textContent='';
   }
  }
+ initEntityFormShortcuts(form,{title:input,description,revealDescription:showDescription,submit:()=>apply(submit,true)});
  form.querySelector('[data-quick-details]').onclick=()=>apply(details);
  form.onsubmit=event=>{
   event.preventDefault();
   if(!menu.hidden&&options.length){
    const match=command(),option=options[active];
-   const exactWeek=option.week&&match&&option.name===fold(match[2]??match[3]??'')&&input.value.slice(0,match.index).trim();
-   if(!exactWeek){choose(option);return;}
+   const exactPlan=option.horizon&&match?.kind==='time'&&planHorizon(match.query)===option.horizon&&input.value.slice(0,match.start).trim();
+   if(!exactPlan){choose(option);return;}
   }
   apply(submit,true);
  };

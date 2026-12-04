@@ -35,6 +35,13 @@ export function planSourceButton(task,target,{selected=false}={}){
  const title=selected?'Убрать из плана недели':target==='day'?'В план дня':'В план недели';
  return planTransferButton(task.id,task.title,title,selected?'✓':addToPlanIcon,selected);
 }
+export const DAY_SCHEDULE_LABEL='По расписанию';
+export function planSourceLabel(title,count){
+ return `<h3 class="plan-source-label">${esc(title)} <span class="count">${count}</span></h3>`;
+}
+export function todayTransferButton(task){
+ return planTransferButton(task.id,task.title,'Добавить вне плана',addToPlanIcon,undefined,'today-pick');
+}
 export function overdueAddButton(task){
  return planTransferButton(task.id,task.title,'В план дня',addToPlanIcon,undefined,'add-day-task');
 }

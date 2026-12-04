@@ -1,13 +1,14 @@
 import {ideaGroups,IDEA_TITLE_LIMIT,IDEA_TEXT_LIMIT} from './ideas.js';
-import {projectOptions} from './pages.js';
+import {ideaDestinations,ideaDestinationValue} from './idea-palette.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(action,id,label,style='secondary-button')=>`<button type="button" class="${style}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
 
 function row(state,{idea,target}){
  const project=state.projects.find(entry=>entry.id===idea.projectId);
+ const area=idea.projectId==null&&state.areas?.find(entry=>entry.id===idea.areaId);
  const name=target?.kind==='task'?target.item.title:target?.item.name;
- const badge=project?`<span class="idea-project-tag">${esc(project.name)}</span>`:'';
+ const badge=project?`<span class="idea-project-tag">${esc(project.name)}</span>`:area?`<span class="idea-project-tag" title="Зона">${esc(area.name)}</span>`:'';
  return `<li class="idea-row">
   <div class="idea-row-content">
    <div class="idea-row-heading">${button('idea-edit',idea.id,esc(idea.title),'idea-title')}${badge}</div>
@@ -50,17 +51,19 @@ export function ideasHTML(state){
   </details>`;
 }
 export function ideaForm(state,idea={}){
- const project=state.projects.find(item=>item.id===idea.projectId);
- let options=projectOptions(state,idea.projectId,'Без проекта');
- if(idea.projectId&&!options.includes(`value="${esc(idea.projectId)}"`)){
-  options+=`<option value="${esc(idea.projectId)}" selected>${esc(project?.name||'Недоступный проект')}</option>`;
- }
+ const choices=ideaDestinations(state),value=idea.projectId?'project:'+idea.projectId:idea.areaId?'area:'+idea.areaId:'';
+ const options=choices.map(choice=>{
+  const key=ideaDestinationValue(choice);
+  return `<option value="${esc(key)}" ${key===value?'selected':''}>${choice.kind==='area'?'Зона':'Проект'} · ${esc(choice.path)}</option>`;
+ }).join('');
+ const unavailable=value&&!choices.some(choice=>ideaDestinationValue(choice)===value)?
+  `<option value="${esc(value)}" selected>${idea.projectId?'Недоступный проект':'Недоступная зона'}</option>`:'';
  return `<h2>${idea.id?'Изменить идею':'Новая идея'}</h2>
   <form id="idea-form" data-id="${esc(idea.id)}">
    <label class="form-label" for="idea-title">Название</label><input class="field" id="idea-title" name="title" maxlength="${IDEA_TITLE_LIMIT}" value="${esc(idea.title)}" required autofocus>
    <label class="form-label" for="idea-description">Описание</label><textarea class="field" id="idea-description" name="description" rows="4" maxlength="${IDEA_TEXT_LIMIT}">
 ${esc(idea.description)}</textarea>
-   <label class="form-label" for="idea-project">Проект (необязательно)</label><select class="field" id="idea-project" name="project">${options}</select>
+   <label class="form-label" for="idea-project">Зона или проект (необязательно)</label><select class="field" id="idea-project" name="destination"><option value="">Без привязки</option>${options}${unavailable}</select>
    <div class="error-text" id="idea-error" role="alert"></div><div class="modal-actions">
     ${button('close-modal','','Отмена')}<button class="primary-button" type="submit">Сохранить идею</button>
    </div>

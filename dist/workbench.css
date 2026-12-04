@@ -225,5 +225,7 @@
 .task-attachment-options>.secondary-button:hover,.task-attachment-options>.secondary-button:focus-visible{background:var(--accent-soft);color:var(--accent-text)}
 
 #planner-view [data-task-list="journal-plan"]>.scope-branch{margin-inline:22px}
-#planner-view .live-panel[data-source-view="day"] #task-list>.scope-branch{margin-inline:22px}
+#planner-view .live-panel[data-source-view="day"] #task-list{--day-list-inset:22px}
+#planner-view .live-panel[data-source-view="day"] #task-list>.scope-branch{margin-inline:var(--day-list-inset)}
+#planner-view .live-panel[data-source-view="day"] #task-list>.plan-source-label{margin-inline:var(--day-list-inset);padding-inline:8px}
 #planner-view .flow-task .status-inline{white-space:normal;text-align:end}

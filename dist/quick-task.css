@@ -15,3 +15,19 @@
 .quick-task-options button[aria-current=true],.quick-task-options button:hover{background:var(--accent-soft);color:var(--accent-text)}
 #quick-task-form .error-text:empty{display:none}
 .quick-task-description{margin-top:5px;max-height:35vh;resize:vertical;font:inherit}
+
+#modal:has([data-idea-palette]){width:min(620px,calc(100% - 24px));max-width:none;margin:clamp(16px,17vh,140px) auto auto}
+#modal:has([data-idea-palette]) .modal-shell{padding:8px}
+#modal:has([data-idea-palette]) .modal-close{display:none}
+#modal:has([data-idea-palette])::backdrop{backdrop-filter:none;background:#30283b38}
+[data-idea-palette] .quick-task-bar svg{flex:none}
+[data-idea-palette] .quick-task-bar input:focus-visible{outline:none}
+[data-idea-palette] .quick-task-description{width:100%;display:block}
+[data-idea-palette] .quick-task-description[hidden]{display:none}
+[data-idea-palette] .quick-task-options button[aria-selected=true]{background:var(--accent-soft);color:var(--accent-text)}
+[data-idea-palette] .form-note{margin:5px 3px}
+[data-idea-palette] :is(.error-text,.form-note):empty{display:none}
+[data-idea-palette] [data-quick-context]{min-width:0;max-width:100%}
+[data-idea-palette] .idea-destination-chip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+[data-idea-palette] kbd{font:inherit;font-size:10px;padding:1px 4px;border:1px solid var(--line);border-radius:4px;color:var(--muted);white-space:nowrap}
+[data-idea-palette] .quick-task-bar kbd{color:inherit;background:transparent;border-color:currentColor;margin-left:2px}

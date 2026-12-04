@@ -108,7 +108,7 @@ test('editing a selected one-off into a repeat removes it from all editable week
  assert.deepEqual(journalPlan(s,plannedDay).selected,[task.id]);
  assert.deepEqual(journalPlan(s,plannedDay).direct,[task.id]);
  assert.deepEqual(weeklyTasks(s,plannedDay.start).map(t=>t.id),[other.id]);
- assert.throws(()=>addJournalTask(s,laterDay,task.id),/Выберите задачу недели/);
+ assert.throws(()=>addJournalTask(s,laterDay,task.id),/Выберите задачу из списка «По расписанию»/);
  assert.deepEqual(freezeJournal(s,draft).items.map(t=>t.id),[other.id]);
  assert.deepEqual(freezeJournal(s,plannedDay).items.map(t=>t.id),[task.id]);
  assert.equal(removeFromWeeklyDrafts(s,task),0);

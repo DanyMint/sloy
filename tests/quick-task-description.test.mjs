@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {initQuickTask,parseQuickTask,quickTaskHTML} from '../dist/quick-task.js';
+import {initQuickTask,parseQuickTask,quickTaskHTML,taskPlacementToken} from '../dist/quick-task.js';
 
 function palette(){
  let focused;
- const focusable=()=>({value:'',focus(){focused=this;}});
+ const focusable=()=>({value:'',setAttribute(){},addEventListener(){},focus(){focused=this;}});
  const input=focusable(),description={...focusable(),hidden:true};
  const descriptionButton={setAttribute(name,value){this[name]=value;}};
  const menu={hidden:true},details={},error={},label={replaceChildren(){},append(){}},handlers={};
@@ -57,7 +57,7 @@ test('quick save and full task editor both receive the multiline description',()
  details.onclick();
  for(const [task] of [saved,opened]){
   assert.equal(task.title,'Тест');
-  assert.equal(task.due,'2026-12-04');
+  assert.equal(task.suggestOn,'2026-12-04');
   assert.equal(task.estimate,0.33);
   assert.equal(task.description,description.value);
  }
@@ -66,8 +66,8 @@ test('quick save and full task editor both receive the multiline description',()
 test('title estimates support both ends, compound units and other quick tokens',()=>{
  const projects=[{id:'demo',name:'Demo Project'}];
  const day='2026-12-04';
- assert.deepEqual(parseQuickTask('2h Двух часовая задача #"Demo Project" @tomorrow',projects,day),
-  {title:'Двух часовая задача',due:'2026-12-05',projectId:'demo',estimate:2});
+ assert.deepEqual(parseQuickTask('2h Двух часовая задача @tomorrow',projects,day),
+  {title:'Двух часовая задача',suggestOn:'2026-12-05',projectId:undefined,estimate:2});
  for(const [title,hours] of [['Тест 1h 15m',1.25],['1ч15мин Тест',1.25],['Тест 15 m',0.25],['0,5h Тест',0.5]]){
   const result=parseQuickTask(title,projects,day);
   assert.equal(result.title,'Тест');
@@ -86,4 +86,17 @@ test('invalid or ambiguous quick estimates are not silently saved',()=>{
   assert.match(error.textContent,message);
  }
  assert.equal(saved.length,0);
+});
+
+test('plus searches placement without swallowing a date or an estimate',()=>{
+ const title='15m Проверить импорт +Работа и планы @week';
+ const token=taskPlacementToken(title);
+ assert.equal(token.query,'Работа и планы');
+ assert.equal(title.slice(token.end),' @week');
+ const withEstimate='Задача +Sloy 15m';
+ const option=taskPlacementToken(withEstimate);
+ assert.equal(option.query,'Sloy');
+ assert.equal(withEstimate.slice(option.end),' 15m');
+ assert.equal(taskPlacementToken('Заметка C++'),null);
+ assert.equal(taskPlacementToken('Сравнить A + B'),null);
 });

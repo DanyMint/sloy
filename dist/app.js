@@ -10,6 +10,7 @@ import {showWorkspaceSearch,workspaceSearchResults} from './workspace-search.js'
 import {initVimProjectTree} from './vim-project-tree.js';
 import {initVimNavigation,VIM_HELP_BUTTON_KEY,readVimHelpButton,saveVimHelpButton,vimHelpHTML,vimMenuKey,vimTaskTargets} from './vim-navigation.js';
 import {initTaskContextMenu,chooseTaskDestination} from './task-context-menu.js';
+import {initProjectContextMenu,projectMenuActions} from './project-context-menu.js';
 import {taskMenuTargets,plannerCompletionIds,completionTargets,groupCompletion,completeTasks,deleteTasks,taskPlanOptions,openTaskPlanOption,planTasks,taskBranchSelection,movableRoots,movingToScope,moveTaskRoots} from './task-commands.js';
 import {createUndoHistory} from './undo-history.js';
 import {StateMergeConflict} from './state-merge.js';
@@ -89,7 +90,8 @@ const projectCatalog=()=>page==='projects'&&!entityId;
 function renderSidebar(){
  const treeBefore=vimTree.snapshot();
  const tree=sidebarTreeHTML(state,{page,entityId,expanded:treeExpanded,drag:desktopPointer.matches});
- updateMarkup($('#sidebar-tree'),tree);
+ closeProjectMenu(true);
+ updateMarkup($('#sidebar-tree'),sidebarTreeHTML(state,{page,entityId,expanded:treeExpanded,drag:desktopPointer.matches,projectMenu:window.nativeSloy?.canWrite!==false}));
  updateMarkup($('#zones-tree'),tree);
  for(const nav of [$('#sidebar-tree'),$('#zones-tree')])nav.tabIndex=-1;
  vimTree.restore(treeBefore);
@@ -451,7 +453,7 @@ function refreshTaskSources(){
 }
 function closeWeeklyMenus(except=null){document.querySelectorAll('[data-weekly-menu],#task-filter-menu').forEach(menu=>{if(menu!==except)dismissPlannerMenu(menu,type);});}
 function openModal(html){
- vim.resetPrefix();closeWeeklyMenus();
+ vim.resetPrefix();closeWeeklyMenus();closeProjectMenu(true);
  if(!modal.open){
   const before=vim.snapshot();
   vimTreeModalOrigin=vimTree.snapshot();
@@ -811,6 +813,7 @@ document.addEventListener('click',event=>{
   else if(action==='open-area'){navigatePage('areas',id);if(event.detail===0)focusCollection();}
   else if(action==='new-project')showEntity('project','',{parentId:button.dataset.parent,areaId:button.dataset.area});
   else if(action==='edit-project')showEntity('project',id);
+  else if(action==='sidebar-project-add-task')showQuickTask({projectId:id,destination:''});
   else if(action==='complete-project'){const p=state.projects.find(p=>p.id===id);if(!p)return;openModal('<h2>Завершить проект?</h2><p class="modal-description">'+esc(p.name)+'</p><div class="hint-box">Вы подтверждаете, что цель достигнута. Задачи не будут автоматически отмечены выполненными. Проект и его подпроекты перестанут предлагаться в новых планах; повторения приостановятся. Проект можно открыть снова.</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="primary-button" data-action="confirm-complete-project" data-id="'+esc(id)+'">Завершить проект</button></div>');}
   else if(action==='confirm-complete-project'||action==='reopen-project'){try{setProjectCompleted(state,id,action==='confirm-complete-project',today());persist();closeModal();render();toast(action==='confirm-complete-project'?'Проект завершён':'Проект снова открыт');}catch(e){toast(e.message);}}
   else if(action==='activate-task'){try{setTaskStatus(state,id,'todo',today());persist();render();toast('Задача возвращена в работу');}catch(e){toast(e.message);}}
@@ -1412,6 +1415,11 @@ const closeTaskMenu=initTaskContextMenu({describe:describeTaskMenu,execute:execu
   if(pointer)vim.focusNormal();
   else restoreTaskMenuFocus(context);
  }});
+
+const closeProjectMenu=initProjectContextMenu({
+ actions:id=>window.nativeSloy?.canWrite===false?[]:projectMenuActions(state,id),
+ onOpen:()=>{clearTimeout(treeClickTimer);closeTaskMenu(false);vim.resetPrefix();}
+});
 
 function focusCollection(id){
  if(vim.focusList(id))return;

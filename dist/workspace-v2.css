@@ -14,6 +14,14 @@
 .space-tree-title{display:flex;align-items:center;gap:8px;padding:6px 4px 6px 0;min-width:0;flex:1;text-align:left;font-size:11px;line-height:1.5;color:var(--text)}
 .space-tree-symbol{color:var(--accent-text);font-size:17px;flex-shrink:0}
 .space-tree-name{overflow-wrap:anywhere}
+.project-menu-trigger{display:grid;place-items:center;flex:none;width:28px;height:28px;margin-right:3px;padding:0;border:1px solid transparent;border-radius:6px;color:var(--muted);font-size:19px;line-height:1}
+.project-menu-trigger:hover,.project-menu-trigger:focus-visible,.project-menu-trigger[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--line);color:var(--accent-text)}
+@media(hover:hover){
+ .project-menu-trigger{opacity:0}
+ .space-tree-row:hover>.project-menu-trigger,.space-tree-row:focus-within>.project-menu-trigger,.project-menu-trigger[aria-expanded="true"]{opacity:1}
+}
+@media(pointer:coarse){.project-menu-trigger{width:44px;height:44px}}
+.task-context-menu.project-context-menu{width:220px}
 .tree-create{display:flex;gap:16px;padding:10px 8px 0}
 .tree-create .text-button{font-size:10px}
 .sidebar-system{margin-top:auto;border-top:1px solid var(--line);padding:16px 5px 0;flex-shrink:0}
@@ -25,6 +33,7 @@
  html[data-sidebar="compact"] #sidebar .space-tree-container{padding:0;overflow:visible}
  html[data-sidebar="compact"] #sidebar .space-tree-container>summary{display:none}
  html[data-sidebar="compact"] #sidebar .space-tree-item ul,html[data-sidebar="compact"] #sidebar .space-tree-toggle,html[data-sidebar="compact"] #sidebar .space-tree-spacer,html[data-sidebar="compact"] #sidebar .space-tree-name,html[data-sidebar="compact"] #sidebar .tree-create,html[data-sidebar="compact"] #sidebar .sidebar-system .saved{display:none}
+ html[data-sidebar="compact"] #sidebar .project-menu-trigger{display:none}
  html[data-sidebar="compact"] #sidebar .space-tree-title{justify-content:center;padding:7px 0;width:44px;flex:none}
  html[data-sidebar="compact"] #sidebar .space-tree-row{width:44px;margin:3px auto;position:relative}
  html[data-sidebar="compact"] #sidebar .sidebar-system{padding:12px 0 0;width:44px}

@@ -13,13 +13,13 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=(s,o={day:'numeric',month:'short'})=>dateOf(s).toLocaleDateString('ru-RU',{...o,timeZone:'UTC'});
 const num=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
 const attrs=(action,id)=>`data-action="${action}" data-id="${esc(id)}"`;
-export function sidebarTreeHTML(state,{page,entityId,expanded,drag=false}){
+export function sidebarTreeHTML(state,{page,entityId,expanded,drag=false,projectMenu=false}){
  const item=(kind,e,children='')=>{
   const key=kind+':'+e.id,open=expanded[key]??kind==='area',active=entityId===e.id&&page===(kind==='area'?'areas':'projects');
-  const completed=kind==='project'&&isProjectCompleted(state,e);
+  const completed=kind==='project'&&isProjectCompleted(state,e),menu=kind==='project'&&projectMenu;
   const draggable=drag&&e.id!=='__inbox'&&!completed;
   const disclosure=children?`<button class="space-tree-toggle" data-action="tree-toggle" data-key="${esc(key)}" aria-label="${open?'Свернуть':'Развернуть'} ${esc(e.name)}" aria-expanded="${open}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>`:'<span class="space-tree-spacer"></span>';
-  return `<li class="space-tree-item ${active?'active':''}"><div class="space-tree-row"${draggable?' data-drag-entity':''}>${disclosure}<button class="space-tree-title" data-tree-open="${kind}" data-id="${esc(e.id)}" data-key="${esc(key)}" data-has-children="${!!children}" title="${esc(e.name)}" ${active?'aria-current="page"':''}><span class="space-tree-symbol">${entityIcon(e,kind)}</span><span class="space-tree-name">${esc(e.name)}${completed?'<span class="tree-project-done" title="Проект завершён">✓</span>':''}</span></button></div>${children?`<ul ${open?'':'hidden'}>${children}</ul>`:''}</li>`;
+  return `<li class="space-tree-item ${active?'active':''}"><div class="space-tree-row"${draggable?' data-drag-entity':''}${menu?' data-project-menu-row':''}>${disclosure}<button class="space-tree-title" data-tree-open="${kind}" data-id="${esc(e.id)}" data-key="${esc(key)}" data-has-children="${!!children}" title="${esc(e.name)}" ${menu?'aria-keyshortcuts="Shift+F10"':''} ${active?'aria-current="page"':''}><span class="space-tree-symbol">${entityIcon(e,kind)}</span><span class="space-tree-name">${esc(e.name)}${completed?'<span class="tree-project-done" title="Проект завершён">✓</span>':''}</span></button>${menu?`<button class="project-menu-trigger" type="button" data-project-menu-trigger aria-haspopup="menu" aria-expanded="false" aria-label="Действия проекта: ${esc(e.name)}" title="Действия проекта">⋯</button>`:''}</div>${children?`<ul ${open?'':'hidden'}>${children}</ul>`:''}</li>`;
  };
  const projectChildren=new Map(),areaProjects=new Map();
  let archivedCount=0;

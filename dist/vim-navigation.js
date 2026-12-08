@@ -4,7 +4,7 @@ export const VIM_HELP_BUTTON_KEY='sloy-vim-help-button';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
 const interactive='button,a[href],summary,[role="button"],[role="link"],[role="checkbox"]';
 const customControl='[role="combobox"],[role="listbox"],[role="slider"],[role="spinbutton"],[role="tab"],[role="grid"],[role="tree"],[data-vim-ignore]';
-const layers='dialog[open],.idea-menu[open],#task-context-menu,#select-menu-popup,[data-weekly-menu][open],#task-filter-menu[open] .weekly-filter-label';
+const layers='dialog[open],.idea-menu[open],#task-context-menu,#project-context-menu,#select-menu-popup,[data-weekly-menu][open],#task-filter-menu[open] .weekly-filter-label';
 const rowsSelector='[data-task-menu-row]';
 const listSelector='[data-vim-list]';
 const journalBlockSelector='[data-journal-vim-block]';

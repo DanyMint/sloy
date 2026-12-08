@@ -23,12 +23,14 @@ With `--json`, stdout is one JSON object: `{"ok":true,"data":...}` or `{"ok":fal
 
 | Command | Effect |
 |---|---|
-| `search QUERY`, `get task\|project\|idea\|area ID` | Read entities. Search includes title and journal key/goal, not arbitrary Markdown content. |
+| `search QUERY`, `get task\|project\|idea\|area ID`, `idea list` | Read entities. Search includes title and journal key/goal, not arbitrary Markdown content. |
 | `today [DATE]` | Read the working day with plan, schedule, extras, and moved-task context. |
 | `plan candidates\|show\|review PERIOD DATE` | Read candidate entities, initial plan, or what happened, respectively. |
 | `plan propose PERIOD DATE --input FILE` | Simulate freeze against the plan rules; return named period, exact snapshot, proposal ID, and any capacity warning. No vault change. |
 | `plan freeze --proposal-id ID` | Explicitly save that snapshot. Identical successful retry returns `alreadyApplied`. |
 | `idea capture TITLE [--description TEXT] [--project-id ID] [--request-id ID]` | Capture a thought. Reuse the message's stable request ID to avoid duplicate ideas. |
+| `task create TITLE [--project-id ID\|--area-id ID\|--parent-task-id ID] [--description TEXT] [--request-id ID]` | Create a task. Optional `--estimate HOURS` and `--suggest-on DATE`; the latter is a suggestion date, not `--due DATE`. `--recurrence none\|weekly\|weekdays` follows MCP validation; recurrence needs its initial due date. |
+| `area create TITLE`, `project create TITLE [--area-id ID\|--parent-project-id ID]` | Explicit creation; expose these tools separately if your policy allows structural changes. |
 | `task complete ID [--date DATE]`, `task add-overplan ID [--date DATE]` | Update completion or add an item outside an already frozen day. Neither rewrites the original snapshot. |
 | `task reschedule ID --from DATE --to DATE` | Apply Sloy's existing next-day move. Later destinations are not implemented. |
 | `recovery status\|resume` | Operator-only inspection or reapplication of an interrupted write. |

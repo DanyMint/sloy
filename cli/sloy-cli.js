@@ -7,8 +7,9 @@ import {dayRecommendations,addOverplan,overdueTasks,rescheduleDayTask} from '../
 import {rescheduledTo} from '../dist/planning-history.js';
 import {weeklyPlanningContext} from '../dist/weekly-planning.js';
 import {todayEntries} from '../dist/today-worklist.js';
+import {MAX_ESTIMATE_HOURS,parseTaskEstimateHours} from '../dist/planning-preferences.js';
 import {periodReview} from '../dist/period-review.js';
-import {taskEstimateTotals} from '../dist/task-hierarchy.js';
+import {taskEstimateTotals,taskNotePath} from '../dist/task-hierarchy.js';
 import {addDays,comparison,period,validateBackup} from '../dist/model.js';
 import {openVault,fail,getInput,digest,CliError} from './vault.js';
 
@@ -17,13 +18,16 @@ const usage='sloy-cli --vault PATH [--settings FILE] [--json] <command>\n'+
  '  plan candidates|show|review PERIOD DATE\n'+
  '  plan propose PERIOD DATE --input FILE\n'+
  '  plan freeze --proposal-id ID\n'+
+ '  idea list [--limit N]\n'+
+ '  task create TITLE [--project-id ID|--area-id ID|--parent-task-id ID] [--suggest-on DATE]\n'+
+ '  area create TITLE     project create TITLE [--area-id ID|--parent-project-id ID]\n'+
  '  idea capture TITLE [--description TEXT] [--project-id ID] [--request-id ID]\n'+
  '  task complete|add-overplan ID [--date DATE]\n'+
  '  task reschedule ID --from DATE --to DATE (next day only)\n'+
  '  recovery status|resume\n'+
  'PERIOD: day, week, quarter, year. DATE: YYYY-MM-DD.';
 
-const strings=['vault','settings','input','proposal-id','description','project-id','request-id','date','from','to'];
+const strings=['vault','settings','input','proposal-id','description','project-id','request-id','date','from','to','area-id','parent-task-id','parent-project-id','suggest-on','due','recurrence','estimate','limit'];
 const options=Object.fromEntries([...strings.map(name=>[name,{type:'string'}]),['json',{type:'boolean'}],['help',{type:'boolean',short:'h'}],['version',{type:'boolean',short:'v'}]]);
 const formatDate=(value)=>{
  const d=new Date(value+'T12:00:00Z');
@@ -205,6 +209,10 @@ function run(argv){
     data={proposalId,period:p,proposedAt:at,snapshot:{...snapshot,at:null},warnings:snapshot.plannedHours>snapshot.capacity?['OVER_CAPACITY']:[]};
    }else fail('USAGE','Unknown plan command.');
   }
+ }else if(cmd==='idea'&&action==='list'){
+  requireShape(2,2,['limit']);
+  const {state,decoded}=read(),limit=flags.limit===undefined?undefined:Number(flags.limit);
+  data={items:applyMcpTool(state,'list_ideas',{limit}).items.map(value=>({...value,source:decoded.bindings.get(value.id)?.note.path??null}))};
  }else if(cmd==='idea'&&action==='capture'){
   requireShape(3,3,['description','project-id','request-id']);
   const request=flags['request-id'];
@@ -220,6 +228,41 @@ function run(argv){
    }
    const created=applyMcpTool(state,'create_idea',input,{allowCreate:true});
    if(id){state.ideas.find(idea=>idea.id===created.id).id=id;created.id=id;}
+   return created;
+  });
+ }else if(action==='create'&&['task','area','project'].includes(cmd)){
+  const allowed=['description',...(cmd==='task'?['project-id','area-id','parent-task-id','suggest-on','due','recurrence','estimate','request-id']:cmd==='project'?['area-id','parent-project-id']:[])];
+  requireShape(3,3,allowed);
+  const input={title:first,description:flags.description??''};
+  for(const [name,key] of [['project-id','projectId'],['area-id','areaId'],['parent-task-id','parentTaskId'],['parent-project-id','parentProjectId'],['due','due'],['recurrence','recurrence']]){
+   if(flags[name]!==undefined)input[key]=flags[name];
+  }
+  const estimate=flags.estimate===undefined?1:parseTaskEstimateHours(flags.estimate);
+  if(estimate===null||flags.estimate==='')fail('USAGE','Estimate must be a number of hours up to '+MAX_ESTIMATE_HOURS+'.');
+  const suggestOn=flags['suggest-on']===undefined?undefined:formatDate(flags['suggest-on']);
+  const request=flags['request-id'];
+  if(request!==undefined&&(!request.trim()||request.length>200))fail('USAGE','Invalid request ID.');
+  data=write(state=>{
+   const id=request?'task-cli-'+digest(request).slice(0,24):null;
+   const prior=state.tasks.find(row=>row.id===id);
+   if(prior){
+    const destinationMatches=input.parentTaskId?prior.parentTaskId===input.parentTaskId:
+     input.projectId?!prior.parentTaskId&&prior.projectId===input.projectId:
+      input.areaId?!prior.parentTaskId&&!prior.projectId&&prior.areaId===input.areaId:
+       !prior.parentTaskId&&!prior.projectId&&!prior.areaId;
+    if(!destinationMatches||prior.title!==input.title.trim()||prior.description!==input.description||
+       prior.estimate!==estimate||(prior.suggestOn||'')!==(suggestOn||'')||prior.recurrence!==(input.recurrence||'none')||(prior.due||'')!==(input.due||''))
+      fail('CONFLICT','Request ID already belongs to a different task.');
+    return {id,kind:'tasks',title:prior.title,alreadyApplied:true};
+   }
+   const created=applyMcpTool(state,'create_'+cmd,input,{allowCreate:true,allowCreateStructure:true});
+   if(cmd==='task'){
+    const task=state.tasks.find(row=>row.id===created.id);
+    if(id){task.id=id;task.source=taskNotePath(id);task.blockId='kt-'+id;created.id=id;}
+    if(suggestOn!==undefined)task.suggestOn=suggestOn;
+    task.estimate=estimate;
+    Object.assign(created,{suggestOn:suggestOn??null,estimate});
+   }
    return created;
   });
  }else if(cmd==='task'){

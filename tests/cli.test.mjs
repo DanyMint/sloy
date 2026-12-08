@@ -164,6 +164,21 @@ test('recovery preflights all files, resumes partial changes, and cannot duplica
  assert.equal(fs.readFileSync(b,'utf8'),'after B');
  assert.equal(fs.existsSync(log),false);
 });
+test('creation tools share native MCP validation and suggest-on is not a due date',t=>{
+ const f=fixture(t);
+ const area=f.ok('area','create','Работа');
+ const parent=f.ok('project','create','Проект','--area-id',area.id);
+ const child=f.ok('project','create','Подпроект','--parent-project-id',parent.id);
+ const args=['task','create','Проверить','--project-id',child.id,'--suggest-on',A,'--estimate','0.25','--request-id','telegram-8'];
+ const task=f.ok(...args);
+ assert.equal(f.ok(...args).alreadyApplied,true);
+ assert.equal(f.ok('get','task',task.id).due,null);
+ assert.equal(f.ok('get','task',task.id).suggestOn,A);
+ assert.equal(f.ok('get','task',task.id).estimate,0.25);
+ assert.equal(f.ok('plan','candidates','day',A).items.find(item=>item.id===task.id).origin,'schedule');
+ f.ok('idea','capture','Идея','--project-id',child.id);
+ assert.equal(f.ok('idea','list','--limit','1').items[0].projectId,child.id);
+});
 test('an existing writer lock fails closed and the operator can inspect an incomplete lock',t=>{
  const f=fixture(t);
  const state=path.join(f.privateState,digest(fs.realpathSync(f.vault)));

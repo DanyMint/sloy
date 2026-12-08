@@ -2,7 +2,7 @@ amends "package://github.com/jdx/hk/releases/download/v2.4.0/hk@2.4.0#/Config.pk
 
 steps {
   ["oxlint"] {
-    glob = List("dist/**/*.js", "native/**/*.js", "native/**/*.mjs", "scripts/**/*.mjs", "tests/**/*.mjs")
+    glob = List("cli/**/*.js", "dist/**/*.js", "native/**/*.js", "native/**/*.mjs", "scripts/**/*.mjs", "tests/**/*.mjs")
     check = "npm run lint -- {{files}}"
   }
   ["agnix"] {

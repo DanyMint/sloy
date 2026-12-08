@@ -18,7 +18,8 @@
     "lint:agents": "agnix --strict .",
     "check:static": "hk check --all",
     "check:tests": "npm test && npm run test:native && npm run test:rust && python3 -m unittest discover -s scripts/tests",
-    "check": "npm run check:static && npm run check:tests"
+    "check": "npm run check:static && npm run check:tests",
+    "cli:build": "node scripts/build-cli.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeState,saveArea,saveProject,projectTreeDestination,attachTask,setProjectArchived,isProjectArchived,isTaskActive,deleteProject,materializeRepeats,setTaskStatus} from '../dist/domain.js';
+import {normalizeState,saveArea,saveProject,projectTreeDestination,attachTask,setProjectArchived,setProjectCompleted,isProjectArchived,isProjectCompleted,isTaskActive,deleteProject,materializeRepeats,setTaskStatus} from '../dist/domain.js';
 import {clone,period,comparison,validateBackup,parseMarkdown,mergeTasks,tasksMarkdown} from '../dist/model.js';
 import {journalPlan,freezeJournal,weeklyTasks,selectJournalTask,selectFocus} from '../dist/journal.js';
 import {overdueTasks,addOverplan} from '../dist/day-flow.js';
 import {sidebarTreeHTML,scopeHTML} from '../dist/workspace-v2.js';
-import {projectOptions} from '../dist/pages.js';
+import {entityForm,projectOptions} from '../dist/pages.js';
 import {focusPlannerHTML} from '../dist/journal-pages.js';
 import {applyBoard,defaultBoard} from '../dist/kanban.js';
 function workspace(){
@@ -13,18 +13,48 @@ function workspace(){
  const add=(id,p)=>{const t={id,title:'Задача '+id,project:'Входящие',estimate:1,due:'2026-10-27',done:false,completedAt:'',source:'Tasks.md',blockId:id,archived:false,recurrence:'none',cancelled:false};s.tasks.push(t);return attachTask(s,t,p.id);};
  const one=add('one',root),two=add('two',child);normalizeState(s);return {s,area,root,child,one,two};
 }
-test('sidebar moves an entire project branch between zones and permits only two levels',()=>{
- const {s,root,child,one,two}=workspace(),area=saveArea(s,{name:'Работа'}),leaf=saveProject(s,{name:'Сайт',areaId:area.id});
- assert.equal(projectTreeDestination(s,root.id,'project',leaf.id),null);
- assert.equal(projectTreeDestination(s,leaf.id,'project',child.id),null);
- assert.deepEqual(projectTreeDestination(s,root.id,'area',area.id),{parentId:null,areaId:area.id});
- saveProject(s,{...root,...projectTreeDestination(s,root.id,'area',area.id)});
- assert.equal(s.projects.find(item=>item.id===child.id).areaId,area.id);
+test('sidebar moves whole branches under nested projects and rejects a descendant as destination',()=>{
+ const {s,root,child,one,two}=workspace(),area=saveArea(s,{name:'Работа'}),target=saveProject(s,{name:'Сайт',areaId:area.id});
+ const leaf=saveProject(s,{name:'Форма',parentId:target.id}),grand=saveProject(s,{name:'Лист',parentId:child.id});
+ assert.equal(projectTreeDestination(s,root.id,'project',grand.id),null);
+ assert.equal(projectTreeDestination(s,root.id,'project',root.id),null);
+ assert.deepEqual(projectTreeDestination(s,root.id,'project',leaf.id),{parentId:leaf.id,areaId:area.id});
+ saveProject(s,{...root,...projectTreeDestination(s,root.id,'project',leaf.id)});
+ assert.ok([root,child,grand].every(project=>s.projects.find(p=>p.id===project.id).areaId===area.id));
  assert.ok([one,two].every(task=>task.areaId===area.id));
- saveProject(s,{...leaf,...projectTreeDestination(s,leaf.id,'project',root.id)});
- assert.equal(s.projects.find(item=>item.id===leaf.id).parentId,root.id);
- assert.equal(projectTreeDestination(s,leaf.id,'project',root.id),null);
+ assert.equal(projectTreeDestination(s,root.id,'project',leaf.id),null);
  assert.deepEqual(validateBackup(clone(s)),s);
+});
+test('sidebar keeps exactly two project tiers and nested scope still creates and opens its own children',()=>{
+ const {s,root,child,area}=workspace(),grand=saveProject(s,{name:'Глубокий проект',parentId:child.id}),leaf=saveProject(s,{name:'Этап',parentId:grand.id});
+ const tree=sidebarTreeHTML(s,{page:'projects',entityId:child.id,expanded:{['project:'+root.id]:true}});
+ assert.match(tree,new RegExp('data-id="'+root.id+'"[^>]+data-has-children="true"'));
+ assert.match(tree,new RegExp('data-id="'+child.id+'"[^>]+data-has-children="false"[^>]+aria-current="page"'));
+ assert.doesNotMatch(tree,/Глубокий проект|Этап/);
+ const childPage=scopeHTML(s,{page:'projects',entityId:child.id});
+ assert.match(childPage,new RegExp('data-action="new-project" data-parent="'+child.id+'"'));
+ assert.match(childPage,new RegExp('data-action="open-project" data-id="'+grand.id+'"'));
+ assert.doesNotMatch(childPage,/Этап/);
+ const deepest=scopeHTML(s,{page:'projects',entityId:leaf.id});
+ assert.match(deepest,/Кухня.*Гарнитур.*Глубокий проект/);
+ const other=saveProject(s,{name:'Другой',areaId:area.id}),target=saveProject(s,{name:'Цель',parentId:other.id});
+ const form=entityForm(s,'project',child);
+ assert.doesNotMatch(form,new RegExp('<option value="'+grand.id+'"'));
+ assert.match(form,new RegExp('<option value="'+target.id+'"[^>]*>Другой › Цель'));
+ assert.match(projectOptions(s,''),/Кухня › Гарнитур › Глубокий проект › Этап/);
+});
+test('grandchildren inherit archive and completion and are included in branch deletion',()=>{
+ const {s,root,child,two,area}=workspace(),grand=saveProject(s,{name:'Глубокий проект',parentId:child.id});
+ attachTask(s,two,grand.id);
+ setProjectCompleted(s,root.id,true,'2026-10-30');
+ assert.equal(isProjectCompleted(s,grand),true);
+ assert.throws(()=>setProjectCompleted(s,grand.id,false,'2026-10-30'),/родительский/);
+ setProjectCompleted(s,root.id,false,'2026-10-30');
+ setProjectArchived(s,root.id,true);
+ assert.equal(isProjectArchived(s,grand),true);assert.equal(isTaskActive(s,two),false);
+ assert.match(scopeHTML(s,{page:'projects',entityId:grand.id}),new RegExp('data-action="restore-project" data-id="'+root.id+'"'));
+ deleteProject(s,root.id);
+ assert.equal(s.projects.length,0);assert.equal(two.projectId,null);assert.equal(two.areaId,area.id);
 });
 test('archiving a hierarchy removes draft work but preserves tasks, statuses and frozen history',()=>{
  const {s,root,child,one,two}=workspace(),week=period('week','2026-10-30'),year=period('year','2026-10-30'),day=period('day','2026-10-30');

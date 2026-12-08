@@ -16,11 +16,19 @@ test('areas contain root projects, inherited subprojects and independent tasks',
  assert.equal(projectTasks(s,root.id).length,2);assert.equal(projectTasks(s,child.id).length,1);assert.equal(areaTasks(s,area.id).length,3);assert.equal(s.tasks[2].projectId,null);
  assert.equal(taskArea(s,s.tasks[1]),area.id);assert.deepEqual(validateBackup(s),s);
 });
-test('third project level, self-parenting and cycles are rejected without changing the tree',()=>{
- const s=empty(),root=saveProject(s,{name:'Root'}),child=saveProject(s,{name:'Child',parentId:root.id});const before=clone(s.projects);
- assert.throws(()=>saveProject(s,{name:'Grandchild',parentId:child.id}),/два уровня/);
- assert.throws(()=>saveProject(s,{...root,parentId:child.id}),/два уровня/);
- assert.throws(()=>saveProject(s,{...root,parentId:root.id}),/два уровня/);assert.deepEqual(s.projects,before);
+test('deep project branches inherit root area and reject cycles or missing parents',()=>{
+ const s=empty(),area=saveArea(s,{name:'Work'}),root=saveProject(s,{name:'Root',areaId:area.id});
+ const child=saveProject(s,{name:'Child',parentId:root.id}),grand=saveProject(s,{name:'Grandchild',parentId:child.id}),leaf=saveProject(s,{name:'Leaf',parentId:grand.id});
+ const item=attachTask(s,task(s),leaf.id);
+ const before=clone(s.projects);
+ assert.equal(item.areaId,area.id);assert.equal(projectTasks(s,root.id)[0].id,item.id);
+ assert.throws(()=>saveProject(s,{...root,parentId:leaf.id}),/свой подпроект/);
+ assert.throws(()=>saveProject(s,{...root,parentId:root.id}),/вложен в себя/);
+ assert.throws(()=>saveProject(s,{name:'Missing',parentId:'missing'}),/не найден/);
+ assert.deepEqual(s.projects,before);
+ assert.deepEqual(validateBackup(s),s);
+ const bad=clone(s);bad.projects.find(p=>p.id===root.id).parentId=leaf.id;
+ assert.throws(()=>validateBackup(bad),/вложен в себя/);
 });
 test('moving and renaming a root project propagates links but preserves snapshots',()=>{
  const s=empty(),a=saveArea(s,{name:'A'}),b=saveArea(s,{name:'B'}),root=saveProject(s,{name:'Root',areaId:a.id}),child=saveProject(s,{name:'Child',parentId:root.id}),t=attachTask(s,task(s),child.id),p=period('week','2026-10-29');

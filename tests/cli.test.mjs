@@ -179,6 +179,17 @@ test('creation tools share native MCP validation and suggest-on is not a due dat
  f.ok('idea','capture','Идея','--project-id',child.id);
  assert.equal(f.ok('idea','list','--limit','1').items[0].projectId,child.id);
 });
+test('CLI can create and reload a deeper project tree without losing the inherited zone',t=>{
+ const {ok}=fixture(t);
+ const area=ok('area','create','Work').id;
+ const root=ok('project','create','Root','--area-id',area).id;
+ const child=ok('project','create','Child','--parent-project-id',root).id;
+ const grandchild=ok('project','create','Grandchild','--parent-project-id',child).id;
+ const item=ok('task','create','Action','--project-id',grandchild);
+ assert.equal(ok('get','project',grandchild).parentProjectId,child);
+ assert.equal(ok('get','project',grandchild).areaId,area);
+ assert.equal(ok('get','task',item.id).areaId,area);
+});
 test('an existing writer lock fails closed and the operator can inspect an incomplete lock',t=>{
  const f=fixture(t);
  const state=path.join(f.privateState,digest(fs.realpathSync(f.vault)));

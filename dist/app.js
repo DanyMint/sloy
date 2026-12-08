@@ -39,7 +39,7 @@ import {periodReview,periodReviewHTML} from './period-review.js';
 import {focusPlannerHTML,quarterTransferFocusId,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
 import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
-import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderedTaskIds,reorderTaskList} from './domain.js';
+import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,projectBranchIds,projectAncestors,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderedTaskIds,reorderTaskList} from './domain.js';
 import {entityForm,taskForm,subtasksHTML} from './pages.js';
 import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,validateBackup,seedState} from './model.js';
 const $=s=>document.querySelector(s);
@@ -185,15 +185,15 @@ function showEntity(kind,id='',defaults={}){
  if(defaults.ideaId)$('#entity-form').dataset.ideaId=defaults.ideaId;
  if(defaults.explorer){
   const form=$('#entity-form'),input=$('#entity-name'),note=document.createElement('p');
-  form.dataset.vimProjectPath='';input.maxLength=201;
+  form.dataset.vimProjectPath='';input.removeAttribute('maxlength');
   note.className='form-note';note.setAttribute('aria-live','polite');input.after(note);
   const update=()=>{
-   note.textContent='Введите название или путь Проект/Подпроект.';
+   note.textContent='Введите название или путь через /, например Проект/Подпроект/Этап.';
    if(!input.value.includes('/'))return;
    try{
     const path=projectPathDraft(state,parseProjectPlanTitle(input.value).name,entityFormArea());
-    note.textContent=path.parent?'Создать «'+path.childName+'» в проекте «'+path.parent.name+'».':
-     'Будут созданы проект «'+path.parentName+'» и подпроект «'+path.childName+'».';
+    const pathNames=[...path.missingParents,path.childName].join(' › ');
+    note.textContent=path.parent?'Создать '+pathNames+' в проекте «'+path.parent.name+'».':'Будут созданы: '+pathNames+'.';
    }catch(error){note.textContent=error.message;}
   };
   form.addEventListener('input',update);form.addEventListener('change',update);update();
@@ -211,8 +211,9 @@ function saveEntity(event){
   if(projectPlan)fields.name=projectPlan.name;
   if(form.hasAttribute('data-vim-project-path')&&fields.name.includes('/')){
    const path=projectPathDraft(candidate,fields.name,fields.areaId);
-   const parent=path.parent||saveProject(candidate,{name:path.parentName,areaId:fields.areaId});
-   fields.name=path.childName;fields.parentId=parent.id;
+   let parent=path.parent;
+   for(const name of path.missingParents)parent=saveProject(candidate,{name,areaId:fields.areaId,parentId:parent?.id});
+   fields.name=path.childName;fields.parentId=parent?.id||null;
   }
   const entity=isProject?saveProject(candidate,fields):saveArea(candidate,fields);
   if(projectPlan?.horizons.length){
@@ -223,10 +224,11 @@ function saveEntity(event){
   if(!commitTaskChange(candidate))return;
   if(form.hasAttribute('data-vim-project-path')){
    const saved=vimTreeModalOrigin;
-   if(entity.parentId)treeExpanded['project:'+entity.parentId]=true;
+   const ancestors=projectAncestors(state,entity).reverse();
+   if(ancestors[0])treeExpanded['project:'+ancestors[0].id]=true;
    if(entity.areaId)treeExpanded['area:'+entity.areaId]=true;
    else treeExpanded['area:__inbox']=true;
-   if(saved)vimTreeModalOrigin={...saved,key:'project:'+entity.id};
+   if(saved)vimTreeModalOrigin={...saved,key:'project:'+(ancestors.length>1?ancestors[1].id:entity.id)};
   }
   closeModal();render();toast('Сохранено: '+entity.name);
  }catch(error){$('#entity-error').textContent=error.message;}
@@ -263,7 +265,7 @@ function handleIdeaAction(action,id){
   const areaId=project?projectArea(state,project):state.areas.find(area=>area.id===idea.areaId)?.id;
   const defaults={ideaId:id,description:idea.description.slice(0,3000),areaId};
   if(action==='idea-to-task')showTask(null,{...defaults,title:idea.title,projectId:project?.id});
-  else if(action==='idea-to-project')showEntity('project','',{...defaults,name:idea.title,parentId:project&&!project.parentId?project.id:null});
+  else if(action==='idea-to-project')showEntity('project','',{...defaults,name:idea.title,parentId:project?.id||null});
  }
 }
 function submitIdea(event){
@@ -281,8 +283,8 @@ function submitIdea(event){
 }
 function confirmProjectAction(id,remove=false){
  const project=state.projects.find(p=>p.id===id);if(!project)return;
- const children=state.projects.filter(p=>p.parentId===id),ids=new Set([id,...children.map(p=>p.id)]),tasks=state.tasks.filter(t=>ids.has(t.projectId)),area=state.areas.find(a=>a.id===projectArea(state,project));
- const description=remove?`Проект${children.length?' и подпроекты ('+children.length+')':''} ${children.length?'будут удалены':'будет удалён'}. Задачи (${tasks.length}) останутся самостоятельными в ${area?'зоне «'+esc(area.name)+'»':'разделе «Inbox»'}. Снимки планов сохранят исходные названия и состав. Восстановить структуру проекта после удаления нельзя.`:`Проект${children.length?' и подпроекты ('+children.length+')':''} ${children.length?'исчезнут':'исчезнет'} из рабочего дерева и новых планов. Задачи (${tasks.length}) и история сохранятся, новые повторения будут приостановлены. Проект можно восстановить из архива.`;
+ const ids=projectBranchIds(state,id),children=ids.size-1,tasks=state.tasks.filter(t=>ids.has(t.projectId)),area=state.areas.find(a=>a.id===projectArea(state,project));
+ const description=remove?`Проект${children?' и подпроекты ('+children+')':''} ${children?'будут удалены':'будет удалён'}. Задачи (${tasks.length}) останутся самостоятельными в ${area?'зоне «'+esc(area.name)+'»':'разделе «Inbox»'}. Снимки планов сохранят исходные названия и состав. Восстановить структуру проекта после удаления нельзя.`:`Проект${children?' и подпроекты ('+children+')':''} ${children?'исчезнут':'исчезнет'} из рабочего дерева и новых планов. Задачи (${tasks.length}) и история сохранятся, новые повторения будут приостановлены. Проект можно восстановить из архива.`;
  openModal(`<h2>${remove?'Удалить':'Архивировать'} проект?</h2><p class="modal-description">${esc(project.name)}</p><div class="hint-box">${description}</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="${remove?'danger-button':'primary-button'}" data-action="confirm-${remove?'delete':'archive'}-project" data-id="${esc(id)}">${remove?'Удалить проект':'Архивировать'}</button></div>`);
 }
 const modal=$('#modal');
@@ -1032,7 +1034,8 @@ function dropEntity(entity,kind,id,position){
  saveProject(candidate,{...project,...destination});
  if(!finishTaskMove(candidate,'Проект перемещён'))return;
  treeExpanded['area:'+(destination.areaId||'__inbox')]=true;
- if(destination.parentId)treeExpanded['project:'+destination.parentId]=true;
+ const root=projectAncestors(state,state.projects.find(p=>p.id===entity.id)).at(-1);
+ if(root)treeExpanded['project:'+root.id]=true;
  render();
 }
 function finishTaskMove(candidate,message,{openProjectId,...options}={}){
@@ -1251,9 +1254,8 @@ function addTasksToOpenPlan(p,ids){
 
 function taskMoveOptions(ids){
  const projectPath=project=>{
-  const parent=state.projects.find(item=>item.id===project.parentId);
   const area=state.areas.find(item=>item.id===projectArea(state,project));
-  return [area?.name||'Inbox',parent?.name,project.name].filter(Boolean);
+  return [area?.name||'Inbox',...projectAncestors(state,project).reverse().map(item=>item.name),project.name];
  };
  const branches=taskBranchSelection(state,ids);
  const projects=state.projects.filter(project=>branches.into(scopeDestination('project',project.id)).length)
@@ -1506,7 +1508,8 @@ const vimTree=initVimProjectTree({
   const project=page==='projects'&&state.projects.find(item=>item.id===entityId);
   if(project){
    treeExpanded['area:'+(project.areaId||'__inbox')]=true;
-   if(project.parentId)treeExpanded['project:'+project.parentId]=true;
+   const root=projectAncestors(state,project).at(-1);
+   if(root)treeExpanded['project:'+root.id]=true;
    renderSidebar();
   }
   return $('#sidebar-tree');
@@ -1514,7 +1517,7 @@ const vimTree=initVimProjectTree({
  create:row=>{
   if(window.nativeSloy?.canWrite===false)return false;
   const project=row?.dataset.treeOpen==='project'?state.projects.find(item=>item.id===row.dataset.id):null;
-  const parent=project?.parentId?state.projects.find(item=>item.id===project.parentId):project;
+  const parent=project;
   if(parent&&!isProjectAvailable(state,parent))return false;
   const areaId=parent?.areaId||(row?.dataset.treeOpen==='area'&&row.dataset.id!=='__inbox'?row.dataset.id:null);
   showEntity('project','',{explorer:true,parentId:parent?.id,areaId});

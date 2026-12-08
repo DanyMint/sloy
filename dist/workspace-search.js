@@ -1,4 +1,4 @@
-import {isProjectArchived,isTaskActive} from './domain.js';
+import {isProjectArchived,isTaskActive,projectAncestors} from './domain.js';
 
 export function workspaceSearchResults(state,query){
  const terms=query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -7,7 +7,7 @@ export function workspaceSearchResults(state,query){
  const projectPath=id=>{
   const project=projects.get(id);
   if(!project)return '';
-  return [areas.get(project.areaId),projects.get(project.parentId)?.name,project.name].filter(Boolean).join(' / ');
+  return [areas.get(project.areaId),...projectAncestors(state,project,projects).reverse().map(item=>item.name),project.name].filter(Boolean).join(' / ');
  };
  const entries=[
   ...state.projects.filter(project=>!isProjectArchived(state,project)).map(project=>({kind:'project',id:project.id,label:project.name,path:projectPath(project.id),type:'Проект'})),

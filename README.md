@@ -24,6 +24,8 @@ Sloy connects long-term priorities with everyday work. Organize your areas and p
 
 Light and dark themes, responsive layouts, drag-and-drop planning, and swipe-to-complete on touchscreens.
 
+Run the [headless CLI](docs/CLI.md) with Node.js 24 for vault search and planning without launching the desktop app.
+
 ## Your data, your files
 
 | Version | Storage |

@@ -30,7 +30,8 @@ test('MCP creates zone, project, tasks and schedule with independent opt-in perm
  const area=applyMcpTool(state,'create_area',{title:'QA area'},structure);
  const project=applyMcpTool(state,'create_project',{title:'QA project',areaId:area.id},structure);
  const subproject=applyMcpTool(state,'create_project',{title:'Child project',parentProjectId:project.id},structure);
- assert.equal(subproject.areaId,area.id);
+ const grandchild=applyMcpTool(state,'create_project',{title:'Third level',parentProjectId:subproject.id},structure);
+ assert.equal(grandchild.areaId,area.id);
  assert.throws(()=>applyMcpTool(state,'create_task',{title:'QA task',projectId:project.id},structure),/disabled/);
  const parent=applyMcpTool(state,'create_task',{title:'QA parent',projectId:project.id},task);
  const child=applyMcpTool(state,'create_task',{title:'QA child',parentTaskId:parent.id},task);
@@ -41,6 +42,7 @@ test('MCP creates zone, project, tasks and schedule with independent opt-in perm
  const reloaded=decodeVault(encodeVault(state,base).writes).state;
  assert.equal(reloaded.areas.find(a=>a.id===area.id).name,'QA area');
  assert.equal(reloaded.projects.find(p=>p.id===subproject.id).parentId,project.id);
+ assert.equal(reloaded.projects.find(p=>p.id===grandchild.id).parentId,subproject.id);
  assert.equal(reloaded.tasks.find(t=>t.id===child.id).parentTaskId,parent.id);
  assert.equal(reloaded.tasks.find(t=>t.id===monday.id).recurrence,'weekly');
  assert.equal(reloaded.tasks.find(t=>t.id===monday.id).due,'2026-12-07');

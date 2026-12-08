@@ -2,7 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {decodeVault,encodeVault,finalizeKnowledge,emptyState} from '../codec.js';
 import {VaultEngine} from '../engine.js';
 import {validateBackup,comparison,freezePlan,period,getPlan} from '../../dist/model.js';
-import {setTaskParent,setTaskStatus,compareTaskListOrder,rememberTaskListOrder,reorderTaskList,reorderAreas} from '../../dist/domain.js';
+import {saveProject,saveArea,setTaskParent,setTaskStatus,compareTaskListOrder,rememberTaskListOrder,reorderTaskList,reorderAreas} from '../../dist/domain.js';
 import {deleteTasks} from '../../dist/task-commands.js';
 const document=(path,text)=>({path,text,hash:'hash-'+path});
 function taskDocument(id,title,parent='',description='',properties=''){
@@ -16,6 +16,24 @@ const fixture=()=>[
 
 const apply=(docs,changes)=>{const map=new Map(docs.map(d=>[d.path,d]));for(const p of changes.deletes)map.delete(p.path);for(const w of changes.writes)map.set(w.path,{...w,hash:'new-'+w.path});return [...map.values()];};
 test('task notes decode ownership; prose and unrelated checkboxes stay outside the task index',()=>{const d=decodeVault(fixture());assert.equal(d.state.tasks.length,1);assert.equal(d.state.projects[1].parentId,'root');assert.equal(d.state.projects[1].areaId,'work');assert.equal(d.state.tasks[0].projectId,'child');});
+test('deep project Markdown links round-trip in reverse order and subtree moves preserve IDs and inherited zone',()=>{
+ const docs=fixture(),base=decodeVault(docs),state=base.state;
+ const third=saveProject(state,{name:'Third',parentId:'child'});
+ const fourth=saveProject(state,{name:'Fourth',parentId:third.id});
+ setTaskParent(state,state.tasks[0],'project',fourth.id);
+ const other=saveArea(state,{name:'Other'}),branch=saveProject(state,{name:'Other root',areaId:other.id});
+ saveProject(state,{...state.projects.find(p=>p.id==='root'),parentId:branch.id});
+ const next=decodeVault(apply(docs,encodeVault(state,base)).reverse());
+ assert.equal(next.state.projects.find(p=>p.id===fourth.id).parentId,third.id);
+ assert.ok(next.state.projects.every(p=>p.areaId===other.id));
+ assert.equal(next.state.tasks[0].projectId,fourth.id);
+ assert.equal(next.state.tasks[0].areaId,other.id);
+ assert.equal(encodeVault(next.state,next).writes.length,0);
+});
+test('cycles in Markdown project parents fail closed',()=>{
+ const docs=fixture().map(note=>note.path==='Projects/Root.md'?{...note,text:note.text.replace('[[Areas/Work]]','[[Projects/Child]]')}:note);
+ assert.throws(()=>decodeVault(docs),/вложен в себя/);
+});
 test('editing a task preserves description, arbitrary Properties, due date and stable identity',()=>{const docs=fixture(),d=decodeVault(docs),s=structuredClone(d.state);s.tasks[0].done=true;s.tasks[0].completedAt='2026-11-01';const c=encodeVault(s,d),next=apply(docs,c),t=decodeVault(next).state.tasks[0];assert.equal(t.id,s.tasks[0].id);assert.equal(t.done,true);const body=next.find(n=>n.path==='Tasks/task-abc123.md').text;assert.match(body,/Свободный текст перед/);assert.match(body,/Свободный текст после/);assert.match(body,/due: 2026-11-01/);assert.match(body,/custom: keep-task/);assert.match(t.description,/Документ.pdf/);assert.match(next.find(n=>n.path==='Areas/Work.md').text,/custom: keep-me/);});
 test('writing twice stabilizes and does not duplicate tasks',()=>{const d=decodeVault(fixture()),s=structuredClone(d.state),first=apply(fixture(),encodeVault(s,d)),next=decodeVault(first);assert.equal(encodeVault(next.state,next).writes.length,0);assert.equal(next.state.tasks.length,1);});
 test('saving refreshes changed files and reuses unmodified YAML without losing external edits',async()=>{

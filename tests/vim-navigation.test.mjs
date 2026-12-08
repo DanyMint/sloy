@@ -263,13 +263,14 @@ test('only opt-in lists have a search and selection status and menu hints use th
 test('a project path resolves an existing root within the selected area',()=>{
  const state=normalizeState({version:1,areas:[{id:'work',name:'Work',description:''}],projects:[],tasks:[],plans:{}});
  const draft=projectPathDraft(state,' Parent / Child ','work');
- assert.deepEqual(draft,{parent:undefined,parentName:'Parent',childName:'Child'});
- const parent=saveProject(state,{name:draft.parentName,areaId:'work'});
+ assert.deepEqual(draft,{parent:null,missingParents:['Parent'],childName:'Child'});
+ const parent=saveProject(state,{name:draft.missingParents[0],areaId:'work'});
  assert.equal(projectPathDraft(state,'parent/Child','work').parent,parent);
  assert.throws(()=>projectPathDraft(state,'parent/Child',null),/другой зоне/);
- saveProject(state,{name:draft.childName,parentId:parent.id});
+ const child=saveProject(state,{name:draft.childName,parentId:parent.id});
  assert.throws(()=>projectPathDraft(state,'Parent/child','work'),/уже существует/);
- assert.throws(()=>projectPathDraft(state,'Parent/Child/Nested','work'),/двух названий/);
+ assert.deepEqual(projectPathDraft(state,'Parent/Child/Nested/Leaf','work'),{parent:child,missingParents:['Nested'],childName:'Leaf'});
+ assert.throws(()=>projectPathDraft(state,'Parent//Leaf','work'),/путь через/);
 });
 
 

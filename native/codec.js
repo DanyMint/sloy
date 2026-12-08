@@ -105,14 +105,15 @@ export function decodeVault(documents,settings={},previousNotes=[]){
   seen.add(note.id);
  }
  const inbox=entities.find(n=>n.kind==='area'&&n.path===inboxPath(cfg));
- const areaOwners=parentIndex(entities.filter(n=>n.kind==='area'));
  const projectOwners=entities.filter(n=>n.kind==='area'||n.kind==='project');
  const projectParents=parentIndex(projectOwners);
  for(const n of entities.filter(n=>n.kind==='area'&&n!==inbox)){const a={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',archived:!!n.meta.archived};if(n.meta.sloy_list_order!=null)a.listOrder=n.meta.sloy_list_order;state.areas.push(a);bindings.set(n.id,{note:n,kind:n.kind});}
- for(const n of entities.filter(n=>n.kind==='project')){const parent=resolveParent(n.meta.parent,projectParents);n.parentId=parent?.kind==='project'?parent.id:null;const area=parent?.kind==='project'?resolveParent(parent.meta.parent,areaOwners):parent;n.areaId=area?.kind==='area'&&area!==inbox?area.id:null;const p={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',parentId:n.parentId,areaId:n.areaId,archived:!!n.meta.archived,completedAt:String(n.meta.completed||'')};state.projects.push(p);if(n.meta.sloy_board)(state.projectBoards??={})[n.id]=copy(n.meta.sloy_board);bindings.set(n.id,{note:n,kind:n.kind});}
+ for(const n of entities.filter(n=>n.kind==='project')){const parent=resolveParent(n.meta.parent,projectParents);n.parentId=parent?.kind==='project'?parent.id:null;n.areaId=parent?.kind==='area'&&parent!==inbox?parent.id:null;const p={id:n.id,name:n.name,description:String(n.meta.description||''),icon:n.meta.icon||'',parentId:n.parentId,areaId:n.areaId,archived:!!n.meta.archived,completedAt:String(n.meta.completed||'')};state.projects.push(p);if(n.meta.sloy_board)(state.projectBoards??={})[n.id]=copy(n.meta.sloy_board);bindings.set(n.id,{note:n,kind:n.kind});}
  for(const n of entities.filter(n=>n.kind==='habit')){state.habits.push({id:n.id,name:n.name,unit:String(n.meta.unit||''),step:Number(n.meta.step??1),target:Number(n.meta.target??1),createdOn:String(n.meta.created||'2000-01-01'),archivedOn:n.meta.archivedOn||null,icon:n.meta.icon||''});bindings.set(n.id,{note:n,kind:n.kind});}
  const owners=parentIndex(projectOwners.concat(taskNotes));
- const projectAreas=new Map(state.projects.map(project=>[project.id,projectArea(state,project)]));
+ const projectIndex=new Map(state.projects.map(project=>[project.id,project]));
+ const projectAreas=new Map(state.projects.map(project=>[project.id,projectArea(state,project,projectIndex)]));
+ for(const project of state.projects)project.areaId=projectAreas.get(project.id);
  const taskIndex=new Map();
  for(const note of taskNotes){
   const parsed=readTask(note),{task}=parsed;

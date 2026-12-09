@@ -21,7 +21,7 @@ test('the planning settings retain only estimate controls, with no weekly view s
 test('weekly sources render project groups without modifying a fixed plan',()=>{
  const s=fixture(),week=period('week',day),task=s.tasks[6];addJournalTask(s,week,task.id);freezeJournal(s,week);const before=clone(s),context=weeklyPlanningContext(s,day,{selected:[task.id]});
  const html=weeklySourcesHTML(context,taskMarkup(s,[task.id],true));
- for(const t of s.tasks)assert.ok(html.includes(t.title));
+ for(const t of s.tasks)assert.equal(html.includes(t.title),!t.done);
  assert.match(html,/data-collapse-key="week-focus:/);assert.match(html,/data-collapse-key="week-outside:/);
  assert.doesNotMatch(html,/weekly-source-tabs|weekly-flat-list|data-action="select-task"|draggable="true"/);
  assert.deepEqual(s,before);assert.deepEqual(validateBackup(clone(s)),s);
@@ -42,7 +42,7 @@ test('planning sources use arrows instead of completion controls',()=>{
 
 test('search and status filters apply both to project groups and tasks outside the focus',()=>{
  const s=fixture(),c=weeklyPlanningContext(s,day);
- for(const t of s.tasks){assert.equal(c.groups.some(g=>g.tasks.includes(t)),t.projectId===s.projects[0].id);assert.equal(c.outside.includes(t),t.projectId!==s.projects[0].id);}
+ for(const t of s.tasks){assert.equal(c.groups.some(g=>g.tasks.includes(t)),!t.done&&t.projectId===s.projects[0].id);assert.equal(c.outside.includes(t),!t.done&&t.projectId!==s.projects[0].id);}
  const filtered=weeklyPlanningContext(s,day,{search:'импорт',filter:'open'}),html=weeklySourcesHTML(filtered,taskMarkup(s));
  assert.ok(html.includes(s.tasks[6].title));assert.ok(!html.includes(s.tasks[0].title));assert.ok(!html.includes(s.tasks[2].title));
 });
@@ -51,7 +51,7 @@ test('a draft quarter offers no focused tasks but allows outside work',()=>{
  const html=weeklySourcesHTML(context,taskMarkup(s));
  assert.match(html,/Сначала составьте и зафиксируйте/);
  assert.doesNotMatch(html,/data-collapse-key="week-focus:/);
- for(const t of s.tasks)assert.ok(html.includes(t.title));
+ for(const t of s.tasks)assert.equal(html.includes(t.title),!t.done);
 });
 test('compact projects have one creation entry point, accessible context menu and safe empty state',()=>{
  const s=fixture(),empty=saveProject(s,{name:'<b>Пустой</b>',parentId:s.projects[0].id});journalPlan(s,period('quarter',day)).snapshot.focusProjects.push({...empty,areaName:'Работа'});
@@ -74,7 +74,7 @@ test('weekly rows share task controls and keep the plan action separate',()=>{
 
 test('weekly sources apply project list order within each project',()=>{
  const s=fixture(),[first,other,second]=s.tasks;
- Object.assign(first,{listOrder:1});
+ Object.assign(first,{listOrder:1,done:false});
  Object.assign(second,{projectId:first.projectId,listOrder:0});
  Object.assign(other,{projectId:s.projects[1].id,listOrder:0});
  const html=weeklyTaskListHTML(s,[first,other,second]);
@@ -97,7 +97,7 @@ test('weekly source lists and filters exclude all recurring tasks without rewrit
  const c=weeklyPlanningContext(s,day,{search:'Повтор',filter:'open'});
  assert.equal(c.groups.flatMap(g=>g.tasks).length,0);
  assert.deepEqual(c.outside,[]);
- assert.equal(c.total,s.tasks.filter(t=>t.recurrence==='none').length);
+ assert.equal(c.total,s.tasks.filter(t=>!t.done&&t.recurrence==='none').length);
  assert.deepEqual(s.plans[week.key].selected,[]);
  // Previously planned repeats may still be removed without rewriting history.
  s.plans[week.key].selected.push(repeats[0].id);
@@ -113,7 +113,7 @@ test('weekly source lists and filters exclude all recurring tasks without rewrit
 });
 
 test('weekly drafting moves selected tasks out of project groups and restores them on removal',()=>{
- const s=fixture(),week=period('week',day),task=s.tasks[0],outside=s.tasks.find(t=>t.projectId!==task.projectId);
+ const s=fixture(),week=period('week',day),task=s.tasks.find(t=>!t.done&&t.projectId===s.projects[0].id),outside=s.tasks.find(t=>!t.done&&t.projectId!==task.projectId);
  for(const t of [task,outside])assert.equal(addJournalTask(s,week,t.id),true);
  const draft=weeklyPlanningContext(s,day);
  assert.ok(!draft.groups.flatMap(g=>g.tasks).some(t=>t.id===task.id));

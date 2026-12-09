@@ -3,6 +3,7 @@ import {focusParentIds} from './task-hierarchy.js';
 import {taskListHTML,tasksInScopeOrder} from './task-rows.js';
 import {journalPlan} from './journal.js';
 import {isTaskActive,isRecurringTask,isProjectAvailable,isProjectCompleted,projectArea} from './domain.js';
+import {planningSourceMatcher} from './planning-sources.js';
 import {entityIcon} from './entity-icons.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -12,8 +13,8 @@ export function weeklyPlanningContext(state,day,{search='',filter='all',selected
  const quarter=period('quarter',day),week=period('week',day),plan=state.plans[quarter.key]?journalPlan(state,quarter):null;
  const weekPlan=state.plans[week.key],weekFrozen=!!weekPlan?.snapshot;
  const fixed=!!plan?.snapshot&&Array.isArray(plan.snapshot.focusProjects),projects=fixed?plan.snapshot.focusProjects:[],focusIds=new Set(projects.map(p=>p.id)),ids=new Set(selected??(weekFrozen?weekPlan.snapshot.items.map(t=>t.id):weekPlan?.selected)),q=search.trim().toLocaleLowerCase();
- const matches=(t,context='')=>(!q||(t.title+' '+t.project+' '+context).toLocaleLowerCase().includes(q))&&(filter==='all'||filter==='open'&&!t.done&&!t.cancelled||filter==='done'&&t.done||filter==='cancelled'&&t.cancelled||filter==='selected'&&ids.has(t.id));
- const candidates=state.tasks.filter(t=>isTaskActive(state,t)&&!t.someday&&!isRecurringTask(t));
+ const matches=planningSourceMatcher({search,filter,selected:ids});
+ const candidates=state.tasks.filter(t=>!t.done&&isTaskActive(state,t)&&!t.someday&&!isRecurringTask(t));
  const blocked=focusParentIds(state.tasks,ids);
  const pool=weekFrozen?candidates:candidates.filter(t=>!ids.has(t.id)&&!blocked.has(t.id));
  const groups=projects.map(saved=>{
@@ -31,7 +32,7 @@ function planTransferButton(id,taskTitle,label,icon,selected,action='select-task
  return `<button type="button" class="select-task plan-transfer${selected?' selected':''}" data-action="${action}" data-id="${esc(id)}" aria-label="${label}: ${esc(taskTitle)}"${toggle} title="${label}">${icon}</button>`;
 }
 export function planSourceButton(task,target,{selected=false}={}){
- if(task.cancelled||task.skipped||target==='week'&&isRecurringTask(task))return '';
+ if(task.done||task.cancelled||task.skipped||target==='week'&&isRecurringTask(task))return '';
  const title=selected?'Убрать из плана недели':target==='day'?'В план дня':'В план недели';
  return planTransferButton(task.id,task.title,title,selected?'✓':addToPlanIcon,selected);
 }
@@ -50,7 +51,7 @@ export function planRemoveButton(task){
 }
 
 export function weeklyTaskListHTML(state,tasks,{selected=new Set(),frozen=false,estimate=task=>task.estimate,interaction}={}){
- return taskListHTML(state,tasksInScopeOrder(tasks),interaction,t=>{
+ return taskListHTML(state,tasksInScopeOrder(tasks.filter(task=>!task.done)),interaction,t=>{
   const chosen=selected.has(t.id);
   const action=frozen?(chosen?'<span class="selected-indicator">в плане</span>':''):planSourceButton(t,'week',{selected:chosen});
   return {estimate:estimate(t),action,planningOnly:true};

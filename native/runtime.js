@@ -4,12 +4,13 @@ import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
 import {connectCandidateVault} from './vault-connection.js';
 import {vaultProgressHTML,paintVaultProgress} from './vault-progress-ui.js';
+import {showVaultSetup} from './vault-setup.js';
 import {defaults} from './codec.js';
 import {knowledgeSettingsHTML,updateKnowledgeMode,knowledgeRulesFromForm,knowledgeStatisticsHTML} from './knowledge-ui.js';
 import {registerWindowClose} from './window-close.js';
 import {updateWorkspaceAvailability} from './workspace-availability.js';
 const invoke=(name,args={},options)=>window.__TAURI__.core.invoke(name,args,options),$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let selectedVault=null,lastSyncAt=null,syncStatus='',settingsTab='general',settings,binding,engine,busy=false,connected=false,status='Настройте хранилище',lastContext,lastReport,synced=false;
+let lastSyncAt=null,syncStatus='',settingsTab='general',settings,binding,engine,busy=false,connected=false,status='Настройте хранилище',lastContext,lastReport,synced=false;
 const date=()=>new Intl.DateTimeFormat('en-CA',{timeZone:settings?.folders.timezone||'Asia/Aqtobe',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 let vaultIndexState=null,vaultIndexResuming=false,vaultPickerOpen=false;
 const workspaceStatus=()=>({busy,connected,indexing:!!vaultIndexState});
@@ -100,7 +101,7 @@ async function tickMcp(){
  finally{mcpTickRunning=false;}
 }
 function paintVaultIndex(){
- const slot=$('#native-vault-setup[open]')?'setup':
+ const slot=$('#vault-layout-setup[open]')?'layout':$('#native-vault-setup[open]')?'setup':
   lastContext?.page==='settings'&&!$('#native-settings')?.hidden?'settings':'global';
  paintVaultProgress(document.querySelectorAll('[data-vault-progress]'),slot,vaultIndexState,{connected,resuming:vaultIndexResuming});
 }
@@ -183,15 +184,16 @@ async function recovery(){
 }
 async function check({force=false,rebuild=false,retry=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild,retry});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
 function engineSettings(s){return {...s.folders,vaultPath:s.vaultPath,vaultName:s.vaultPath.split(/[\\/]/).pop()};}
-async function openVault(nextSettings,{force=true,resuming=false}={}){
- if(android&&nextSettings.vaultPath.startsWith('content://')){
+async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}){
+ const resumable=android&&nextSettings.vaultPath.startsWith('content://');
+ if(setup||resumable){
   const previous=engine;
   vaultIndexResuming=resuming;
   try{
    const {candidate,settings:next,report}=await connectCandidateVault(nextSettings,{
     preview:settings=>invoke('vault_preview',{settings}),
-    readStatus:()=>invoke('vault_preview_status'),
-    clear:()=>invoke('vault_preview_clear'),
+    readStatus:resumable?()=>invoke('vault_preview_status'):undefined,
+    clear:resumable?()=>invoke('vault_preview_clear'):undefined,
     prepare:async(report,settings)=>{
      // Let the WebView paint the new stage before decoding a large report.
      await new Promise(resolve=>setTimeout(resolve,0));
@@ -207,7 +209,7 @@ async function openVault(nextSettings,{force=true,resuming=false}={}){
      paintVaultIndex();
     }
    });
-   settings={...next,requiresVaultSetup:true};
+   settings={...next,requiresVaultSetup:android};
    engine=candidate;
    engine.onState=previous.onState;
    engine.onStatus=previous.onStatus;
@@ -237,6 +239,44 @@ async function openVault(nextSettings,{force=true,resuming=false}={}){
  status='Хранилище подключено';
  await configureMcp();
 }
+async function configureSelectedVault(selection){
+ const choice={vaultPath:selection.path,androidTreeUri:selection.androidTreeUri??null};
+ let manifestSaved=false;
+ const changed=await showVaultSetup({
+  inspect:()=>invoke('vault_setup_inspect',choice),
+  apply:async({folders,mode})=>{
+   // Explicitly confirmed layout writes precede indexing. A restored SAF
+   // checkpoint can then resume unchanged without creating a second manifest.
+   const applyMode=manifestSaved?'local':mode;
+   await invoke('vault_setup_apply',{...choice,folders,mode:applyMode});
+   manifestSaved||=applyMode!=='local';
+   try{await openVault({...settings,...choice,folders},{setup:true});}
+   catch(error){
+    if(!manifestSaved)throw error;
+    throw new Error('Файл sloy.json уже сохранён. При повторе правки применятся только на этом устройстве. '+String(error.message||error),{cause:error});
+   }
+  }
+ });
+ if(changed){
+  synced=false;syncStatus='';lastSyncAt=null;
+  const content=$('#native-settings');
+  if(content){content.innerHTML=fields();updateSyncSettings($('#native-sync-form'));}
+ }
+ return changed;
+}
+async function browseVault(){
+ if(busy)return;
+ busy=true;paint();
+ try{
+  saveDayEdits();
+  await engine.flush();
+  const selection=await pickVault('vault_pick');
+  if(selection)await configureSelectedVault(selection);
+ }catch(error){
+  const message=$('[data-native-vault-status]');
+  if(message)message.textContent=String(error.message||error);
+ }finally{busy=false;saveDayEdits();decorate();}
+}
 async function saveSettingsForm(form){
  if(busy)return;
  const vault=form.id==='native-vault-form';
@@ -254,12 +294,13 @@ async function saveSettingsForm(form){
    new Intl.DateTimeFormat('en',{timeZone:folders.timezone}).format(new Date());
    const vaultPath=String(v.get('vaultPath')).trim();
    keepsPrevious=android&&vaultPath.startsWith('content://')&&connected;
-   const androidTreeUri=selectedVault?.path===vaultPath?selectedVault.androidTreeUri??null:vaultPath===settings.vaultPath?settings.androidTreeUri:null;
-   if(android&&vaultPath.startsWith('content://'))message.textContent='';
+   if(vaultPath!==settings.vaultPath){
+    if(!await configureSelectedVault({path:vaultPath}))message.textContent='';
+    return;
+   }
+   const androidTreeUri=settings.androidTreeUri;
    await openVault({...settings,vaultPath,androidTreeUri,folders},{force:false});
-   const input=$('#native-vault');if(input)input.value=settings.vaultPath;
    synced=false;syncStatus='';lastSyncAt=null;
-   selectedVault=null;
    message.textContent='Хранилище подключено';
   }else{
    const inputs=form.elements;
@@ -304,11 +345,12 @@ async function selectStartupVault(pending){
    buttons.forEach(control=>control.disabled=true);
    message.textContent=resume?'':android&&button.dataset.vaultChoice==='other'?'Выберите папку в системном окне…':'Подключение хранилища…';
    try{
-    const selection=resume?null:await pickVault(button.dataset.vaultChoice==='default'?'vault_default':'vault_pick');
-    if(!resume&&!selection){message.textContent='';return;}
-    const next=resume||{...settings,vaultPath:selection.path,androidTreeUri:selection.androidTreeUri??null};
-    if(android&&next.vaultPath.startsWith('content://'))message.textContent='';
-    await openVault(next,{resuming:!!resume});
+    if(resume){
+     await openVault(resume,{resuming:true});
+    }else{
+     const selection=await pickVault(button.dataset.vaultChoice==='default'?'vault_default':'vault_pick');
+     if(!selection||!await configureSelectedVault(selection)){message.textContent='';return;}
+    }
     dialog.close();
     resolve();
    }catch(error){message.textContent=String(error.message||error);}
@@ -346,7 +388,7 @@ document.addEventListener('click',event=>{
  if(event.target.closest('[data-native-sync-now]')&&settings.syncthing.enabled)check({force:true});
 });
 function dirtyModal(){const modal=$('#modal');if(!modal.open)return false;const form=modal.querySelector('form');if(!form)return true;if(!form.reportValidity())return true;form.requestSubmit();return modal.open;}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-native-sync],[data-native-browse],[data-native-rebuild],[data-native-recovery],[data-native-retry],[data-native-reload]');if(b){e.preventDefault();e.stopImmediatePropagation();(async()=>{if(b.hasAttribute('data-native-browse')){const path=await pickVault('vault_pick');if(path){$('#native-vault').value=path.path;selectedVault=path;}}else if(b.hasAttribute('data-native-recovery'))await recovery();else if(b.hasAttribute('data-native-reload')){engine.discardPending();$('#modal').close();await check();}else if(b.hasAttribute('data-native-retry')){$('#modal').close();await check({force:true,retry:true});}else if(!dirtyModal())await check({force:true,rebuild:b.hasAttribute('data-native-rebuild')});})().catch(error=>binding?.toast(String(error)));return;}const link=e.target.closest('a[href^="obsidian:"]');if(link){e.preventDefault();e.stopImmediatePropagation();engine.flush().then(()=>invoke('open_obsidian',{url:link.href})).catch(e=>binding?.toast(String(e)));return;}if(!connected&&e.target.closest('[data-action="new-task"],[data-action="new-project"],[data-action="new-area"],[data-action="new-habit"],.tree-create')){e.preventDefault();e.stopImmediatePropagation();binding?.toast('Сначала подключите хранилище в настройках');}},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-native-sync],[data-native-browse],[data-native-rebuild],[data-native-recovery],[data-native-retry],[data-native-reload]');if(b){e.preventDefault();e.stopImmediatePropagation();(async()=>{if(b.hasAttribute('data-native-browse')){await browseVault();}else if(b.hasAttribute('data-native-recovery'))await recovery();else if(b.hasAttribute('data-native-reload')){engine.discardPending();$('#modal').close();await check();}else if(b.hasAttribute('data-native-retry')){$('#modal').close();await check({force:true,retry:true});}else if(!dirtyModal())await check({force:true,rebuild:b.hasAttribute('data-native-rebuild')});})().catch(error=>binding?.toast(String(error)));return;}const link=e.target.closest('a[href^="obsidian:"]');if(link){e.preventDefault();e.stopImmediatePropagation();engine.flush().then(()=>invoke('open_obsidian',{url:link.href})).catch(e=>binding?.toast(String(e)));return;}if(!connected&&e.target.closest('[data-action="new-task"],[data-action="new-project"],[data-action="new-area"],[data-action="new-habit"],.tree-create')){e.preventDefault();e.stopImmediatePropagation();binding?.toast('Сначала подключите хранилище в настройках');}},true);
 const vaultWriteActions=new Set(['new-task','new-subtask','edit-task','select-task','toggle-done','edit-project','activate-task','edit-repeat','clear-wellbeing']);
 const vaultDialogActions=new Set(['confirm-freeze','confirm-unfreeze','today-new-task','today-pick']);
 document.addEventListener('click',event=>{
@@ -399,14 +441,14 @@ window.addEventListener('blur',()=>{pointerEditing=false;});
 document.addEventListener('focusout',event=>{if(event.target.matches('#reflection')||event.target.closest('#sleep-editor'))scheduleViewRefresh();});
 document.addEventListener('click',event=>{if(event.target.closest('[data-sleep-save],[data-sleep-cancel],[data-sleep-clear]'))scheduleViewRefresh();});
 if(desktopMcp){await configureMcp();setInterval(tickMcp,400);}
-function checkWhenIdle({afterFocus=false}={}){
- if(vaultPickerOpen||afterFocus&&selectedVault&&lastContext?.page==='settings'&&$('#native-vault')?.value===selectedVault.path)return;
+function checkWhenIdle(){
+ if(vaultPickerOpen)return;
  if(connected&&!document.hidden&&!editingDayField()&&!$('#modal').open&&!document.activeElement?.matches('input,textarea,select'))check();
 }
-window.addEventListener('focus',()=>checkWhenIdle({afterFocus:true}));
+window.addEventListener('focus',()=>checkWhenIdle());
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)engine.flush().catch(()=>{});
- else checkWhenIdle({afterFocus:true});
+ else checkWhenIdle();
 });
 setInterval(checkWhenIdle,60000);
 if(window.__TAURI__.window){try{await registerWindowClose(window.__TAURI__.window.getCurrentWindow(),{dirtyModal,flush:()=>engine.flush(),toast:message=>binding?.toast(message)});}catch{}}

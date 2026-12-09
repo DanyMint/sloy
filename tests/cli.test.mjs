@@ -202,3 +202,64 @@ test('an existing writer lock fails closed and the operator can inspect an incom
  fs.unlinkSync(lock);
  assert.ok(f.ok('idea','capture','allowed').id);
 });
+
+test('sleep reads a missing day without materializing vault or recovery files and records both local times',t=>{
+ const f=fixture(t);
+ assert.deepEqual(f.ok('sleep','show','--date',B),{date:B,bedDate:null,bedTime:null,wakeTime:null,durationMinutes:null});
+ assert.deepEqual(fs.readdirSync(f.vault),[]);
+ assert.equal(fs.existsSync(f.privateState),false);
+ const set=f.ok('sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15');
+ assert.deepEqual(set,{date:B,bedDate:A,bedTime:'23:30',wakeTime:'07:15',durationMinutes:465,alreadyApplied:false});
+ const {alreadyApplied:_,...record}=set;
+ assert.deepEqual(f.ok('sleep','show','--date',B),record);
+ assert.equal(f.ok('sleep','show','--date',A).durationMinutes,null);
+ const source=f.ok('plan','show','day',B).source;
+ assert.ok(source.startsWith('Journals/Daily/'));
+ const file=path.join(f.vault,source),before=fs.readFileSync(file,'utf8'),stat=fs.statSync(file);
+ assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15').alreadyApplied,true);
+ assert.equal(fs.readFileSync(file,'utf8'),before);
+ assert.equal(fs.statSync(file).mtimeMs,stat.mtimeMs);
+ assert.equal(f.ok('sleep','set','--date',A,'--bed',A+'T01:25','--wake','09:00').durationMinutes,455);
+});
+
+test('sleep fills an agreeing partial day, protects saved fields, and preserves frozen journal metadata',t=>{
+ const f=fixture(t),{task}=f.seed();
+ f.freeze('week',[task.id]);
+ const frozen=f.freeze('day',[task.id]).snapshot;
+ const source=f.ok('plan','show','day',A).source,file=path.join(f.vault,source);
+ const plain=fs.readFileSync(file,'utf8').replace(/^---\r?\n/,'---\ncustom_field: untouched\nsloy_day:\n  wakeTime: 07:15\n  wellbeing: 8\n  note: Мой дневник\n  extra_field: preserved\n')+'\nМой свободный текст\n';
+ fs.writeFileSync(file,plain);
+ const before=f.ok('sleep','show','--date',A);
+ assert.deepEqual(before,{date:A,bedDate:null,bedTime:null,wakeTime:'07:15',durationMinutes:null});
+ assert.deepEqual(f.run('sleep','set','--date',A,'--bed',A+'T00:10','--wake','07:30').error.existing,before);
+ assert.equal(fs.readFileSync(file,'utf8'),plain);
+ assert.equal(f.ok('sleep','set','--date',A,'--bed',A+'T00:10','--wake','07:15').durationMinutes,425);
+ const saved=f.ok('sleep','show','--date',A);
+ assert.equal(f.run('sleep','set','--date',A,'--bed',A+'T00:15','--wake','07:30').error.code,'SLEEP_EXISTS');
+ assert.deepEqual(f.ok('sleep','show','--date',A),saved);
+ assert.equal(f.ok('sleep','set','--date',A,'--bed',A+'T00:15','--wake','07:30','--replace').durationMinutes,435);
+ const after=fs.readFileSync(file,'utf8'),meta=parseNote({path:source,text:after}).meta;
+ assert.equal(meta.custom_field,'untouched');
+ assert.equal(meta.sloy_day.extra_field,'preserved');
+ assert.equal(meta.sloy_day.wellbeing,8);
+ assert.equal(meta.sloy_day.note,'Мой дневник');
+ assert.match(after,/Мой свободный текст/);
+ assert.deepEqual(meta.sloy_plan.snapshot,frozen);
+ assert.equal(meta.sloy_statistics.sleepMinutes,435);
+});
+
+test('sleep checks CLI syntax and invalid sleep intervals without writing to the vault',t=>{
+ const f=fixture(t);
+ f.bad('USAGE','sleep','show');
+ f.bad('USAGE','sleep','show','--date',B,'--replace');
+ f.bad('USAGE','sleep','set','--date',B,'--wake','08:00');
+ f.bad('INVALID_DATE','sleep','show','--date','2026-02-30');
+ for(const [bed,wake] of [
+  [A+'T25:30','07:00'],[A+'T23:30','7:00'],[A+'T23:30Z','07:00'],[A+'T23:30','07:60'],
+  ['2026-12-07T23:30','00:00'],[B+'T09:00','07:00'],[B+'T09:00','09:00'],
+  [A+'T08:59','09:00'],['2026-02-30T23:30','07:00'],
+ ]) f.bad('INVALID_SLEEP','sleep','set','--date',B,'--bed',bed,'--wake',wake);
+ assert.deepEqual(fs.readdirSync(f.vault),[]);
+ assert.equal(fs.existsSync(f.privateState),false);
+ assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T09:00','--wake','09:00').durationMinutes,1440);
+});

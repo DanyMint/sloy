@@ -6,7 +6,7 @@ import {overdueTasks} from './day-flow.js';
 import {focusParentIds,taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
 import {rescheduledTo} from './planning-history.js';
 import {overdueAddButton,todayTransferButton} from './weekly-planning.js';
-import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder} from './task-rows.js';
+import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder,completedTasksHTML} from './task-rows.js';
 import {kanbanHTML,taskViewToggle} from './kanban.js';
 import {todayEntries,todayCandidateTasks,todayGroups,todayViews,todayView} from './today-worklist.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -42,17 +42,21 @@ export function todayHTML(state,interaction,day=today(),preferences={}){
  const groups=todayGroups(state,entries,view,preferences.order),renderRow=taskRowRenderer(state);
  const actionRows=tasks=>tasks.map(task=>`<div class="flow-task day-picker-task"><div class="flow-task-body"><div class="day-picker-task-title">${esc(task.title)}</div>${task.projectId?`<div class="flow-task-meta"><span>${esc(projectLabel(state,task.projectId))}</span></div>`:''}</div>${todayTransferButton(task)}</div>`).join('');
  const weekSource=`<div class="today-section today-week-source"><details class="flow-section today-tasks" id="today-week-source" data-collapse-key="today:${day}:week-source"><summary>Из плана недели <span class="count">${week.length}</span></summary><div class="flow-section-body">${actionRows(week)||'<p class="flow-empty">Нет доступных задач в плане недели.</p>'}</div></details></div>`;
- const groupHTML=({id,label,entries:group})=>{
+ const complete=({task})=>!!task?.done&&!rescheduledTo(task,day);
+ const rowsHTML=(group,completed=false)=>{
   const live=group.flatMap(({task})=>task&&!rescheduledTo(task,day)?[task]:[]);
   const entryIndex=new Map(group.map(entry=>[entry.id,entry]));
-  const {roots,renderBranch}=taskBranches(state,live,{...interaction,renderRow,options:task=>({hideDue:entryIndex.get(task.id).origin==='schedule'})});
+  const {roots,renderBranch}=taskBranches(state,live,{...interaction,...(completed?{drag:false}:{}),renderRow,options:task=>({hideDue:entryIndex.get(task.id).origin==='schedule'})});
   const rootIds=new Set(roots(live).map(task=>task.id));
-  const rows=group.map(({task,item})=>{
+  return group.map(({task,item})=>{
    const moved=rescheduledTo(task,day);
    if(moved)return `<div class="flow-empty">${esc(item?.title||task.title)} · перенесена на ${fmt(moved)}</div>`;
    if(!task)return `<div class="flow-empty">${esc(item?.title)} · исходная задача отсутствует</div>`;
    return rootIds.has(task.id)?renderBranch(task):'';
   }).join('');
+ };
+ const groupHTML=({id,label,entries:group})=>{
+  const rows=rowsHTML(group.filter(entry=>!complete(entry)));
   const suggestions=id==='schedule'?actionRows(schedule):'';
   if(!rows&&!suggestions)return '';
   const body=`<div class="flow-section-body" data-task-list="today-work" ${id==='manual'?'data-today-manual':''}>${rows}</div>`;
@@ -61,9 +65,14 @@ export function todayHTML(state,interaction,day=today(),preferences={}){
   return `<div class="today-section"><details class="flow-section today-tasks" data-collapse-key="today:${day}:${esc(id)}" open><summary>${esc(label)} <span class="count">${count}</span></summary>${body}${suggestions?`<div class="flow-section-body today-suggestions">${suggestions}</div>`:''}</details></div>`;
  };
  const work=groups.map(groupHTML).join('');
+ const completed=groups.flatMap(({label,entries})=>{
+  const done=entries.filter(complete);
+  return done.length?[`${label?`<h3 class="completed-task-heading">${esc(label)}</h3>`:''}<div data-task-list="today-work">${rowsHTML(done,true)}</div>`]:[];
+ }).join('');
+ const doneWork=completedTasksHTML('today:'+day+':completed',completed,entries.filter(complete).length);
  const scheduledSource=view!=='plan'&&schedule.length?groupHTML({id:'schedule',label:'По расписанию',entries:[]}):'';
  const options=Object.entries(todayViews).map(([value,label])=>`<option value="${value}"${value===view?' selected':''}>${label}</option>`).join('');
- return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">План и итоги дня ↗</button></div>${todayHabitStripHTML(state,day)}<div class="today-list-tools">${fixed?'':'<button type="button" class="text-button today-freeze" data-action="today-freeze">Зафиксировать план</button>'}<button type="button" class="text-button" data-action="today-week" aria-controls="today-week-source" aria-expanded="false">Из недели</button><button type="button" class="text-button" data-action="today-add">+ Добавить</button><select class="field" id="today-grouping" aria-label="Группировка задач">${options}</select></div>${weekSource}${work||'<p class="flow-empty">На сегодня пока нет задач.</p>'}${scheduledSource}`;
+ return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">План и итоги дня ↗</button></div>${todayHabitStripHTML(state,day)}<div class="today-list-tools">${fixed?'':'<button type="button" class="text-button today-freeze" data-action="today-freeze">Зафиксировать план</button>'}<button type="button" class="text-button" data-action="today-week" aria-controls="today-week-source" aria-expanded="false">Из недели</button><button type="button" class="text-button" data-action="today-add">+ Добавить</button><select class="field" id="today-grouping" aria-label="Группировка задач">${options}</select></div>${weekSource}${work||(!doneWork&&!scheduledSource?'<p class="flow-empty">На сегодня пока нет задач.</p>':'')}${scheduledSource}${doneWork}`;
 }
 export function todayPickerHTML(fixed=true){
  return `<div class="day-picker"><h2>${fixed?'Добавить вне плана':'Добавить на сегодня'}</h2><div class="day-picker-controls"><input type="search" class="field" id="day-picker-search" aria-label="Найти задачу" aria-controls="day-picker-results" placeholder="Найти задачу…" autocomplete="off" maxlength="160"><button type="button" class="secondary-button" data-action="today-new-task">+ Новая задача</button></div><div id="day-picker-results" class="day-picker-list" hidden></div><p class="form-note day-picker-empty" role="status"></p></div>`;
@@ -120,7 +129,7 @@ export function scopeHTML(state,{page,entityId,layout='table',desktopTasks=null,
  if(page==='projects'&&entityId==='__archive')return projectArchiveHTML(state);
  const isProject=page==='projects',entity=isProject?state.projects.find(p=>p.id===entityId):state.areas.find(a=>a.id===entityId),inbox=!isProject&&entityId==='__inbox',id=entity?.id||'',name=entity?.name||(inbox?'Inbox':isProject?'Проект':'Зоны ответственности');
  if(!entity&&!inbox)return `<div class="collection-heading"><h1>${esc(name)}</h1><button class="primary-button" data-action="new-${isProject?'project':'area'}">+ Создать</button></div><p class="flow-empty">Выберите ${isProject?'проект':'зону'} в боковой панели.</p>`;
- const archived=isProject&&isProjectArchived(state,entity),closed=isProject&&isProjectCompleted(state,entity),ancestors=isProject?projectAncestors(state,entity):[],archivedParent=ancestors.filter(p=>p.archived).at(-1),closedParent=ancestors.filter(p=>p.completedAt).at(-1),direct=state.tasks.filter(t=>isProject?t.projectId===id:!t.projectId&&(t.areaId||null)===(inbox?null:id)),active=direct.filter(t=>!t.archived).sort(compareTaskListOrder),single=active.filter(t=>!t.someday&&t.recurrence==='none'),recurring=active.filter(t=>!t.someday&&t.recurrence!=='none'&&!t.done&&!t.cancelled),someday=active.filter(t=>t.someday),history=direct.filter(t=>t.recurrence!=='none'&&(t.done||t.cancelled||t.skipped)),projects=state.projects.filter(p=>(isProject?p.parentId===id:!p.parentId&&(p.areaId||null)===(inbox?null:id))&&(archived||!isProjectArchived(state,p))),linkAttrs=isProject?`data-project="${esc(id)}"`:`data-area="${esc(id)}"`;
+ const archived=isProject&&isProjectArchived(state,entity),closed=isProject&&isProjectCompleted(state,entity),ancestors=isProject?projectAncestors(state,entity):[],archivedParent=ancestors.filter(p=>p.archived).at(-1),closedParent=ancestors.filter(p=>p.completedAt).at(-1),direct=state.tasks.filter(t=>isProject?t.projectId===id:!t.projectId&&(t.areaId||null)===(inbox?null:id)),active=direct.filter(t=>!t.archived).sort(compareTaskListOrder),single=active.filter(t=>!t.done&&!t.someday&&t.recurrence==='none'),recurring=active.filter(t=>!t.someday&&t.recurrence!=='none'&&!t.done&&!t.cancelled),someday=active.filter(t=>!t.done&&t.someday),history=direct.filter(t=>!t.done&&t.recurrence!=='none'&&(t.cancelled||t.skipped)),projects=state.projects.filter(p=>(isProject?p.parentId===id:!p.parentId&&(p.areaId||null)===(inbox?null:id))&&(archived||!isProjectArchived(state,p))),linkAttrs=isProject?`data-project="${esc(id)}"`:`data-area="${esc(id)}"`;
  const header=`<div class="scope-heading"><div>${isProject&&entity.parentId?`<div class="scope-path">${ancestors.slice().reverse().map(parent=>`<button type="button" class="text-button" ${attrs('open-project',parent.id)}>${esc(parent.name)}</button>`).join(' › ')}</div>`:''}<h1>${entityIcon(entity,isProject?'project':'area')}${esc(name)}</h1></div><div class="scope-actions">${archived?'<span class="badge">В архиве</span>':closed?`<span class="badge frozen">Завершён</span><button class="secondary-button" ${attrs('reopen-project',closedParent?.id||id)}>${closedParent?'Открыть родительский проект':'Открыть снова'}</button>`:`${isProject?taskViewToggle(layout):''}${isProject?`<button class="text-button" data-action="complete-project" data-id="${esc(id)}">Завершить</button>`:''}${entity?`<button class="secondary-button" data-action="edit-${isProject?'project':'area'}" data-id="${esc(id)}">Изменить</button>`:''}<button class="primary-button" data-action="new-task" ${linkAttrs}>+ Задача</button>`}</div></div>`;
  const childCards=projects.length?projects.map(p=>{
   const childArchived=isProjectArchived(state,p),childClosed=isProjectCompleted(state,p);
@@ -129,16 +138,21 @@ export function scopeHTML(state,{page,entityId,layout='table',desktopTasks=null,
   return `<button class="scope-project" data-action="open-project" data-id="${esc(p.id)}"${draggable?' data-project-drag-target data-drag-entity':''}${acceptsTasks?' data-drop-task-project':''}><span>${entityIcon(p,'project')}${esc(p.name)}${childArchived?' · архив':childClosed?' · завершён':''}</span>${acceptsTasks?'<span class="task-drop-hint" aria-hidden="true">Отпустите, чтобы перенести задачу</span>':''}<span aria-hidden="true">›</span></button>`;
  }).join(''):'<p class="flow-empty">Пока нет проектов.</p>';
  const renderRow=taskRowRenderer(state);
- if(archived)return header+`<p class="project-archive-notice">Проект в архиве. Задачи и снимки планов сохранены; новые повторения приостановлены.</p><div class="archived-project-actions"><button class="primary-button" ${attrs('restore-project',archivedParent?.id||id)}>${archivedParent?'Восстановить родительский проект':'Восстановить проект'}</button><button class="secondary-button" data-action="project-archive">Архив проектов</button><button class="danger-button" ${attrs('delete-project',id)}>Удалить проект</button></div>`+section('archive:'+id+':tasks','Задачи проекта',direct.map(t=>renderRow(t,{readonly:true})).join('')||'<p class="flow-empty">Пока нет задач.</p>',direct.length)+(projects.length?section('archive:'+id+':children','Подпроекты',childCards,projects.length):'');
- if(closed)return header+`<p class="project-archive-notice">Цель завершена вручную. Задачи и планы сохранены; повторения приостановлены.</p>`+section('closed:'+id+':tasks','Задачи проекта',direct.map(t=>renderRow(t,{readonly:true})).join('')||'<p class="flow-empty">Пока нет задач.</p>',direct.length)+(projects.length?section('closed:'+id+':children','Подпроекты',childCards,projects.length):'');
+ const readOnlyCompleted=direct.filter(t=>t.done),readOnlyActive=direct.filter(t=>!t.done);
+ const readonlyTasks=(prefix)=>section(prefix+':'+id+':tasks','Задачи проекта',readOnlyActive.map(t=>renderRow(t,{readonly:true})).join('')||'<p class="flow-empty">Пока нет задач.</p>',readOnlyActive.length)+completedTasksHTML(prefix+':'+id+':completed',readOnlyCompleted.map(t=>renderRow(t,{readonly:true})).join(''),readOnlyCompleted.length);
+ if(archived)return header+`<p class="project-archive-notice">Проект в архиве. Задачи и снимки планов сохранены; новые повторения приостановлены.</p><div class="archived-project-actions"><button class="primary-button" ${attrs('restore-project',archivedParent?.id||id)}>${archivedParent?'Восстановить родительский проект':'Восстановить проект'}</button><button class="secondary-button" data-action="project-archive">Архив проектов</button><button class="danger-button" ${attrs('delete-project',id)}>Удалить проект</button></div>`+readonlyTasks('archive')+(projects.length?section('archive:'+id+':children','Подпроекты',childCards,projects.length):'');
+ if(closed)return header+`<p class="project-archive-notice">Цель завершена вручную. Задачи и планы сохранены; повторения приостановлены.</p>`+readonlyTasks('closed')+(projects.length?section('closed:'+id+':children','Подпроекты',childCards,projects.length):'');
  const visibleTasks=[...single,...recurring,...someday,...history.filter(task=>!task.archived)];
+ const completed=[...active.filter(t=>t.done),...direct.filter(t=>t.done&&t.archived&&t.recurrence!=='none')].sort(compareTaskListOrder);
+ const completedBranches=taskBranches(state,completed,{...desktopTasks,drag:false,vim,renderRow});
+ const doneList=completedTasksHTML(page+':'+id+':completed',completedBranches.roots(completed).map(t=>completedBranches.renderBranch(t)).join(''),completed.length);
  const branches=desktopTasks&&taskBranches(state,visibleTasks,{...desktopTasks,drag,vim,renderRow});
  const roots=branches?branches.roots:tasks=>tasks;
  const listTask=branches?branches.renderBranch:task=>renderRow(task,{menu:true,branch:{drag:false,selected:selection.has(task.id)}});
  const historyTask=branches?branches.renderBranch:task=>renderRow(task,{readonly:true,history:true});
  const tasks=isProject&&layout==='kanban'?kanbanHTML(state,active,id):section(page+':'+id+':single','Самостоятельные задачи',roots(single).map(task=>listTask(task)).join('')||'<p class="flow-empty">Пока нет задач.</p>',roots(single).length,drag?'todo':'')+section(page+':'+id+':repeat','Повторяющиеся задачи',`<button class="text-button section-add-repeat" data-action="new-recurring" ${linkAttrs}>+ Повторяющаяся задача</button>${roots(recurring).map(task=>listTask(task)).join('')||'<p class="flow-empty">Пока нет повторений.</p>'}${roots(history).length?`<details class="repeat-history flow-section" data-collapse-key="repeat-history:${esc(id)}"><summary>История экземпляров · ${roots(history).length}</summary><div class="flow-section-body">${roots(history).map(task=>historyTask(task)).join('')}</div></details>`:''}`,recurring.length);
  const childActions=`<button class="text-button section-add-repeat" data-action="new-project" ${isProject?`data-parent="${esc(id)}"`:inbox?'':`data-area="${esc(id)}"`}>+ ${isProject?'Подпроект':'Проект'}</button>`;
- const list=tasks+(!(isProject&&layout==='kanban')?section(page+':'+id+':someday','Когда-нибудь',roots(someday).map(task=>listTask(task)).join('')||'<p class="flow-empty">Отложенные действия появятся здесь.</p>',roots(someday).length,drag?'someday':''):'');
+ const list=tasks+(!(isProject&&layout==='kanban')?section(page+':'+id+':someday','Когда-нибудь',roots(someday).map(task=>listTask(task)).join('')||'<p class="flow-empty">Отложенные действия появятся здесь.</p>',roots(someday).length,drag?'someday':'')+doneList:'');
  const selectable=drag&&layout!=='kanban'&&active.length;
  const vimList=vim&&layout!=='kanban';
  const tools=vimList?'<div class="vim-list-tools"><span data-vim-count role="status"></span></div>':'';

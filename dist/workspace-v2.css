@@ -274,6 +274,9 @@ details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outlin
 .today-section details.flow-section{margin-bottom:12px}
 .today-section details.flow-section>summary{padding-block:8px}
 .today-manual-section .flow-section-body{padding-inline-start:0}
+.completed-task-heading{font-size:12px;font-weight:500;color:var(--secondary);margin:12px 0 5px}
+.kanban-cards>.completed-tasks{margin:0}
+.kanban-cards>.completed-tasks>.flow-section-body{padding-inline-start:0}
 .today-suggestions .day-picker-task,.today-week-source .day-picker-task{margin-inline:0}
 @media(max-width:680px){
  .today-list-tools{column-gap:9px}

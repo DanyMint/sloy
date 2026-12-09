@@ -11,6 +11,15 @@ const num=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 const attrs=(action,id)=>`data-action="${action}" data-id="${esc(id)}"`;
 const isHistoricalTask=task=>task.skipped||task.recurrence!=='none'&&(task.done||task.cancelled);
 
+export function completedTasksHTML(key,body,count){
+ return count?`<details class="flow-section completed-tasks" data-collapse-key="${esc(key)}"><summary>Выполнено <span class="count">${count}</span></summary><div class="flow-section-body">${body}</div></details>`:'';
+}
+
+export function insideCollapsedCompletedTasks(element){
+ const collapsed=element?.closest('.completed-tasks:not([open])');
+ return !!collapsed&&!collapsed.firstElementChild?.contains(element);
+}
+
 export const taskListScope=task=>JSON.stringify([task.projectId||null,task.projectId?null:task.areaId||null]);
 export function tasksInScopeOrder(tasks){
  const groups=new Map();

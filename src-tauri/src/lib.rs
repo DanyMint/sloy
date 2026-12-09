@@ -134,6 +134,21 @@ async fn vault_setup_inspect(
     .await
     .map_err(error)?
 }
+#[cfg(desktop)]
+#[tauri::command]
+async fn vault_manifest_export(app: tauri::AppHandle, vault_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let _io = n.io.lock().map_err(error)?;
+        let s = n.settings.lock().map_err(error)?.clone();
+        same_vault(&s, &vault_path)?;
+        let fs = setup_files(&app, &s.vault_path, None)?;
+        vault_setup::save_missing_manifest(fs.as_ref(), s.folders)
+    })
+    .await
+    .map_err(error)?
+}
+
 #[tauri::command]
 async fn vault_setup_apply(
     app: tauri::AppHandle,
@@ -582,6 +597,8 @@ pub fn run() {
             vault_preview_clear,
             vault_setup_inspect,
             vault_setup_apply,
+            #[cfg(desktop)]
+            vault_manifest_export,
             vault_commit,
             vault_archive_list,
             vault_archive_read,

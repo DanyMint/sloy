@@ -377,3 +377,71 @@ fn ideas_are_scanned_as_managed_markdown_and_report_deletions() {
     assert_eq!(next.deleted_paths, vec![path]);
     assert!(!dir.path().join(path).exists());
 }
+
+#[test]
+fn a_batch_of_missing_notes_checks_the_provider_listing_once() {
+    use std::cell::Cell;
+    struct CountingFs {
+        inner: DiskFs,
+        listings: Cell<usize>,
+    }
+    impl VaultFs for CountingFs {
+        fn entries(&self) -> Result<Vec<Entry>, String> {
+            self.listings.set(self.listings.get() + 1);
+            self.inner.entries()
+        }
+        fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>, String> {
+            if path == "Journals/Daily/existing.md" {
+                return Err("Permission denied".into());
+            }
+            self.inner.read(path, limit)
+        }
+        fn write(&self, path: &str, data: &[u8]) -> Result<(), String> {
+            self.inner.write(path, data)
+        }
+        fn trash(&self, path: &str) -> Result<(), String> {
+            self.inner.trash(path)
+        }
+    }
+
+    let dir = tempdir().unwrap();
+    let fs = CountingFs {
+        inner: DiskFs::new(dir.path()).unwrap(),
+        listings: Cell::new(0),
+    };
+    let mut batch = Changes {
+        writes: (0..20)
+            .map(|index| Write {
+                path: format!("Journals/Daily/new-{index}.md"),
+                text: "new note".into(),
+                expected_hash: None,
+            })
+            .collect(),
+        deletes: vec![],
+    };
+    fs.inner
+        .write("Journals/Daily/existing.md", b"keep")
+        .unwrap();
+    batch.writes.push(Write {
+        path: "Journals/Daily/existing.md".into(),
+        text: "must not overwrite".into(),
+        expected_hash: None,
+    });
+    assert!(commit(&fs, &batch)
+        .unwrap_err()
+        .contains("Не удалось прочитать"));
+    assert_eq!(fs.listings.get(), 1);
+    assert!(!dir.path().join(&batch.writes[0].path).exists());
+    assert_eq!(
+        fs.inner.read("Journals/Daily/existing.md", None).unwrap(),
+        b"keep"
+    );
+    batch.writes.pop();
+    fs.listings.set(0);
+    commit(&fs, &batch).unwrap();
+    assert_eq!(fs.listings.get(), 1);
+    assert_eq!(
+        fs.inner.read(&batch.writes[19].path, None).unwrap(),
+        b"new note"
+    );
+}

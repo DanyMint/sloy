@@ -75,12 +75,14 @@ impl AndroidVault {
             .map_err(|e| e.to_string())
     }
     fn walk(&self, uri: &FsUri, prefix: &str, out: &mut Vec<Entry>) -> Result<()> {
-        for e in self
-            .app
-            .android_fs()
-            .read_dir(uri)
-            .map_err(|e| e.to_string())?
-        {
+        for e in self.app.android_fs().read_dir(uri).map_err(|e| {
+            let folder = if prefix.is_empty() {
+                "корень"
+            } else {
+                prefix
+            };
+            format!("Не удалось открыть каталог ({folder}): {e}")
+        })? {
             if e.name().starts_with('.') {
                 continue;
             }
@@ -118,12 +120,14 @@ impl VaultFs for AndroidVault {
         Ok(out)
     }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>> {
-        let uri = self.resolve(path)?;
+        let uri = self
+            .resolve(path)
+            .map_err(|e| format!("Не удалось найти заметку {path}: {e}"))?;
         let file = self
             .app
             .android_fs()
             .open_file_readable(&uri)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("Не удалось открыть заметку {path}: {e}"))?;
         let mut b = vec![];
         file.take(limit.unwrap_or(32 * 1024 * 1024) as u64)
             .read_to_end(&mut b)

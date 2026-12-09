@@ -27,6 +27,7 @@ struct Settings {
 struct Native {
     settings: Mutex<Settings>,
     io: Mutex<()>,
+    preview: Mutex<()>,
     data: PathBuf,
 }
 fn error(e: impl std::fmt::Display) -> String {
@@ -124,6 +125,27 @@ async fn vault_scan(
             initial,
             written_paths.as_deref().unwrap_or_default(),
         )
+    })
+    .await
+    .map_err(error)?
+}
+// Read and validate a candidate vault without changing the active vault.
+#[tauri::command]
+async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<storage::Scan, String> {
+    if !cfg!(target_os = "android") || !settings.vault_path.starts_with("content://") {
+        return Err("Предварительная проверка доступна для выбранной папки Android.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        // Do not block active-vault I/O if an Android document provider stalls,
+        // and do not start another expensive scan after a client-side timeout.
+        let _preview = n.preview.try_lock().map_err(|_| {
+            "Предыдущая проверка папки ещё выполняется. Подождите и повторите попытку."
+        })?;
+        settings.folders.validate()?;
+        let fs = file_system(&app, &settings)?;
+        let mut db = storage::database(&db_path(&n, &settings))?;
+        storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true)
     })
     .await
     .map_err(error)?
@@ -287,6 +309,7 @@ pub fn run() {
             app.manage(Native {
                 settings: Mutex::new(settings),
                 io: Mutex::new(()),
+                preview: Mutex::new(()),
                 data,
             });
             Ok(())
@@ -297,6 +320,7 @@ pub fn run() {
             vault_pick,
             vault_default,
             vault_scan,
+            vault_preview,
             vault_commit,
             syncthing_sync,
             vault_recovery,

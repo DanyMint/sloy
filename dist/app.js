@@ -1,3 +1,4 @@
+import {mountColdArchive} from './cold-archive.js';
 import {parseProjectPlanTitle,addProjectToPlan} from './project-plan-shortcuts.js';
 import {initEntityFormShortcuts} from './entity-form-shortcuts.js';
 import {journalNavigationTarget,journalPeriods} from './journal-navigation.js';
@@ -101,6 +102,7 @@ function renderSidebar(){
 function restoreSections(){document.querySelectorAll('[data-collapse-key]').forEach(e=>{if(Object.hasOwn(collapsedSections,e.dataset.collapseKey))e.open=collapsedSections[e.dataset.collapseKey];});syncTodayWeek();}
 function syncTodayWeek(){$('[data-action="today-week"]')?.setAttribute('aria-expanded',String(!!$('#today-week-source')?.open));}
 function render(){
+ if(page!=='projects'||collectionContext().entityId!=='__archive')$('[data-cold-archive]')?.remove();
  const vimBefore=vim.snapshot();
  const restoreMenu=closeTaskMenu(false);
  $('#today-view').toggleAttribute('data-task-selection',page==='today'&&desktopPointer.matches);
@@ -116,7 +118,15 @@ function render(){
  else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();}
  else if(page==='ideas')$('#ideas-view').innerHTML=ideasHTML(state);
  else if(wellnessPage())renderWellness();
- else if(['projects','areas'].includes(page))$('#collection-view').innerHTML=scopeHTML(state,collectionContext());
+ else if(['projects','areas'].includes(page)){
+  const view=$('#collection-view'),old=view.querySelector('[data-cold-archive]');
+  view.innerHTML=scopeHTML(state,collectionContext());
+  const panel=view.querySelector('[data-cold-archive]'),adapter=window.nativeSloy,vault=adapter?.settings?.vaultPath;
+  if(panel&&vault&&typeof adapter?.archiveList==='function'){
+   if(old?.dataset.vault===vault)panel.replaceWith(old);
+   else{panel.dataset.vault=vault;mountColdArchive(panel,adapter);}
+  }
+ }
  pruneTaskSelection();
  refreshOpenTaskEstimate();
  restoreSections();

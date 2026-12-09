@@ -81,16 +81,17 @@ fn file_system(app: &tauri::AppHandle, s: &Settings) -> Result<Box<dyn VaultFs>,
     }
     #[cfg(target_os = "android")]
     {
-        return Ok(Box::new(android_fs::AndroidVault::new(
-            app,
-            &s.vault_path,
-            s.android_tree_uri.as_deref(),
-        )?));
+        return Ok(Box::new(
+            android_fs::AndroidVault::new(app, &s.vault_path, s.android_tree_uri.as_deref())?
+                .with_cold_archive(&s.folders),
+        ));
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
-        Ok(Box::new(storage::DiskFs::new(Path::new(&s.vault_path))?))
+        Ok(Box::new(
+            storage::DiskFs::new(Path::new(&s.vault_path))?.with_cold_archive(&s.folders),
+        ))
     }
 }
 fn setup_files(
@@ -365,6 +366,44 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
     .map_err(error)?
 }
 #[tauri::command]
+async fn vault_archive_list(
+    app: tauri::AppHandle,
+    vault_path: String,
+    request: sloy_core::archive::Request,
+) -> Result<sloy_core::archive::Page, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let s = n.settings.lock().map_err(error)?.clone();
+        same_vault(&s, &vault_path)?;
+        if !s.folders.cold_archive_available() {
+            return Err("Папка Archive используется в настройках хранилища.".into());
+        }
+        sloy_core::archive::list(file_system(&app, &s)?.as_ref(), request)
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
+async fn vault_archive_read(
+    app: tauri::AppHandle,
+    vault_path: String,
+    path: String,
+) -> Result<sloy_core::archive::Note, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let s = n.settings.lock().map_err(error)?.clone();
+        same_vault(&s, &vault_path)?;
+        if !s.folders.cold_archive_available() {
+            return Err("Папка Archive используется в настройках хранилища.".into());
+        }
+        sloy_core::archive::read(file_system(&app, &s)?.as_ref(), &path)
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
 async fn vault_commit(
     app: tauri::AppHandle,
     changes: Changes,
@@ -544,6 +583,8 @@ pub fn run() {
             vault_setup_inspect,
             vault_setup_apply,
             vault_commit,
+            vault_archive_list,
+            vault_archive_read,
             syncthing_sync,
             vault_recovery,
             attachments::pick_task_attachment,

@@ -1,4 +1,5 @@
 use sloy_core::{
+    archive::ROOT_MARKER,
     storage::{DiskFs, Entry, Folders, KnowledgeMode, VaultFs},
     vault_setup::{
         initialize_empty, inspect, save_missing_manifest, Child, ManifestStatus, SetupFs,
@@ -191,4 +192,91 @@ fn confirmed_empty_folder_is_rechecked_and_manifest_is_exclusive() {
     assert!(vault.create_manifest(b"new bytes").is_err());
     assert!(!dir.path().join("Tasks").exists());
     assert_eq!(fs::read(path).unwrap(), b"arrived via sync");
+}
+
+struct NoArchiveTraversal<'a>(&'a DiskFs);
+impl VaultFs for NoArchiveTraversal<'_> {
+    fn entries(&self) -> Result<Vec<Entry>, String> {
+        unreachable!("the setup preview must not build a vault index")
+    }
+    fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>, String> {
+        assert!(
+            !path.starts_with("Archive/"),
+            "sampled a cold archive note: {path}"
+        );
+        self.0.read(path, limit)
+    }
+    fn write(&self, _: &str, _: &[u8]) -> Result<(), String> {
+        unreachable!("setup preview is read-only")
+    }
+    fn trash(&self, _: &str) -> Result<(), String> {
+        unreachable!("setup preview is read-only")
+    }
+}
+impl SetupFs for NoArchiveTraversal<'_> {
+    fn name(&self) -> Result<String, String> {
+        self.0.name()
+    }
+    fn children(&self, dir: &str, limit: usize) -> Result<Vec<Child>, String> {
+        assert!(
+            dir != "Archive" && !dir.starts_with("Archive/"),
+            "listed the cold archive: {dir}"
+        );
+        self.0.children(dir, limit)
+    }
+    fn create_directory(&self, _: &str) -> Result<(), String> {
+        unreachable!("setup preview is read-only")
+    }
+    fn create_manifest(&self, _: &[u8]) -> Result<(), String> {
+        unreachable!("setup preview is read-only")
+    }
+}
+
+#[test]
+fn marked_cold_archive_is_never_used_as_active_layout_evidence() {
+    let dir = tempdir().unwrap();
+    let vault = DiskFs::new(dir.path()).unwrap();
+    let archived_path = "Archive/Projects/demo/project.md";
+    let archived = b"---
+sloy_type: project
+sloy_id: cold-demo
+title: Archived project
+---
+# Existing archive
+";
+    vault.write(archived_path, archived).unwrap();
+
+    let old = inspect(&vault, Folders::default()).unwrap();
+    assert_eq!(old.folders.projects, "Archive/Projects/demo");
+    assert_eq!(old.manifest_status, ManifestStatus::Missing);
+
+    fs::write(dir.path().join(ROOT_MARKER), "").unwrap();
+    let marked = inspect(&NoArchiveTraversal(&vault), Folders::default()).unwrap();
+    assert_eq!(marked.folders.projects, "Projects");
+    assert_eq!(marked.source, SetupSource::Review);
+    assert_eq!(marked.manifest_status, ManifestStatus::Missing);
+    assert!(!dir.path().join(MANIFEST).exists());
+    assert_eq!(vault.read(archived_path, None).unwrap(), archived);
+
+    let configured = Folders {
+        projects: "Archive/Projects/demo".into(),
+        ..Folders::default()
+    };
+    vault
+        .write(
+            "Alternate/other.md",
+            b"---
+sloy_type: project
+---
+",
+        )
+        .unwrap();
+    let legacy = inspect(&NoArchiveTraversal(&vault), configured.clone()).unwrap();
+    assert_eq!(legacy.folders.projects, configured.projects);
+
+    save_missing_manifest(&vault, configured.clone()).unwrap();
+    let explicit = inspect(&vault, Folders::default()).unwrap();
+    assert_eq!(explicit.source, SetupSource::Manifest);
+    assert_eq!(explicit.folders.projects, configured.projects);
+    assert_eq!(vault.read(archived_path, None).unwrap(), archived);
 }

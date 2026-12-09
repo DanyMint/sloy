@@ -271,7 +271,11 @@ fn metadata(bytes: &[u8]) -> Option<serde_yaml::Mapping> {
     }
     None
 }
-fn legacy(walk: &mut Walker<'_>, mut folders: Folders) -> Result<SetupInspection> {
+fn legacy(
+    walk: &mut Walker<'_>,
+    mut folders: Folders,
+    cold_archive: bool,
+) -> Result<SetupInspection> {
     let mut queue = VecDeque::from([String::new()]);
     let mut typed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let mut count = 0;
@@ -287,6 +291,7 @@ fn legacy(walk: &mut Walker<'_>, mut folders: Folders) -> Result<SetupInspection
         let mut local = 0;
         for child in children.into_iter().take(DIR_LIMIT) {
             if child.name.starts_with('.')
+                || (cold_archive && dir.is_empty() && child.name == "Archive")
                 || safe_relative(&child.name).is_err()
                 || child.name.contains('/')
             {
@@ -410,13 +415,23 @@ fn legacy(walk: &mut Walker<'_>, mut folders: Folders) -> Result<SetupInspection
             ));
             continue;
         }
-        *match kind {
+        let target = match kind {
             "area" => &mut folders.areas,
             "project" => &mut folders.projects,
             "habit" => &mut folders.habits,
             "habit-record" => &mut folders.habit_records,
             _ => &mut folders.journals,
-        } = paths.into_iter().next().unwrap();
+        };
+        // A saved layout may intentionally use Archive despite an opt-in marker.
+        // Never change that configured path based on another note elsewhere.
+        if !(cold_archive
+            && target
+                .split('/')
+                .next()
+                .is_some_and(|root| root.eq_ignore_ascii_case("Archive")))
+        {
+            *target = paths.into_iter().next().unwrap();
+        }
     }
     if knowledge_properties && !knowledge_folders {
         folders.knowledge_mode = KnowledgeMode::Properties;
@@ -551,13 +566,19 @@ pub fn inspect(fs: &dyn SetupFs, fallback: Folders) -> Result<SetupInspection> {
             }
         }
     }
+    // Only heuristic inspection excludes a marked archive. Its marker is a
+    // regular root file; a folder, symlink or marker in a subtree is not opt-in.
+    // A valid manifest above always takes precedence, even for Archive paths.
+    let cold_archive = root
+        .iter()
+        .any(|entry| entry.name == crate::archive::ROOT_MARKER && entry.kind == ChildKind::File);
     if walk.bounded {
         return Ok(SetupInspection {
             name: fs.name()?, source: SetupSource::Review, manifest_status: ManifestStatus::Unknown, folders: fallback,
             warnings: vec!["В корне слишком много записей: наличие sloy.json и структуру подтвердить не удалось.".into()],
         });
     }
-    legacy(&mut walk, fallback)
+    legacy(&mut walk, fallback, cold_archive)
 }
 
 pub fn validate(folders: &Folders) -> Result<()> {

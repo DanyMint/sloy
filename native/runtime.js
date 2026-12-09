@@ -2,6 +2,7 @@ import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
 import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
 import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
+import {SNAPSHOT_BUTTON,snapshotSettingsHTML,withSnapshotPreview} from './snapshot-ui.js';
 import {connectCandidateVault} from './vault-connection.js';
 import {vaultProgressHTML,paintVaultProgress} from './vault-progress-ui.js';
 import {showVaultSetup} from './vault-setup.js';
@@ -115,6 +116,8 @@ function paint(){
  const syncReport=$('[data-native-sync-status]');
  if(syncReport)syncReport.textContent=syncStatus||(!settings.syncthing.enabled?'Синхронизация выключена':!connected?'Сначала подключите хранилище':lastSyncAt?'Последняя синхронизация · '+lastSyncAt.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'Синхронизация ещё не завершалась в этом сеансе');
  const popup=$('#native-sync-popup');if(popup)popup.textContent=(synced?'Синхронизировано · ':'')+status+'\nСохранить, синхронизировать и сверить · Ctrl+S';
+ const snapshotButton=$(SNAPSHOT_BUTTON);
+ if(snapshotButton)snapshotButton.disabled=busy||!connected;
  const connection=$('[data-native-connection]');if(connection){connection.textContent=connected?'Подключено':'Не подключено';connection.dataset.connected=String(connected);}
  const report=$('[data-native-report]');if(report){report.hidden=!lastReport;if(lastReport)report.innerHTML=`<h3>Последняя сверка</h3><p>Проверено файлов: ${lastReport.filesChecked} · прочитано: ${lastReport.filesRead} · без даты: ${lastReport.unknownDates}</p>${(lastReport.conflicts||[]).map(path=>`<p>Конфликт Syncthing: ${esc(path)}</p>`).join('')}`;}
 }
@@ -134,6 +137,7 @@ function fields(){const f=settings.folders,s=settings.syncthing;return `<form id
 <section class="settings-section" aria-labelledby="native-storage-title"><header class="settings-section-heading"><h2 id="native-storage-title">Хранилище Obsidian</h2><span class="settings-connection" data-native-connection></span></header>
 <label class="form-label" for="native-vault">Папка хранилища</label><div class="vault-path-row"><input id="native-vault" class="field" name="vaultPath" value="${esc(settings.vaultPath)}" placeholder="Выберите папку хранилища" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="native-vault-help" required><button type="button" class="secondary-button" data-native-browse>Обзор</button></div><p class="form-note" id="native-vault-help">Выберите папку с заметками. Изменения будут сохраняться в ней как Markdown-файлы.</p>
 <details class="native-folders"><summary>Папки и даты</summary><p class="form-note">Пути внутри хранилища и правила чтения заметок.</p><div class="native-grid">${Object.entries({areas:'Зоны',projects:'Проекты',attachments:'Папка вложений задач',habits:'Определения привычек',habitRecords:'Записи привычек',journals:'Journal',createdProperty:'Свойство даты создания',timezone:'Часовой пояс'}).map(([k,l])=>`<label>${l}<input class="field" name="${k}" value="${esc(f[k])}" required></label>`).join('')}</div>${knowledgeSettingsHTML(f)}</details><div class="native-settings-actions"><button class="primary-button" type="submit">Сохранить и подключить</button><p class="form-note" data-native-vault-status role="status"></p>${vaultProgressHTML('settings')}</div></section></form>
+${snapshotSettingsHTML()}
 <section class="settings-section" aria-labelledby="native-sync-title"><form id="native-sync-form"><div class="settings-row"><div class="settings-row-copy"><h2 id="native-sync-title">Syncthing</h2><p id="native-sync-help">Дождаться обмена с другими устройствами перед чтением хранилища.</p></div><label class="settings-switch"><input type="checkbox" name="syncEnabled" aria-labelledby="native-sync-title" aria-describedby="native-sync-help" aria-controls="native-sync-options" ${s.enabled?'checked':''}><span class="settings-switch-track" aria-hidden="true"></span></label></div>
 <div id="native-sync-options" ${s.enabled?'':'hidden'}><p class="form-note">Syncthing должен синхронизировать ту же папку хранилища.</p><div class="native-grid"><label>Адрес Syncthing<input class="field" name="syncUrl" value="${esc(s.url||'http://127.0.0.1:8384')}" placeholder="http://127.0.0.1:8384" spellcheck="false" autocapitalize="off"></label><label>Идентификатор папки (Folder ID)<input class="field" name="folderId" value="${esc(s.folderId)}" spellcheck="false" autocapitalize="off"></label><label>Ключ API<input class="field" name="apiKey" type="password" autocomplete="off" placeholder="${settings.apiKeyConfigured?'Настроен · оставьте пустым, чтобы сохранить':'Из настроек Syncthing'}"></label><label>Ожидание, секунд<input class="field" type="number" min="5" max="300" name="timeout" value="${s.timeoutSeconds||60}"></label></div>
 <details class="settings-details"><summary>Сертификат HTTPS</summary><div class="settings-details-body"><label class="form-label" for="native-trusted-pem">Сертификат Syncthing в формате PEM</label><textarea id="native-trusted-pem" class="field" name="trustedPem" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">${esc(s.trustedPem)}</textarea></div></details></div>
@@ -259,7 +263,10 @@ async function configureSelectedVault(selection){
    const applyMode=manifestSaved?'local':mode;
    await invoke('vault_setup_apply',{...choice,folders,mode:applyMode});
    manifestSaved||=applyMode!=='local';
-   try{await openVault({...settings,...choice,folders},{setup:true});}
+   try{
+    const previewAnchor=$('#vault-layout-setup[open] [data-vault-progress=layout]');
+    await openVaultWithSnapshot({...settings,...choice,folders},{setup:true},previewAnchor);
+   }
    catch(error){
     if(!manifestSaved)throw error;
     throw new Error('Файл sloy.json уже сохранён. При повторе правки применятся только на этом устройстве. '+String(error.message||error),{cause:error});
@@ -285,6 +292,22 @@ async function browseVault(){
   const message=$('[data-native-vault-status]');
   if(message)message.textContent=String(error.message||error);
  }finally{busy=false;saveDayEdits();decorate();}
+}
+async function exportVaultSnapshot(){
+ if(busy||!connected)return;
+ const message=$('[data-native-snapshot-status]');
+ busy=true;paint();
+ message.textContent='Создаём снимок…';
+ try{
+  saveDayEdits();
+  await engine.flush();
+  const snapshot=await invoke('vault_snapshot_export',{vaultPath:settings.vaultPath});
+  message.textContent='Снимок сохранён: sloy-index.snapshot · файлов: '+snapshot.documentCount;
+ }catch(error){message.textContent=String(error.message||error);}
+ finally{busy=false;decorate();}
+}
+async function openVaultWithSnapshot(nextSettings,options,placement){
+ return withSnapshotPreview({invoke,settings:nextSettings,before:placement},()=>openVault(nextSettings,options));
 }
 async function saveSettingsForm(form){
  if(busy)return;
@@ -355,7 +378,7 @@ async function selectStartupVault(pending){
    message.textContent=resume?'':android&&button.dataset.vaultChoice==='other'?'Выберите папку в системном окне…':'Подключение хранилища…';
    try{
     if(resume){
-     await openVault(resume,{resuming:true});
+     await openVaultWithSnapshot(resume,{resuming:true},dialog.querySelector('[data-vault-progress=setup]'));
     }else{
      const selection=await pickVault(button.dataset.vaultChoice==='default'?'vault_default':'vault_pick');
      if(!selection||!await configureSelectedVault(selection)){message.textContent='';return;}
@@ -394,6 +417,7 @@ async function resumeStartupVault(pending){
 document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-native-settings-tab]');
  if(tab)showSettingsTab(tab.dataset.nativeSettingsTab);
+ if(event.target.closest(SNAPSHOT_BUTTON))exportVaultSnapshot();
  if(event.target.closest('[data-native-sync-now]')&&settings.syncthing.enabled)check({force:true});
 });
 function dirtyModal(){const modal=$('#modal');if(!modal.open)return false;const form=modal.querySelector('form');if(!form)return true;if(!form.reportValidity())return true;form.requestSubmit();return modal.open;}

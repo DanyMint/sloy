@@ -1,7 +1,7 @@
-export function updateWorkspaceAvailability(document,page,{busy,connected}){
+export function updateWorkspaceAvailability(document,page,{busy,connected,indexing=false}){
  const vaultUnavailable=busy||!connected;
  const canBrowse=page==='today'||page==='planner';
- document.querySelector('main').inert=!canBrowse&&(busy||!connected&&page!=='settings');
+ document.querySelector('main').inert=!canBrowse&&(busy&&!indexing||!connected&&page!=='settings');
  // Leave dialogs and disclosure controls reachable while vault writes are paused.
  document.querySelectorAll('#today-view > .today-habit-strip,#journal-focus,#planner-overdue,#planner-diary').forEach(section=>{
   section.inert=vaultUnavailable;

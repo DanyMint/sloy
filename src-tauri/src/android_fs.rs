@@ -74,7 +74,14 @@ impl AndroidVault {
             .open_file(&uri)
             .map_err(|e| e.to_string())
     }
-    fn walk(&self, uri: &FsUri, prefix: &str, out: &mut Vec<Entry>) -> Result<()> {
+    fn walk(
+        &self,
+        uri: &FsUri,
+        prefix: &str,
+        out: &mut Vec<Entry>,
+        progress: &mut dyn FnMut(usize),
+    ) -> Result<()> {
+        progress(out.len());
         for e in self.app.android_fs().read_dir(uri).map_err(|e| {
             let folder = if prefix.is_empty() {
                 "корень"
@@ -92,7 +99,7 @@ impl AndroidVault {
                 format!("{prefix}/{}", e.name())
             };
             if e.is_dir() {
-                self.walk(e.uri(), &path, out)?;
+                self.walk(e.uri(), &path, out, progress)?;
             } else if path.ends_with(".md") {
                 self.cache
                     .borrow_mut()
@@ -107,6 +114,7 @@ impl AndroidVault {
                     size: e.file_len().unwrap_or(0),
                     created: None,
                 });
+                progress(out.len());
             }
         }
         Ok(())
@@ -114,9 +122,12 @@ impl AndroidVault {
 }
 impl VaultFs for AndroidVault {
     fn entries(&self) -> Result<Vec<Entry>> {
+        self.entries_with_progress(&mut |_| {})
+    }
+    fn entries_with_progress(&self, progress: &mut dyn FnMut(usize)) -> Result<Vec<Entry>> {
         let mut out = vec![];
         self.cache.borrow_mut().clear();
-        self.walk(&self.root, "", &mut out)?;
+        self.walk(&self.root, "", &mut out, progress)?;
         Ok(out)
     }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>> {

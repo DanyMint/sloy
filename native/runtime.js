@@ -3,6 +3,7 @@ import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-sett
 import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
 import {connectCandidateVault} from './vault-connection.js';
+import {vaultProgressHTML,paintVaultProgress} from './vault-progress-ui.js';
 import {defaults} from './codec.js';
 import {knowledgeSettingsHTML,updateKnowledgeMode,knowledgeRulesFromForm,knowledgeStatisticsHTML} from './knowledge-ui.js';
 import {registerWindowClose} from './window-close.js';
@@ -10,6 +11,8 @@ import {updateWorkspaceAvailability} from './workspace-availability.js';
 const invoke=(name,args={},options)=>window.__TAURI__.core.invoke(name,args,options),$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let selectedVault=null,lastSyncAt=null,syncStatus='',settingsTab='general',settings,binding,engine,busy=false,connected=false,status='Настройте хранилище',lastContext,lastReport,synced=false;
 const date=()=>new Intl.DateTimeFormat('en-CA',{timeZone:settings?.folders.timezone||'Asia/Aqtobe',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+let vaultIndexState=null,vaultIndexResuming=false,vaultPickerOpen=false;
+const workspaceStatus=()=>({busy,connected,indexing:!!vaultIndexState});
 const dayEdits=new Map();
 const editingDayField=()=>document.activeElement?.matches('#reflection')||!!$('#sleep-editor:not([hidden])');
 let viewRefreshTimer,pointerEditing=false;
@@ -19,6 +22,7 @@ function scheduleViewRefresh(){
  viewRefreshTimer=setTimeout(()=>{if(!pointerEditing)engine.refreshView();},0);
 }
 function editDayField(key,update){
+ if(vaultIndexState)throw new Error('Изменения доступны после подключения папки.');
  const state=binding.get();
  update(state);
  if(connected&&!busy){engine.save(state);binding.record();return;}
@@ -44,7 +48,7 @@ const native={editDayField,
  openAttachment:path=>invoke('open_task_attachment',{vaultPath:settings.vaultPath,path}),
  openLink:url=>invoke('open_task_link',{url}),
  linkHtml:url=>invoke('task_link_html',{url}),
- get canWrite(){return connected&&!busy;},get state(){return structuredClone(engine.state);},get settings(){return settings;},save:state=>{if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();scheduleViewRefresh();}};window.nativeSloy=native;
+ get canWrite(){return connected&&!busy;},get state(){return structuredClone(engine.state);},get settings(){return settings;},save:state=>{if(vaultIndexState){binding?.toast('Изменения доступны после подключения папки');return false;}if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();scheduleViewRefresh();}};window.nativeSloy=native;
 const desktopMcp=isDesktopMcp(navigator),android=/Android/i.test(navigator.userAgent);
 let mcpSettings,mcpToken,mcpTickRunning=false,mcpWriting=false,mcpConfigureQueue=Promise.resolve();
 let mcpStatus={enabled:false,active:{},events:[]},mcpError='';
@@ -78,7 +82,7 @@ async function tickMcp(){
   if(!work)return;
   let ok=false,value='The active vault is busy.';
   if(connected&&!busy&&mcpPrefs().enabled){
-   busy=true;mcpWriting=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();
+   busy=true;mcpWriting=true;updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());paint();
    try{
     saveDayEdits();
     await engine.flush();
@@ -95,7 +99,13 @@ async function tickMcp(){
  }catch{/* Requests are timed out by the Rust broker if the app is closing. */}
  finally{mcpTickRunning=false;}
 }
+function paintVaultIndex(){
+ const slot=$('#native-vault-setup[open]')?'setup':
+  lastContext?.page==='settings'&&!$('#native-settings')?.hidden?'settings':'global';
+ paintVaultProgress(document.querySelectorAll('[data-vault-progress]'),slot,vaultIndexState,{connected,resuming:vaultIndexResuming});
+}
 function paint(){
+ paintVaultIndex();
  mcpSettings?.refresh();
  document.querySelectorAll('#native-vault-form button,#native-sync-form button,[data-native-rebuild],[data-native-recovery]').forEach(b=>b.disabled=busy);
  document.querySelectorAll('[data-native-sync]').forEach(b=>{b.disabled=busy||!connected;b.setAttribute('aria-label',synced?'Синхронизировано':'Синхронизировать');const icon=b.querySelector('.nav-symbol');if(icon&&b.dataset.synced!==String(synced)){icon.innerHTML=synced?syncDoneIcon:syncIcon;b.dataset.synced=String(synced);}});
@@ -122,7 +132,7 @@ function installButtons(){if(!$('#native-sync-popup'))document.body.insertAdjace
 function fields(){const f=settings.folders,s=settings.syncthing;return `<form id="native-vault-form">
 <section class="settings-section" aria-labelledby="native-storage-title"><header class="settings-section-heading"><h2 id="native-storage-title">Хранилище Obsidian</h2><span class="settings-connection" data-native-connection></span></header>
 <label class="form-label" for="native-vault">Папка хранилища</label><div class="vault-path-row"><input id="native-vault" class="field" name="vaultPath" value="${esc(settings.vaultPath)}" placeholder="Выберите папку хранилища" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="native-vault-help" required><button type="button" class="secondary-button" data-native-browse>Обзор</button></div><p class="form-note" id="native-vault-help">Выберите папку с заметками. Изменения будут сохраняться в ней как Markdown-файлы.</p>
-<details class="native-folders"><summary>Папки и даты</summary><p class="form-note">Пути внутри хранилища и правила чтения заметок.</p><div class="native-grid">${Object.entries({areas:'Зоны',projects:'Проекты',attachments:'Папка вложений задач',habits:'Определения привычек',habitRecords:'Записи привычек',journals:'Journal',createdProperty:'Свойство даты создания',timezone:'Часовой пояс'}).map(([k,l])=>`<label>${l}<input class="field" name="${k}" value="${esc(f[k])}" required></label>`).join('')}</div>${knowledgeSettingsHTML(f)}</details><div class="native-settings-actions"><button class="primary-button" type="submit">Сохранить и подключить</button><p class="form-note" data-native-vault-status role="status"></p></div></section></form>
+<details class="native-folders"><summary>Папки и даты</summary><p class="form-note">Пути внутри хранилища и правила чтения заметок.</p><div class="native-grid">${Object.entries({areas:'Зоны',projects:'Проекты',attachments:'Папка вложений задач',habits:'Определения привычек',habitRecords:'Записи привычек',journals:'Journal',createdProperty:'Свойство даты создания',timezone:'Часовой пояс'}).map(([k,l])=>`<label>${l}<input class="field" name="${k}" value="${esc(f[k])}" required></label>`).join('')}</div>${knowledgeSettingsHTML(f)}</details><div class="native-settings-actions"><button class="primary-button" type="submit">Сохранить и подключить</button><p class="form-note" data-native-vault-status role="status"></p>${vaultProgressHTML('settings')}</div></section></form>
 <section class="settings-section" aria-labelledby="native-sync-title"><form id="native-sync-form"><div class="settings-row"><div class="settings-row-copy"><h2 id="native-sync-title">Syncthing</h2><p id="native-sync-help">Дождаться обмена с другими устройствами перед чтением хранилища.</p></div><label class="settings-switch"><input type="checkbox" name="syncEnabled" aria-labelledby="native-sync-title" aria-describedby="native-sync-help" aria-controls="native-sync-options" ${s.enabled?'checked':''}><span class="settings-switch-track" aria-hidden="true"></span></label></div>
 <div id="native-sync-options" ${s.enabled?'':'hidden'}><p class="form-note">Syncthing должен синхронизировать ту же папку хранилища.</p><div class="native-grid"><label>Адрес Syncthing<input class="field" name="syncUrl" value="${esc(s.url||'http://127.0.0.1:8384')}" placeholder="http://127.0.0.1:8384" spellcheck="false" autocapitalize="off"></label><label>Идентификатор папки (Folder ID)<input class="field" name="folderId" value="${esc(s.folderId)}" spellcheck="false" autocapitalize="off"></label><label>Ключ API<input class="field" name="apiKey" type="password" autocomplete="off" placeholder="${settings.apiKeyConfigured?'Настроен · оставьте пустым, чтобы сохранить':'Из настроек Syncthing'}"></label><label>Ожидание, секунд<input class="field" type="number" min="5" max="300" name="timeout" value="${s.timeoutSeconds||60}"></label></div>
 <details class="settings-details"><summary>Сертификат HTTPS</summary><div class="settings-details-body"><label class="form-label" for="native-trusted-pem">Сертификат Syncthing в формате PEM</label><textarea id="native-trusted-pem" class="field" name="trustedPem" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">${esc(s.trustedPem)}</textarea></div></details></div>
@@ -142,6 +152,7 @@ function showSettingsTab(tab){
  $('#native-general-settings').hidden=tab!=='general';
  $('#native-settings').hidden=tab!=='storage';
  document.querySelectorAll('[data-native-settings-tab]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.nativeSettingsTab===tab)));
+ paintVaultIndex();
 }
 function installSettingsTabs(){
  if($('#native-settings'))return;
@@ -161,7 +172,7 @@ function installSettingsTabs(){
  updateSyncSettings($('#native-sync-form'));
  showSettingsTab(connected?settingsTab:'storage');
 }
-function decorate(){updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
+function decorate(){updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
 async function recovery(){
  const rows=await invoke('vault_recovery'),draft=engine.recoveryDraft,modal=$('#modal');
  const copies=rows.map(row=>`<details><summary>${esc(row.name)}</summary><textarea class="field" rows="7" readonly>${esc(row.text)}</textarea></details>`).join('');
@@ -170,28 +181,45 @@ async function recovery(){
  $('#modal-content').innerHTML=`<h2>Несохранённые изменения</h2><p>Перед повторной попыткой сравните правки с файлами хранилища.</p>${live}${copies||(!live?'<p>Сохранённых копий нет.</p>':'')}<div class="native-actions"><button type="button" class="secondary-button" data-native-retry>Повторить запись</button><button type="button" class="secondary-button" data-native-reload>${reload}</button></div>`;
  if(!modal.open)modal.showModal();
 }
-async function check({force=false,rebuild=false,retry=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild,retry});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
+async function check({force=false,rebuild=false,retry=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild,retry});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
 function engineSettings(s){return {...s.folders,vaultPath:s.vaultPath,vaultName:s.vaultPath.split(/[\\/]/).pop()};}
-async function openVault(nextSettings,{force=true,progress}={}){
+async function openVault(nextSettings,{force=true,resuming=false}={}){
  if(android&&nextSettings.vaultPath.startsWith('content://')){
   const previous=engine;
-  const {candidate,settings:next,report}=await connectCandidateVault(nextSettings,{
-   preview:settings=>invoke('vault_preview',{settings}),
-   prepare:(report,settings)=>{
-    const candidate=new VaultEngine(previous.io,{settings:engineSettings(settings),today:previous.today,onState:()=>false});
-    candidate.accept(report);
-    return candidate;
-   },
-   save:settings=>invoke('settings_save',{settings}),progress
-  });
-  settings={...next,requiresVaultSetup:true};
-  engine=candidate;
-  engine.onState=previous.onState;
-  engine.onStatus=previous.onStatus;
-  connected=true;
-  status='Хранилище подключено';
-  lastReport=report;
-  engine.refreshView();
+  vaultIndexResuming=resuming;
+  try{
+   const {candidate,settings:next,report}=await connectCandidateVault(nextSettings,{
+    preview:settings=>invoke('vault_preview',{settings}),
+    readStatus:()=>invoke('vault_preview_status'),
+    clear:()=>invoke('vault_preview_clear'),
+    prepare:async(report,settings)=>{
+     // Let the WebView paint the new stage before decoding a large report.
+     await new Promise(resolve=>setTimeout(resolve,0));
+     const candidate=new VaultEngine(previous.io,{settings:engineSettings(settings),today:previous.today,onState:()=>false});
+     candidate.accept(report);
+     return candidate;
+    },
+    save:settings=>invoke('settings_save',{settings}),
+    progress:value=>{
+     const started=!vaultIndexState;
+     vaultIndexState=value;
+     if(started&&binding)updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());
+     paintVaultIndex();
+    }
+   });
+   settings={...next,requiresVaultSetup:true};
+   engine=candidate;
+   engine.onState=previous.onState;
+   engine.onStatus=previous.onStatus;
+   connected=true;
+   status='Хранилище подключено';
+   lastReport=report;
+   engine.refreshView();
+  }finally{
+   vaultIndexState=null;
+   vaultIndexResuming=false;
+   paintVaultIndex();
+  }
   return;
  }
  const previousPath=settings.vaultPath;
@@ -218,6 +246,7 @@ async function saveSettingsForm(form){
  try{
   const v=new FormData(form);
   if(vault){
+   saveDayEdits();
    await engine.flush();
    const folders={...defaults};
    for(const key of Object.keys(folders))if(typeof defaults[key]==='string')folders[key]=String(v.get(key)||'').trim();
@@ -226,7 +255,9 @@ async function saveSettingsForm(form){
    const vaultPath=String(v.get('vaultPath')).trim();
    keepsPrevious=android&&vaultPath.startsWith('content://')&&connected;
    const androidTreeUri=selectedVault?.path===vaultPath?selectedVault.androidTreeUri??null:vaultPath===settings.vaultPath?settings.androidTreeUri:null;
-   await openVault({...settings,vaultPath,androidTreeUri,folders},{force:false,progress:value=>{message.textContent=value;}});
+   if(android&&vaultPath.startsWith('content://'))message.textContent='';
+   await openVault({...settings,vaultPath,androidTreeUri,folders},{force:false});
+   const input=$('#native-vault');if(input)input.value=settings.vaultPath;
    synced=false;syncStatus='';lastSyncAt=null;
    selectedVault=null;
    message.textContent='Хранилище подключено';
@@ -242,7 +273,13 @@ async function saveSettingsForm(form){
  }catch(e){message.textContent=(keepsPrevious?'Прежнее хранилище остаётся подключено. ':'')+String(e.message||e);}
  finally{busy=false;saveDayEdits();decorate();}
 }
-async function selectStartupVault(){
+async function pickVault(command){
+ if(vaultPickerOpen)return null;
+ vaultPickerOpen=true;
+ try{return await invoke(command);}
+ finally{vaultPickerOpen=false;}
+}
+async function selectStartupVault(pending){
  document.body.insertAdjacentHTML('beforeend',`<dialog id="native-vault-setup" aria-labelledby="native-vault-setup-title" aria-describedby="native-vault-setup-help">
   <h1 id="native-vault-setup-title">Выберите хранилище</h1>
   <p id="native-vault-setup-help">Сначала выберите, где будут храниться данные Sloy.</p>
@@ -252,31 +289,56 @@ async function selectStartupVault(){
   </div>
   <p class="form-note">Sloy создаст папку в корне внутреннего хранилища. При первом подключении Android запросит доступ ко всем файлам.</p>
   <p class="form-note vault-setup-status" role="status"></p>
+  ${vaultProgressHTML('setup')}
  </dialog>`);
  const dialog=$('#native-vault-setup');
- const message=dialog.querySelector('[role="status"]');
+ const message=dialog.querySelector('.vault-setup-status');
  message.textContent=settings.vaultPath?status:'';
  dialog.addEventListener('cancel',event=>event.preventDefault());
  dialog.showModal();
  await new Promise(resolve=>{
-  dialog.addEventListener('click',async event=>{
-   const button=event.target.closest('[data-vault-choice]');
-   if(!button||busy)return;
+  async function connect(button,resume){
+   if(busy)return;
    busy=true;
    const buttons=dialog.querySelectorAll('button');
    buttons.forEach(control=>control.disabled=true);
-   message.textContent=android&&button.dataset.vaultChoice==='other'?'Выберите папку в системном окне…':'Подключение хранилища…';
+   message.textContent=resume?'':android&&button.dataset.vaultChoice==='other'?'Выберите папку в системном окне…':'Подключение хранилища…';
    try{
-    const selection=await invoke(button.dataset.vaultChoice==='default'?'vault_default':'vault_pick');
-    if(!selection){message.textContent='';return;}
-    await openVault({...settings,vaultPath:selection.path,androidTreeUri:selection.androidTreeUri??null},{progress:value=>{message.textContent=value;}});
+    const selection=resume?null:await pickVault(button.dataset.vaultChoice==='default'?'vault_default':'vault_pick');
+    if(!resume&&!selection){message.textContent='';return;}
+    const next=resume||{...settings,vaultPath:selection.path,androidTreeUri:selection.androidTreeUri??null};
+    if(android&&next.vaultPath.startsWith('content://'))message.textContent='';
+    await openVault(next,{resuming:!!resume});
     dialog.close();
     resolve();
    }catch(error){message.textContent=String(error.message||error);}
-   finally{busy=false;buttons.forEach(control=>control.disabled=false);if(!connected)button.focus();}
+   finally{busy=false;buttons.forEach(control=>control.disabled=false);if(!connected)(button||buttons[0]).focus();}
+  }
+  dialog.addEventListener('click',event=>{
+   const button=event.target.closest('[data-vault-choice]');
+   if(button)void connect(button);
   });
+  if(pending)void connect(null,pending);
  });
  dialog.remove();
+}
+async function resumeStartupVault(pending){
+ if(busy)return;
+ busy=true;
+ try{
+  saveDayEdits();
+  await engine.flush();
+  await openVault(pending,{force:false,resuming:true});
+  synced=false;syncStatus='';lastSyncAt=null;
+  const storage=$('#native-settings');
+  if(storage){
+   storage.innerHTML=fields();
+   updateSyncSettings($('#native-sync-form'));
+  }
+  binding?.toast('Хранилище подключено');
+ }catch(error){
+  binding?.toast('Прежнее хранилище остаётся подключено. '+String(error.message||error));
+ }finally{busy=false;saveDayEdits();decorate();}
 }
 document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-native-settings-tab]');
@@ -284,7 +346,7 @@ document.addEventListener('click',event=>{
  if(event.target.closest('[data-native-sync-now]')&&settings.syncthing.enabled)check({force:true});
 });
 function dirtyModal(){const modal=$('#modal');if(!modal.open)return false;const form=modal.querySelector('form');if(!form)return true;if(!form.reportValidity())return true;form.requestSubmit();return modal.open;}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-native-sync],[data-native-browse],[data-native-rebuild],[data-native-recovery],[data-native-retry],[data-native-reload]');if(b){e.preventDefault();e.stopImmediatePropagation();(async()=>{if(b.hasAttribute('data-native-browse')){const path=await invoke('vault_pick');if(path){$('#native-vault').value=path.path;selectedVault=path;}}else if(b.hasAttribute('data-native-recovery'))await recovery();else if(b.hasAttribute('data-native-reload')){engine.discardPending();$('#modal').close();await check();}else if(b.hasAttribute('data-native-retry')){$('#modal').close();await check({force:true,retry:true});}else if(!dirtyModal())await check({force:true,rebuild:b.hasAttribute('data-native-rebuild')});})().catch(error=>binding?.toast(String(error)));return;}const link=e.target.closest('a[href^="obsidian:"]');if(link){e.preventDefault();e.stopImmediatePropagation();engine.flush().then(()=>invoke('open_obsidian',{url:link.href})).catch(e=>binding?.toast(String(e)));return;}if(!connected&&e.target.closest('[data-action="new-task"],[data-action="new-project"],[data-action="new-area"],[data-action="new-habit"],.tree-create')){e.preventDefault();e.stopImmediatePropagation();binding?.toast('Сначала подключите хранилище в настройках');}},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-native-sync],[data-native-browse],[data-native-rebuild],[data-native-recovery],[data-native-retry],[data-native-reload]');if(b){e.preventDefault();e.stopImmediatePropagation();(async()=>{if(b.hasAttribute('data-native-browse')){const path=await pickVault('vault_pick');if(path){$('#native-vault').value=path.path;selectedVault=path;}}else if(b.hasAttribute('data-native-recovery'))await recovery();else if(b.hasAttribute('data-native-reload')){engine.discardPending();$('#modal').close();await check();}else if(b.hasAttribute('data-native-retry')){$('#modal').close();await check({force:true,retry:true});}else if(!dirtyModal())await check({force:true,rebuild:b.hasAttribute('data-native-rebuild')});})().catch(error=>binding?.toast(String(error)));return;}const link=e.target.closest('a[href^="obsidian:"]');if(link){e.preventDefault();e.stopImmediatePropagation();engine.flush().then(()=>invoke('open_obsidian',{url:link.href})).catch(e=>binding?.toast(String(e)));return;}if(!connected&&e.target.closest('[data-action="new-task"],[data-action="new-project"],[data-action="new-area"],[data-action="new-habit"],.tree-create')){e.preventDefault();e.stopImmediatePropagation();binding?.toast('Сначала подключите хранилище в настройках');}},true);
 const vaultWriteActions=new Set(['new-task','new-subtask','edit-task','select-task','toggle-done','edit-project','activate-task','edit-repeat','clear-wellbeing']);
 const vaultDialogActions=new Set(['confirm-freeze','confirm-unfreeze','today-new-task','today-pick']);
 document.addEventListener('click',event=>{
@@ -319,10 +381,15 @@ if(settings.vaultPath.trim()){
  try{await engine.reconcile({force:true});connected=true;}
  catch(e){status=String(e.message||e);}
 }
+let pendingPreview=android?await invoke('vault_preview_pending').catch(()=>null):null;
+if(pendingPreview?.vaultPath?.startsWith('content://')){
+ pendingPreview={...pendingPreview,folders:{...defaults,...pendingPreview.folders},syncthing:pendingPreview.syncthing??{}};
+}else pendingPreview=null;
 if(!connected){
- if(settings.requiresVaultSetup)await selectStartupVault();
+ if(settings.requiresVaultSetup||pendingPreview){await selectStartupVault(pendingPreview);pendingPreview=null;}
  else history.replaceState(null,'','?page=settings');
 }
+document.body.insertAdjacentHTML('beforeend',vaultProgressHTML('global'));
 await import('./app.js');
 $('#modal').addEventListener('close',scheduleViewRefresh);
 // Wait until the gesture finishes before remounting views on a deferred scan.
@@ -332,13 +399,16 @@ window.addEventListener('blur',()=>{pointerEditing=false;});
 document.addEventListener('focusout',event=>{if(event.target.matches('#reflection')||event.target.closest('#sleep-editor'))scheduleViewRefresh();});
 document.addEventListener('click',event=>{if(event.target.closest('[data-sleep-save],[data-sleep-cancel],[data-sleep-clear]'))scheduleViewRefresh();});
 if(desktopMcp){await configureMcp();setInterval(tickMcp,400);}
-function checkWhenIdle(){
+function checkWhenIdle({afterFocus=false}={}){
+ if(vaultPickerOpen||afterFocus&&selectedVault&&lastContext?.page==='settings'&&$('#native-vault')?.value===selectedVault.path)return;
  if(connected&&!document.hidden&&!editingDayField()&&!$('#modal').open&&!document.activeElement?.matches('input,textarea,select'))check();
 }
-window.addEventListener('focus',checkWhenIdle);
+window.addEventListener('focus',()=>checkWhenIdle({afterFocus:true}));
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)engine.flush().catch(()=>{});
- else checkWhenIdle();
+ else checkWhenIdle({afterFocus:true});
 });
 setInterval(checkWhenIdle,60000);
 if(window.__TAURI__.window){try{await registerWindowClose(window.__TAURI__.window.getCurrentWindow(),{dirtyModal,flush:()=>engine.flush(),toast:message=>binding?.toast(message)});}catch{}}
+
+if(pendingPreview)void resumeStartupVault(pendingPreview);

@@ -11,6 +11,7 @@ import {MAX_ESTIMATE_HOURS,parseTaskEstimateHours} from '../dist/planning-prefer
 import {periodReview} from '../dist/period-review.js';
 import {taskEstimateTotals,taskNotePath} from '../dist/task-hierarchy.js';
 import {addDays,comparison,period,validateBackup} from '../dist/model.js';
+import {saveDayLog,sleepMinutes} from '../dist/wellness.js';
 import {openVault,fail,getInput,digest,CliError} from './vault.js';
 
 const usage='sloy-cli --vault PATH [--settings FILE] [--json] <command>\n'+
@@ -24,11 +25,13 @@ const usage='sloy-cli --vault PATH [--settings FILE] [--json] <command>\n'+
  '  idea capture TITLE [--description TEXT] [--project-id ID] [--request-id ID]\n'+
  '  task complete|add-overplan ID [--date DATE]\n'+
  '  task reschedule ID --from DATE --to DATE (next day only)\n'+
+ '  sleep show --date DATE\n'+
+ '  sleep set --date DATE --bed YYYY-MM-DDTHH:MM --wake HH:MM [--replace]\n'+
  '  recovery status|resume\n'+
  'PERIOD: day, week, quarter, year. DATE: YYYY-MM-DD.';
 
-const strings=['vault','settings','input','proposal-id','description','project-id','request-id','date','from','to','area-id','parent-task-id','parent-project-id','suggest-on','due','recurrence','estimate','limit'];
-const options=Object.fromEntries([...strings.map(name=>[name,{type:'string'}]),['json',{type:'boolean'}],['help',{type:'boolean',short:'h'}],['version',{type:'boolean',short:'v'}]]);
+const strings=['vault','settings','input','proposal-id','description','project-id','request-id','date','from','to','area-id','parent-task-id','parent-project-id','suggest-on','due','recurrence','estimate','limit','bed','wake'];
+const options=Object.fromEntries([...strings.map(name=>[name,{type:'string'}]),['json',{type:'boolean'}],['replace',{type:'boolean'}],['help',{type:'boolean',short:'h'}],['version',{type:'boolean',short:'v'}]]);
 const formatDate=(value)=>{
  const d=new Date(value+'T12:00:00Z');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(value||'')||value<'0100-01-01'||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value)
@@ -111,6 +114,11 @@ function freezeDraft(state,p,raw,at){
   fail('STALE_DRAFT','The snapshot would differ from the proposed selection.');
  return snapshot;
 }
+const sleepFields=['bedDate','bedTime','wakeTime'];
+function sleepRecord(state,date){
+ const log=state.dayLogs[date];
+ return {date,bedDate:log?.bedDate||null,bedTime:log?.bedTime||null,wakeTime:log?.wakeTime||null,durationMinutes:sleepMinutes(date,log)};
+}
 function run(argv){
  let flags,args;
  try{({values:flags,positionals:args}=parseArgs({args:argv,options,allowPositionals:true}));}
@@ -166,6 +174,31 @@ function run(argv){
    title:value.task?.title??value.item?.title??value.id,
    ...(value.task?{task:item('task',value.task,decoded,totals),movedTo:rescheduledTo(value.task,date)||null}:{unavailable:true}),
   }))};
+ }else if(cmd==='sleep'){
+  if(action==='show'){
+   requireShape(2,2,['date']);
+   if(!flags.date)fail('USAGE','Supply --date YYYY-MM-DD.');
+   data=sleepRecord(read().state,formatDate(flags.date));
+  }else if(action==='set'){
+   requireShape(2,2,['date','bed','wake','replace']);
+   if(!flags.date||!flags.bed||!flags.wake)
+    fail('USAGE','Supply --date YYYY-MM-DD --bed YYYY-MM-DDTHH:MM --wake HH:MM.');
+   const date=formatDate(flags.date),match=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(flags.bed);
+   if(!match)fail('INVALID_SLEEP','Use --bed YYYY-MM-DDTHH:MM (local time, no offset).');
+   const fields={bedDate:match[1],bedTime:match[2],wakeTime:flags.wake};
+   if(sleepMinutes(date,fields)===null)
+    fail('INVALID_SLEEP','Use valid local times. Sleep must be 1 to 1440 minutes, ending on --date.');
+   data=write(state=>{
+    const existing=sleepRecord(state,date);
+    if(sleepFields.every(key=>existing[key]===fields[key]))return {...existing,alreadyApplied:true};
+    if(!flags.replace&&sleepFields.some(key=>existing[key]!==null&&existing[key]!==fields[key]))
+     fail('SLEEP_EXISTS','Different sleep values are already saved. Review the existing values before using --replace.',{existing});
+    const previous=state.dayLogs[date];
+    const saved=saveDayLog(state,date,{...previous,...fields});
+    state.dayLogs[date]={...previous,...saved};
+    return {...sleepRecord(state,date),alreadyApplied:false};
+   });
+  }else fail('USAGE','Use sleep show or sleep set.');
  }else if(cmd==='plan'){
   if(action==='freeze'){
    requireShape(2,2,['proposal-id']);
@@ -301,7 +334,8 @@ try{
 }catch(error){
  const code=error instanceof CliError?error.code:'OPERATION_FAILED';
  const message=error.message||String(error);
- if(json)console.log(JSON.stringify({ok:false,error:{code,message}}));
- else console.error(code+': '+message);
+ const details=error instanceof CliError?error.details:undefined;
+ if(json)console.log(JSON.stringify({ok:false,error:{code,message,...details}}));
+ else console.error(code+': '+message+(details?'\n'+JSON.stringify(details,null,2):''));
  process.exitCode=code==='USAGE'?2:1;
 }

@@ -5,9 +5,9 @@ import {createHash,randomUUID} from 'node:crypto';
 import {decodeVault,defaults,encodeVault} from '../native/codec.js';
 
 export class CliError extends Error {
- constructor(code,message){super(message);this.code=code;}
+ constructor(code,message,details){super(message);this.code=code;this.details=details;}
 }
-export function fail(code,message){throw new CliError(code,message);}
+export function fail(code,message,details){throw new CliError(code,message,details);}
 export const digest=value=>createHash('sha256').update(value).digest('hex');
 const limit=32*1024*1024;
 const stat=file=>{

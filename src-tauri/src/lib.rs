@@ -4,6 +4,7 @@ mod attachments;
 mod desktop_mcp;
 use serde::{Deserialize, Serialize};
 use sloy_core::{
+    snapshot,
     storage::{self, Changes, Folders, VaultFs},
     sync::{self, SyncReport, SyncSettings},
     vault_setup::{self, SetupFs, SetupInspection},
@@ -172,6 +173,41 @@ fn db_path(n: &Native, s: &Settings) -> PathBuf {
         storage::digest(s.vault_path.as_bytes())
     ))
 }
+#[tauri::command]
+async fn vault_snapshot_export(
+    app: tauri::AppHandle,
+    vault_path: String,
+) -> Result<snapshot::Preview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let _io = n.io.lock().map_err(error)?;
+        let settings = n.settings.lock().map_err(error)?.clone();
+        same_vault(&settings, &vault_path)?;
+        let fs = setup_files(
+            &app,
+            &settings.vault_path,
+            settings.android_tree_uri.as_deref(),
+        )?;
+        let db = storage::database(&db_path(&n, &settings))?;
+        snapshot::export(fs.as_ref(), &db, &settings.folders)
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
+async fn vault_snapshot_preview(
+    app: tauri::AppHandle,
+    settings: Settings,
+) -> Result<Option<snapshot::Preview>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let fs = file_system(&app, &settings)?;
+        snapshot::read_preview(fs.as_ref(), &settings.folders)
+    })
+    .await
+    .map_err(error)?
+}
+
 #[tauri::command]
 async fn vault_scan(
     app: tauri::AppHandle,
@@ -499,6 +535,8 @@ pub fn run() {
             vault_pick,
             vault_default,
             vault_scan,
+            vault_snapshot_export,
+            vault_snapshot_preview,
             vault_preview,
             vault_preview_status,
             vault_preview_pending,

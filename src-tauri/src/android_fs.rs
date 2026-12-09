@@ -269,14 +269,19 @@ impl sloy_core::vault_setup::SetupFs for AndroidVault {
     fn create_manifest(&self, data: &[u8]) -> Result<()> {
         use sloy_core::vault_setup::MANIFEST;
         let fs = self.app.android_fs();
-        let (uri, path) = fs
-            .create_new_file_and_return_relative_path(
-                &self.root,
-                MANIFEST,
-                Some("application/json"),
-            )
+        // SAF's relative-path helper prefixes root-level files with '/',
+        // so verify the returned document's actual provider-assigned name.
+        let uri = fs
+            .create_new_file(&self.root, MANIFEST, Some("application/json"))
             .map_err(|e| e.to_string())?;
-        if path != std::path::Path::new(MANIFEST) {
+        let name = match fs.get_metadata(&uri) {
+            Ok(entry) => entry.name().to_owned(),
+            Err(e) => {
+                let _ = fs.remove_file(&uri);
+                return Err(e.to_string());
+            }
+        };
+        if name != MANIFEST {
             let _ = fs.remove_file(&uri);
             return Err(
                 "Не удалось создать sloy.json без перезаписи; проверьте выбранную папку.".into(),

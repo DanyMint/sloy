@@ -12,6 +12,7 @@ pub struct AndroidVault {
     app: tauri::AppHandle,
     root: FsUri,
     cache: RefCell<HashMap<String, FsUri>>,
+    skip_archive: bool,
 }
 #[allow(dead_code)]
 impl AndroidVault {
@@ -28,7 +29,12 @@ impl AndroidVault {
             app: app.clone(),
             root,
             cache: RefCell::new(HashMap::new()),
+            skip_archive: false,
         })
+    }
+    pub fn with_cold_archive(mut self, folders: &sloy_core::storage::Folders) -> Self {
+        self.skip_archive = folders.cold_archive_available();
+        self
     }
     fn resolve(&self, path: &str) -> Result<FsUri> {
         safe_relative(path)?;
@@ -79,18 +85,25 @@ impl AndroidVault {
         uri: &FsUri,
         prefix: &str,
         out: &mut Vec<Entry>,
+        depth: usize,
         progress: &mut dyn FnMut(usize),
     ) -> Result<()> {
         progress(out.len());
-        for e in self.app.android_fs().read_dir(uri).map_err(|e| {
+        let children = self.app.android_fs().read_dir(uri).map_err(|e| {
             let folder = if prefix.is_empty() {
                 "корень"
             } else {
                 prefix
             };
             format!("Не удалось открыть каталог ({folder}): {e}")
-        })? {
-            if e.name().starts_with('.') {
+        })?;
+        let skip_archive = prefix.is_empty()
+            && self.skip_archive
+            && children
+                .iter()
+                .any(|entry| !entry.is_dir() && entry.name() == sloy_core::archive::ROOT_MARKER);
+        for e in children {
+            if e.name().starts_with('.') || (skip_archive && e.name() == "Archive") {
                 continue;
             }
             let path = if prefix.is_empty() {
@@ -99,7 +112,9 @@ impl AndroidVault {
                 format!("{prefix}/{}", e.name())
             };
             if e.is_dir() {
-                self.walk(e.uri(), &path, out, progress)?;
+                if depth > 1 {
+                    self.walk(e.uri(), &path, out, depth - 1, progress)?;
+                }
             } else if path.ends_with(".md") {
                 self.cache
                     .borrow_mut()
@@ -127,7 +142,39 @@ impl VaultFs for AndroidVault {
     fn entries_with_progress(&self, progress: &mut dyn FnMut(usize)) -> Result<Vec<Entry>> {
         let mut out = vec![];
         self.cache.borrow_mut().clear();
-        self.walk(&self.root, "", &mut out, progress)?;
+        self.walk(&self.root, "", &mut out, usize::MAX, progress)?;
+        Ok(out)
+    }
+    fn archive_enabled(&self) -> Result<bool> {
+        if !self.skip_archive {
+            return Ok(false);
+        }
+        let entries = self
+            .app
+            .android_fs()
+            .read_dir(&self.root)
+            .map_err(|e| e.to_string())?;
+        Ok(entries
+            .iter()
+            .any(|entry| !entry.is_dir() && entry.name() == sloy_core::archive::ROOT_MARKER))
+    }
+    fn archive_entries(&self, prefix: &str, depth: usize) -> Result<Vec<Entry>> {
+        sloy_core::archive::validate_path(prefix)?;
+        let mut uri = self.root.clone();
+        for part in prefix.split('/') {
+            let fs = self.app.android_fs();
+            let child = fs
+                .read_dir(&uri)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|entry| entry.is_dir() && entry.name() == part);
+            let Some(child) = child else {
+                return Ok(Vec::new());
+            };
+            uri = child.uri().clone();
+        }
+        let mut out = Vec::new();
+        self.walk(&uri, prefix, &mut out, depth, &mut |_| {})?;
         Ok(out)
     }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>> {

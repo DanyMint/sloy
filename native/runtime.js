@@ -45,6 +45,8 @@ function saveDayEdits(){
  dayEdits.clear();
 }
 const native={editDayField,
+ archiveList:request=>invoke('vault_archive_list',{vaultPath:settings.vaultPath,request}),
+ archiveRead:path=>invoke('vault_archive_read',{vaultPath:settings.vaultPath,path}),
  flush:()=>engine.flush(),
  pickAttachment:()=>invoke('pick_task_attachment',{vaultPath:settings.vaultPath}),
  openAttachment:path=>invoke('open_task_attachment',{vaultPath:settings.vaultPath,path}),

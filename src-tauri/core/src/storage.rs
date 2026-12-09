@@ -88,6 +88,27 @@ impl Default for Folders {
     }
 }
 impl Folders {
+    /// Older vaults may already have a configured folder at Archive.
+    pub fn cold_archive_available(&self) -> bool {
+        [
+            &self.areas,
+            &self.projects,
+            &self.habits,
+            &self.habit_records,
+            &self.journals,
+            &self.knowledge,
+            &self.attachments,
+        ]
+        .iter()
+        .all(|path| {
+            !path
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .eq_ignore_ascii_case("Archive")
+        })
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.attachments.split('/').any(|part| {
             part.starts_with('.')
@@ -182,12 +203,19 @@ pub trait VaultFs {
         progress(entries.len());
         Ok(entries)
     }
+    fn archive_enabled(&self) -> Result<bool> {
+        Ok(false)
+    }
+    fn archive_entries(&self, _prefix: &str, _depth: usize) -> Result<Vec<Entry>> {
+        Err("Этот тип хранилища не поддерживает отдельный архив".into())
+    }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>>;
     fn write(&self, path: &str, data: &[u8]) -> Result<()>;
     fn trash(&self, path: &str) -> Result<()>;
 }
 pub struct DiskFs {
     pub root: PathBuf,
+    skip_archive: bool,
 }
 pub fn safe_relative(value: &str) -> Result<PathBuf> {
     let p = Path::new(value);
@@ -207,7 +235,14 @@ impl DiskFs {
         if !root.is_dir() {
             return Err("Выберите каталог хранилища".into());
         }
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            skip_archive: false,
+        })
+    }
+    pub fn with_cold_archive(mut self, folders: &Folders) -> Self {
+        self.skip_archive = folders.cold_archive_available();
+        self
     }
     pub fn resolve(&self, path: &str) -> Result<PathBuf> {
         let rel = safe_relative(path)?;
@@ -229,34 +264,70 @@ impl DiskFs {
 fn millis(t: std::time::SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
 }
-impl VaultFs for DiskFs {
-    fn entries(&self) -> Result<Vec<Entry>> {
+impl DiskFs {
+    fn list_markdown(
+        &self,
+        dir: &Path,
+        max_depth: usize,
+        skip_archive: bool,
+    ) -> Result<Vec<Entry>> {
         let mut entries = vec![];
-        for e in WalkDir::new(&self.root)
+        for entry in WalkDir::new(dir)
             .follow_links(false)
+            .max_depth(max_depth)
             .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+            .filter_entry(|e| {
+                let name = e.file_name().to_string_lossy();
+                e.depth() == 0
+                    || (!name.starts_with('.')
+                        && !(skip_archive && e.depth() == 1 && name == "Archive"))
+            })
         {
-            let e = e.map_err(|e| e.to_string())?;
-            if !e.file_type().is_file()
-                || e.path().extension().and_then(|v| v.to_str()) != Some("md")
+            let entry = entry.map_err(|e| e.to_string())?;
+            if !entry.file_type().is_file()
+                || entry.path().extension().and_then(|v| v.to_str()) != Some("md")
             {
                 continue;
             }
-            let m = e.metadata().map_err(|e| e.to_string())?;
+            let meta = entry.metadata().map_err(|e| e.to_string())?;
             entries.push(Entry {
-                path: e
+                path: entry
                     .path()
                     .strip_prefix(&self.root)
                     .unwrap()
                     .to_string_lossy()
                     .replace('\\', "/"),
-                modified: millis(m.modified().map_err(|e| e.to_string())?),
-                size: m.len(),
-                created: m.created().ok().map(millis),
+                modified: millis(meta.modified().map_err(|e| e.to_string())?),
+                size: meta.len(),
+                created: meta.created().ok().map(millis),
             });
         }
         Ok(entries)
+    }
+}
+impl VaultFs for DiskFs {
+    fn entries(&self) -> Result<Vec<Entry>> {
+        self.list_markdown(&self.root, usize::MAX, self.archive_enabled()?)
+    }
+    fn archive_enabled(&self) -> Result<bool> {
+        if !self.skip_archive {
+            return Ok(false);
+        }
+        match fs::symlink_metadata(self.root.join(crate::archive::ROOT_MARKER)) {
+            Ok(meta) => Ok(meta.file_type().is_file()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    fn archive_entries(&self, prefix: &str, depth: usize) -> Result<Vec<Entry>> {
+        crate::archive::validate_path(prefix)?;
+        let dir = self.resolve(prefix)?;
+        match fs::symlink_metadata(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+            Err(e) => Err(e.to_string()),
+            Ok(meta) if meta.is_dir() => self.list_markdown(&dir, depth, false),
+            _ => Err("Путь архива не является папкой".into()),
+        }
     }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>> {
         let file = fs::File::open(self.resolve(path)?).map_err(|e| e.to_string())?;

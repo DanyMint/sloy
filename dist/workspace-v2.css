@@ -297,3 +297,16 @@ details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outlin
 .select-task.plan-transfer{width:30px;height:30px;margin:0;border-radius:6px;background:var(--subtle)}
 .select-task.plan-transfer:hover,.select-task.plan-transfer:focus-visible{color:var(--accent-text);background:var(--accent-soft)}
 @media(pointer:coarse){.select-task.plan-transfer{min-width:44px;min-height:44px}}
+
+/* Cold archive: its results and controls are independent of active task lists. */
+[data-cold-archive]:not(:empty) { display: grid; gap: 0.75rem; margin-block: 1rem; }
+[data-cold-archive] h2, [data-cold-archive] h3 { margin: 0; }
+[data-cold-archive] .scope-actions, [data-cold-archive] .archive-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+[data-cold-archive] .archive-search input[type="search"] { flex: 1 1 12rem; min-width: 0; }
+[data-cold-archive] [aria-pressed="true"] { font-weight: 650; text-decoration: underline; }
+[data-cold-archive] .project-archive-row { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 0.5rem; }
+[data-cold-archive] .project-archive-row button { max-width: 100%; overflow-wrap: anywhere; }
+[data-cold-archive] .archive-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-cold-archive] .scope-actions { justify-content: flex-start; }
+[data-cold-archive] :is([role="status"], section, div):empty { display: none; }
+[data-cold-archive]:not(:empty) + .flow-empty { display: none; }

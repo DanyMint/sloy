@@ -1,4 +1,5 @@
 import {journalBlockTarget} from './journal-navigation.js';
+import {insideCollapsedCompletedTasks} from './task-rows.js';
 
 export const VIM_HELP_BUTTON_KEY='sloy-vim-help-button';
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
@@ -48,7 +49,7 @@ const byCode=new Map(listCommands.filter(command=>command[3]).map(([id,,,code])=
 const destinationByCode=new Map(destinations.map(([id,,,code])=>[code,id]));
 const movement=new Set(['up','down','left','right','first','last']);
 const groupCommands=new Set(['move','plan','complete']);
-const visible=node=>!!node?.getClientRects().length&&!node.closest('[inert]');
+const visible=node=>!!node?.getClientRects().length&&!node.closest('[inert]')&&!insideCollapsedCompletedTasks(node);
 
 export function readVimHelpButton(){
  try{return localStorage.getItem(VIM_HELP_BUTTON_KEY)!=='off';}catch{return true;}

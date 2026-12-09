@@ -184,7 +184,13 @@ async function recovery(){
 }
 async function check({force=false,rebuild=false,retry=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild,retry});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
 function engineSettings(s){return {...s.folders,vaultPath:s.vaultPath,vaultName:s.vaultPath.split(/[\\/]/).pop()};}
+function resetMcpAccess(previousPath){
+ if(desktopMcp&&previousPath!==settings.vaultPath){
+  try{saveMcpPrefs(localStorage,settings.vaultPath,{enabled:false,allowCreate:false,allowCreateStructure:false});}catch{/* Disabled by default for the new vault. */}
+ }
+}
 async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}){
+ const previousPath=settings.vaultPath;
  const resumable=android&&nextSettings.vaultPath.startsWith('content://');
  if(setup||resumable){
   const previous=engine;
@@ -201,7 +207,11 @@ async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}
      candidate.accept(report);
      return candidate;
     },
-    save:settings=>invoke('settings_save',{settings}),
+    save:async settings=>{
+     if(desktopMcp)await configureMcp(true);
+     try{return await invoke('settings_save',{settings});}
+     catch(error){if(desktopMcp)await configureMcp();throw error;}
+    },
     progress:value=>{
      const started=!vaultIndexState;
      vaultIndexState=value;
@@ -217,6 +227,8 @@ async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}
    status='Хранилище подключено';
    lastReport=report;
    engine.refreshView();
+   resetMcpAccess(previousPath);
+   if(desktopMcp)await configureMcp();
   }finally{
    vaultIndexState=null;
    vaultIndexResuming=false;
@@ -224,12 +236,9 @@ async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}
   }
   return;
  }
- const previousPath=settings.vaultPath;
  await configureMcp(true);
  settings=await invoke('settings_save',{settings:nextSettings});
- if(desktopMcp&&previousPath!==settings.vaultPath){
-  try{saveMcpPrefs(localStorage,settings.vaultPath,{enabled:false,allowCreate:false,allowCreateStructure:false});}catch{/* Disabled by default for the new vault. */}
- }
+ resetMcpAccess(previousPath);
  connected=false;
  engine.settings={...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()};
  engine.requiresFull=true;

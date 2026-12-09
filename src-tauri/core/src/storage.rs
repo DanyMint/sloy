@@ -168,7 +168,7 @@ impl Folders {
         p.starts_with(&format!("{}/", self.knowledge))
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,
     pub modified: i64,
@@ -177,6 +177,11 @@ pub struct Entry {
 }
 pub trait VaultFs {
     fn entries(&self) -> Result<Vec<Entry>>;
+    fn entries_with_progress(&self, progress: &mut dyn FnMut(usize)) -> Result<Vec<Entry>> {
+        let entries = self.entries()?;
+        progress(entries.len());
+        Ok(entries)
+    }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>>;
     fn write(&self, path: &str, data: &[u8]) -> Result<()>;
     fn trash(&self, path: &str) -> Result<()>;
@@ -442,6 +447,375 @@ fn created_day(bytes: &[u8], created: Option<i64>, cfg: &Folders) -> Option<Stri
         .and_then(DateTime::<Utc>::from_timestamp_millis)
         .map(|d| d.with_timezone(&zone).format("%Y-%m-%d").to_string())
 }
+type IndexedNote = (String, Option<String>, Option<String>, Option<String>);
+
+fn read_indexed(
+    fs: &dyn VaultFs,
+    entry: &Entry,
+    cfg: &Folders,
+    verify_length: bool,
+) -> Result<IndexedNote> {
+    let is_knowledge = cfg.knowledge(&entry.path);
+    let bytes = fs.read(
+        &entry.path,
+        if is_knowledge { Some(256 * 1024) } else { None },
+    )?;
+    let expected = if is_knowledge {
+        entry.size.min(256 * 1024)
+    } else {
+        entry.size
+    };
+    if verify_length
+        && expected > 0
+        && expected <= 32 * 1024 * 1024
+        && bytes.len() as u64 != expected
+    {
+        return Err(format!(
+            "Размер заметки изменился или данные прочитаны не полностью: {}. Повторите чтение.",
+            entry.path
+        ));
+    }
+    let (day, kind) = if is_knowledge {
+        (
+            created_day(&bytes, entry.created, cfg),
+            Some(knowledge_kind(&bytes, &entry.path, cfg)),
+        )
+    } else {
+        (None, None)
+    };
+    let hash = digest(&bytes);
+    let text = if cfg.managed(&entry.path) {
+        if bytes.len() >= 32 * 1024 * 1024 {
+            return Err(format!("Слишком большая заметка: {}", entry.path));
+        }
+        Some(String::from_utf8(bytes).map_err(|_| format!("Заметка не UTF-8: {}", entry.path))?)
+    } else {
+        None
+    };
+    Ok((hash, text, day, kind))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IndexPhase {
+    Listing,
+    Reading,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexProgress {
+    pub phase: IndexPhase,
+    pub processed: usize,
+    pub total: Option<usize>,
+    pub reused: usize,
+    pub retry: usize,
+}
+
+const CHECKPOINT_FILES: usize = 16;
+const CHECKPOINT_BYTES: usize = 4 * 1024 * 1024;
+const CHECKPOINT_TIME: std::time::Duration = std::time::Duration::from_millis(750);
+const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+const STAGING_CONFIG: &str = "resumable.v1.folders";
+
+fn index_schema(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS index_checkpoint (
+            path TEXT PRIMARY KEY, modified INTEGER NOT NULL, size INTEGER NOT NULL,
+            created INTEGER, hash TEXT NOT NULL, text TEXT, day TEXT, kind TEXT
+        );",
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn config_for(db: &Connection, key: &str) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    db.query_row("SELECT value FROM meta WHERE key=?1", [key], |row| {
+        row.get(0)
+    })
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+fn flush_checkpoint(db: &mut Connection, rows: &mut Vec<(&Entry, IndexedNote)>) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    {
+        let mut put = tx
+            .prepare("INSERT OR REPLACE INTO index_checkpoint VALUES (?1,?2,?3,?4,?5,?6,?7,?8)")
+            .map_err(|e| e.to_string())?;
+        for (e, (hash, text, day, kind)) in rows.drain(..) {
+            put.execute(params![
+                e.path,
+                e.modified,
+                e.size as i64,
+                e.created,
+                hash,
+                text,
+                day,
+                kind
+            ])
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn listed(fs: &dyn VaultFs, progress: &mut impl FnMut(IndexProgress)) -> Result<Vec<Entry>> {
+    let event = |processed| IndexProgress {
+        phase: IndexPhase::Listing,
+        processed,
+        total: None,
+        reused: 0,
+        retry: 0,
+    };
+    progress(event(0));
+    let mut last = std::time::Instant::now();
+    let entries = fs.entries_with_progress(&mut |processed| {
+        if last.elapsed() >= PROGRESS_INTERVAL {
+            progress(event(processed));
+            last = std::time::Instant::now();
+        }
+    })?;
+    sort_entries(entries)
+}
+
+fn sort_entries(mut entries: Vec<Entry>) -> Result<Vec<Entry>> {
+    entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    if let Some(pair) = entries.windows(2).find(|pair| pair[0].path == pair[1].path) {
+        return Err(format!("Неоднозначный путь заметки: {}", pair[0].path));
+    }
+    Ok(entries)
+}
+
+/// Index a full snapshot without mutating the vault. Checkpoints are durable
+/// batches separate from the published index. Provider reads never hold a
+/// SQLite write transaction. An interrupted run keeps the old published index.
+pub fn scan_resumable(
+    fs: &dyn VaultFs,
+    db: &mut Connection,
+    cfg: &Folders,
+    mut progress: impl FnMut(IndexProgress),
+) -> Result<Scan> {
+    cfg.validate()?;
+    index_schema(db)?;
+    let config = serde_json::to_string(cfg).map_err(|e| e.to_string())?;
+    if config_for(db, STAGING_CONFIG)?.as_deref() != Some(config.as_str()) {
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM index_checkpoint", [])
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?1,?2)",
+            params![STAGING_CONFIG, config],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    let mut entries = listed(fs, &mut progress)?;
+    let mut files_read = 0;
+    let mut retry = 0;
+    let relevant = |e: &&Entry| {
+        e.path.contains(".sync-conflict-") || cfg.managed(&e.path) || cfg.knowledge(&e.path)
+    };
+
+    'refresh: loop {
+        let selected: Vec<_> = entries
+            .iter()
+            .filter(|entry| {
+                !entry.path.contains(".sync-conflict-")
+                    && (cfg.managed(&entry.path) || cfg.knowledge(&entry.path))
+            })
+            .collect();
+        let total = selected.len();
+        let reading = |processed, reused| IndexProgress {
+            phase: IndexPhase::Reading,
+            processed,
+            total: Some(total),
+            reused,
+            retry,
+        };
+        progress(reading(0, 0));
+        let mut batch = Vec::new();
+        let mut bytes = 0;
+        let mut reused = 0;
+        let mut last_checkpoint = std::time::Instant::now();
+        let mut last_progress = std::time::Instant::now();
+        for (i, e) in selected.iter().enumerate() {
+            // Android providers can return 0 for an unknown last-modified date.
+            // Never reuse such a row from another pass, even if size matches.
+            let fresh = e.modified > 0
+                && e.size > 0
+                && db
+                    .prepare_cached(
+                        "SELECT EXISTS(SELECT 1 FROM index_checkpoint
+                 WHERE path=?1 AND modified=?2 AND size=?3 AND created IS ?4)",
+                    )
+                    .map_err(|error| error.to_string())?
+                    .query_row(
+                        params![e.path, e.modified, e.size as i64, e.created],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .map_err(|error| error.to_string())?;
+            if fresh {
+                reused += 1;
+            } else {
+                let row = match read_indexed(fs, e, cfg, true) {
+                    Ok(row) => row,
+                    Err(error) => {
+                        flush_checkpoint(db, &mut batch)?;
+                        // A disappearing/replaced note is often a concurrent
+                        // sync, not a lasting access failure. Revalidate once
+                        // and continue only when the read set really changed.
+                        if let Ok(current) = fs.entries().and_then(sort_entries) {
+                            if !entries
+                                .iter()
+                                .filter(relevant)
+                                .eq(current.iter().filter(relevant))
+                            {
+                                entries = current;
+                                retry += 1;
+                                continue 'refresh;
+                            }
+                        }
+                        return Err(error);
+                    }
+                };
+                files_read += 1;
+                bytes += row.1.as_ref().map_or(0, String::len);
+                batch.push((*e, row));
+            }
+            if batch.len() >= CHECKPOINT_FILES
+                || bytes >= CHECKPOINT_BYTES
+                || last_checkpoint.elapsed() >= CHECKPOINT_TIME
+            {
+                flush_checkpoint(db, &mut batch)?;
+                bytes = 0;
+                last_checkpoint = std::time::Instant::now();
+            }
+            if i + 1 == total || last_progress.elapsed() >= PROGRESS_INTERVAL {
+                progress(reading(i + 1, reused));
+                last_progress = std::time::Instant::now();
+            }
+        }
+        flush_checkpoint(db, &mut batch)?;
+
+        // Changes during a read are not published. Restart from the fresh
+        // listing and reuse only matching checkpoint revisions.
+        let current = sort_entries(fs.entries()?)?;
+        if !entries
+            .iter()
+            .filter(relevant)
+            .eq(current.iter().filter(relevant))
+        {
+            entries = current;
+            retry += 1;
+            continue;
+        }
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let mut documents = Vec::new();
+        let mut knowledge = BTreeMap::new();
+        let mut knowledge_by_type: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
+        let mut unknown_dates = 0;
+        let conflicts = entries
+            .iter()
+            .filter(|e| e.path.contains(".sync-conflict-"))
+            .map(|e| e.path.clone())
+            .collect();
+        let active: HashSet<_> = selected.iter().map(|e| e.path.as_str()).collect();
+        let deleted_paths = {
+            let mut existing = tx
+                .prepare("SELECT path FROM files")
+                .map_err(|e| e.to_string())?;
+            let rows = existing
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            let mut stale = Vec::new();
+            for row in rows {
+                let path = row.map_err(|e| e.to_string())?;
+                if !active.contains(path.as_str()) {
+                    stale.push(path);
+                }
+            }
+            stale
+        };
+        for path in &deleted_paths {
+            tx.execute("DELETE FROM files WHERE path=?1", [path])
+                .map_err(|e| e.to_string())?;
+        }
+        {
+            let mut get = tx.prepare(
+                "SELECT hash,text,day,kind FROM index_checkpoint WHERE path=?1 AND modified=?2 AND size=?3 AND created IS ?4"
+            ).map_err(|e| e.to_string())?;
+            let mut publish = tx.prepare(
+                "INSERT OR REPLACE INTO files (path,modified,size,hash,text,day,kind) VALUES (?1,?2,?3,?4,?5,?6,?7)"
+            ).map_err(|e| e.to_string())?;
+            for e in selected {
+                let (hash, text, day, kind): IndexedNote = get
+                    .query_row(
+                        params![e.path, e.modified, e.size as i64, e.created],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .map_err(|err| format!("Индекс не удалось завершить для {}: {err}", e.path))?;
+                publish
+                    .execute(params![
+                        e.path,
+                        e.modified,
+                        e.size as i64,
+                        hash,
+                        text,
+                        day,
+                        kind
+                    ])
+                    .map_err(|e| e.to_string())?;
+                if cfg.knowledge(&e.path) {
+                    if let Some(day) = day {
+                        *knowledge.entry(day.clone()).or_default() += 1;
+                        *knowledge_by_type
+                            .entry(day)
+                            .or_default()
+                            .entry(kind.unwrap_or_else(|| "other".into()))
+                            .or_default() += 1;
+                    } else {
+                        unknown_dates += 1;
+                    }
+                }
+                if let Some(text) = text {
+                    documents.push(Document {
+                        path: e.path.clone(),
+                        text,
+                        hash,
+                    });
+                }
+            }
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('folders',?1)",
+            [config],
+        )
+        .map_err(|e| e.to_string())?;
+        // Keep warmed checkpoint rows for future opens, but prune deleted or
+        // reconfigured entries in the same transaction as publication.
+        tx.execute(
+            "DELETE FROM index_checkpoint WHERE path NOT IN (SELECT path FROM files)",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        return Ok(Scan {
+            documents,
+            full: true,
+            deleted_paths,
+            knowledge,
+            knowledge_by_type,
+            conflicts,
+            files_checked: current.len(),
+            files_read,
+            unknown_dates,
+        });
+    }
+}
 pub fn scan(
     fs: &dyn VaultFs,
     db: &mut Connection,
@@ -504,6 +878,10 @@ pub fn scan_with_written_paths(
     let mut files_read = 0;
     let mut unknown_dates = 0;
     let tx = db.transaction().map_err(|e| e.to_string())?;
+    let checkpoints = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_checkpoint')",
+        [], |row| row.get::<_, bool>(0),
+    ).map_err(|e| e.to_string())?;
     let mut upsert = tx
         .prepare(
             "INSERT OR REPLACE INTO files (path,modified,size,hash,text,day,kind) VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -528,28 +906,7 @@ pub fn scan_with_written_paths(
                 .unwrap_or(true);
         let (hash, text, day, kind) = if changed {
             files_read += 1;
-            let bytes = fs.read(&e.path, if is_knowledge { Some(256 * 1024) } else { None })?;
-            let (day, kind) = if is_knowledge {
-                (
-                    created_day(&bytes, e.created, cfg),
-                    Some(knowledge_kind(&bytes, &e.path, cfg)),
-                )
-            } else {
-                (None, None)
-            };
-            let hash = digest(&bytes);
-            let text = if managed {
-                if bytes.len() >= 32 * 1024 * 1024 {
-                    return Err(format!("Слишком большая заметка: {}", e.path));
-                }
-                Some(
-                    String::from_utf8(bytes)
-                        .map_err(|_| format!("Заметка не UTF-8: {}", e.path))?,
-                )
-            } else {
-                None
-            };
-            (hash, text, day, kind)
+            read_indexed(fs, e, cfg, false)?
         } else {
             let (_, _, hash, text, day, kind) = cached.unwrap();
             (hash, text, day, kind)
@@ -567,6 +924,13 @@ pub fn scan_with_written_paths(
             }
         }
         if changed {
+            if checkpoints {
+                tx.execute(
+                    "DELETE FROM index_checkpoint WHERE path=?1 AND hash<>?2",
+                    params![e.path, hash],
+                )
+                .map_err(|e| e.to_string())?;
+            }
             upsert
                 .execute(params![
                     e.path,
@@ -590,6 +954,10 @@ pub fn scan_with_written_paths(
     drop(upsert);
     let deleted_paths: Vec<_> = old.into_keys().collect();
     for p in &deleted_paths {
+        if checkpoints {
+            tx.execute("DELETE FROM index_checkpoint WHERE path=?1", [p])
+                .map_err(|e| e.to_string())?;
+        }
         tx.execute("DELETE FROM files WHERE path=?1", [p])
             .map_err(|e| e.to_string())?;
     }

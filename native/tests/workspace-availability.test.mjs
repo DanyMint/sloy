@@ -40,3 +40,19 @@ test('vault availability pauses editable fields without blocking plan dialogs or
   }
  }
 });
+
+test('indexing a candidate keeps the old vault settings and pages navigable without enabling writes',()=>{
+ const main={},editField={},habitSection={};
+ const document={
+  querySelector:()=>main,
+  querySelectorAll:selector=>selector.includes('#plan-capacity')?[editField]:selector.includes('#journal-focus')?[habitSection]:[]
+ };
+ updateWorkspaceAvailability(document,'settings',{busy:true,connected:true,indexing:true});
+ assert.equal(main.inert,false);
+ assert.equal(editField.disabled,true);
+ assert.equal(habitSection.inert,true);
+ updateWorkspaceAvailability(document,'ideas',{busy:true,connected:true,indexing:true});
+ assert.equal(main.inert,false);
+ updateWorkspaceAvailability(document,'settings',{busy:true,connected:true});
+ assert.equal(main.inert,true);
+});

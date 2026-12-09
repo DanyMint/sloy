@@ -28,6 +28,7 @@ struct Native {
     settings: Mutex<Settings>,
     io: Mutex<()>,
     preview: Mutex<()>,
+    preview_progress: Mutex<Option<storage::IndexProgress>>,
     data: PathBuf,
 }
 fn error(e: impl std::fmt::Display) -> String {
@@ -129,6 +130,94 @@ async fn vault_scan(
     .await
     .map_err(error)?
 }
+// Record the intended Android folder separately from active settings. Do not persist
+// the Syncthing configuration or its credentials in an indexing checkpoint.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingVault {
+    vault_path: String,
+    android_tree_uri: Option<String>,
+    folders: Folders,
+}
+fn pending_path(n: &Native) -> PathBuf {
+    n.data.join("pending-vault-index.json")
+}
+fn remember_preview(n: &Native, s: &Settings) -> Result<(), String> {
+    use std::io::Write;
+    let pending = PendingVault {
+        vault_path: s.vault_path.clone(),
+        android_tree_uri: s.android_tree_uri.clone(),
+        folders: s.folders.clone(),
+    };
+    let bytes = serde_json::to_vec(&pending).map_err(error)?;
+    let path = pending_path(n);
+    let temp = path.with_extension("tmp");
+    let mut out = fs::File::create(&temp).map_err(error)?;
+    out.write_all(&bytes)
+        .and_then(|_| out.sync_all())
+        .map_err(error)?;
+    drop(out);
+    fs::rename(temp, path).map_err(error)?;
+    #[cfg(unix)]
+    fs::File::open(&n.data)
+        .and_then(|f| f.sync_all())
+        .map_err(error)?;
+    Ok(())
+}
+#[tauri::command]
+fn vault_preview_pending(n: State<Native>) -> Result<Option<serde_json::Value>, String> {
+    if !cfg!(target_os = "android") {
+        return Ok(None);
+    }
+    let bytes = match fs::read(pending_path(&n)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(error(e)),
+    };
+    let pending: PendingVault = serde_json::from_slice(&bytes).map_err(error)?;
+    if !pending.vault_path.starts_with("content://") {
+        return Err("Не удалось восстановить выбранную папку Android.".into());
+    }
+    pending.folders.validate()?;
+    let current = n.settings.lock().map_err(error)?;
+    Ok(Some(redact(Settings {
+        vault_path: pending.vault_path,
+        android_tree_uri: pending.android_tree_uri,
+        folders: pending.folders,
+        syncthing: current.syncthing.clone(),
+    })))
+}
+#[tauri::command]
+fn vault_preview_status(n: State<Native>) -> Result<Option<serde_json::Value>, String> {
+    let progress = n.preview_progress.lock().map_err(error)?;
+    progress
+        .as_ref()
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(error)
+}
+#[tauri::command]
+fn vault_preview_clear(n: State<Native>) -> Result<(), String> {
+    if !cfg!(target_os = "android") {
+        return Ok(());
+    }
+    let _preview = n
+        .preview
+        .try_lock()
+        .map_err(|_| "Индексация ещё выполняется.")?;
+    match fs::remove_file(pending_path(&n)) {
+        Ok(()) => {
+            #[cfg(unix)]
+            fs::File::open(&n.data)
+                .and_then(|f| f.sync_all())
+                .map_err(error)?;
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(error(e)),
+    }
+}
+
 // Read and validate a candidate vault without changing the active vault.
 #[tauri::command]
 async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<storage::Scan, String> {
@@ -137,15 +226,31 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
     }
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
-        // Do not block active-vault I/O if an Android document provider stalls,
-        // and do not start another expensive scan after a client-side timeout.
-        let _preview = n.preview.try_lock().map_err(|_| {
-            "Предыдущая проверка папки ещё выполняется. Подождите и повторите попытку."
-        })?;
+        // When Android recreates the WebView before the native worker finishes,
+        // its restored request can reuse the completed checkpoint. Waiting here
+        // does not block the WebView or I/O for a different active vault.
+        let _preview = n.preview.lock().map_err(error)?;
         settings.folders.validate()?;
+        remember_preview(&n, &settings)?;
+        // A reconfiguration of the active folder uses its SQLite file as well;
+        // serialize only that case, leaving a different active vault independent.
+        let is_current = n.settings.lock().map_err(error)?.vault_path == settings.vault_path;
+        let _same_vault_io = if is_current {
+            Some(n.io.lock().map_err(error)?)
+        } else {
+            None
+        };
         let fs = file_system(&app, &settings)?;
         let mut db = storage::database(&db_path(&n, &settings))?;
-        storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true)
+        let report = storage::scan_resumable(fs.as_ref(), &mut db, &settings.folders, |p| {
+            if let Ok(mut current) = n.preview_progress.lock() {
+                *current = Some(p);
+            }
+        });
+        if let Ok(mut current) = n.preview_progress.lock() {
+            *current = None;
+        }
+        report
     })
     .await
     .map_err(error)?
@@ -310,6 +415,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 io: Mutex::new(()),
                 preview: Mutex::new(()),
+                preview_progress: Mutex::new(None),
                 data,
             });
             Ok(())
@@ -321,6 +427,9 @@ pub fn run() {
             vault_default,
             vault_scan,
             vault_preview,
+            vault_preview_status,
+            vault_preview_pending,
+            vault_preview_clear,
             vault_commit,
             syncthing_sync,
             vault_recovery,

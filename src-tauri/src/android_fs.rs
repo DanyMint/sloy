@@ -214,6 +214,82 @@ impl VaultFs for AndroidVault {
         Ok(())
     }
 }
+#[cfg(target_os = "android")]
+impl sloy_core::vault_setup::SetupFs for AndroidVault {
+    fn name(&self) -> Result<String> {
+        Ok(self
+            .app
+            .android_fs()
+            .get_metadata(&self.root)
+            .map(|entry| entry.name().to_owned())
+            .unwrap_or_else(|_| "Выбранная папка".into()))
+    }
+    fn children(
+        &self,
+        directory: &str,
+        limit: usize,
+    ) -> Result<Vec<sloy_core::vault_setup::Child>> {
+        use sloy_core::vault_setup::{Child, ChildKind};
+        let fs = self.app.android_fs();
+        let uri = if directory.is_empty() {
+            self.root.clone()
+        } else {
+            safe_relative(directory)?;
+            fs.resolve_dir_uri(&self.root, directory)
+                .map_err(|e| e.to_string())?
+        };
+        fs.read_dir_with_range(&uri, ..limit as u64)
+            .map_err(|e| e.to_string())
+            .map(|children| {
+                children
+                    .into_iter()
+                    .map(|entry| Child {
+                        name: entry.name().to_owned(),
+                        kind: if entry.is_dir() {
+                            ChildKind::Directory
+                        } else {
+                            ChildKind::File
+                        },
+                    })
+                    .collect()
+            })
+    }
+    fn create_directory(&self, directory: &str) -> Result<()> {
+        let path = safe_relative(directory)?;
+        let (_, actual) = self
+            .app
+            .android_fs()
+            .create_dir_all_and_return_relative_path(&self.root, &path)
+            .map_err(|e| e.to_string())?;
+        if actual != path {
+            return Err(format!("Провайдер Android изменил имя папки: {directory}"));
+        }
+        Ok(())
+    }
+    fn create_manifest(&self, data: &[u8]) -> Result<()> {
+        use sloy_core::vault_setup::MANIFEST;
+        let fs = self.app.android_fs();
+        // SAF's relative-path helper prefixes root-level files with '/',
+        // so verify the returned document's actual provider-assigned name.
+        let uri = fs
+            .create_new_file(&self.root, MANIFEST, Some("application/json"))
+            .map_err(|e| e.to_string())?;
+        let name = match fs.get_metadata(&uri) {
+            Ok(entry) => entry.name().to_owned(),
+            Err(e) => {
+                let _ = fs.remove_file(&uri);
+                return Err(e.to_string());
+            }
+        };
+        if name != MANIFEST {
+            let _ = fs.remove_file(&uri);
+            return Err(
+                "Не удалось создать sloy.json без перезаписи; проверьте выбранную папку.".into(),
+            );
+        }
+        fs.write(&uri, data).map_err(|e| e.to_string())
+    }
+}
 #[allow(dead_code)]
 pub fn pick(app: &tauri::AppHandle) -> Result<Option<serde_json::Value>> {
     let fs = app.android_fs();

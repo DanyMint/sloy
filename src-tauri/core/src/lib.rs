@@ -5,3 +5,5 @@ pub mod mcp_client_config;
 pub mod page_preview;
 pub mod storage;
 pub mod sync;
+
+pub mod vault_setup;

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sloy_core::{
     storage::{self, Changes, Folders, VaultFs},
     sync::{self, SyncReport, SyncSettings},
+    vault_setup::{self, SetupFs, SetupInspection},
 };
 use std::{
     fs,
@@ -90,6 +91,74 @@ fn file_system(app: &tauri::AppHandle, s: &Settings) -> Result<Box<dyn VaultFs>,
         let _ = app;
         Ok(Box::new(storage::DiskFs::new(Path::new(&s.vault_path))?))
     }
+}
+fn setup_files(
+    app: &tauri::AppHandle,
+    path: &str,
+    tree: Option<&str>,
+) -> Result<Box<dyn SetupFs>, String> {
+    if path.trim().is_empty() {
+        return Err("Сначала выберите хранилище в настройках".into());
+    }
+    #[cfg(target_os = "android")]
+    if path.starts_with("content://") {
+        return Ok(Box::new(android_fs::AndroidVault::new(app, path, tree)?));
+    }
+    let _ = (app, tree);
+    Ok(Box::new(storage::DiskFs::new(Path::new(path))?))
+}
+#[tauri::command]
+async fn vault_setup_inspect(
+    app: tauri::AppHandle,
+    vault_path: String,
+    android_tree_uri: Option<String>,
+) -> Result<SetupInspection, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let _preview = n.preview.try_lock().map_err(|_| {
+            "Предыдущая проверка папки ещё выполняется. Подождите и повторите попытку."
+        })?;
+        let fallback = {
+            let current = n.settings.lock().map_err(error)?;
+            if current.vault_path == vault_path {
+                current.folders.clone()
+            } else {
+                Folders::default()
+            }
+        };
+        let fs = setup_files(&app, &vault_path, android_tree_uri.as_deref())?;
+        vault_setup::inspect(fs.as_ref(), fallback)
+    })
+    .await
+    .map_err(error)?
+}
+#[tauri::command]
+async fn vault_setup_apply(
+    app: tauri::AppHandle,
+    vault_path: String,
+    android_tree_uri: Option<String>,
+    folders: Folders,
+    mode: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let _preview = n
+            .preview
+            .try_lock()
+            .map_err(|_| "Дождитесь проверки папки.")?;
+        vault_setup::validate(&folders)?;
+        if mode == "local" {
+            return Ok(());
+        }
+        let fs = setup_files(&app, &vault_path, android_tree_uri.as_deref())?;
+        match mode.as_str() {
+            "initialize" => vault_setup::initialize_empty(fs.as_ref(), folders),
+            "saveManifest" => vault_setup::save_missing_manifest(fs.as_ref(), folders),
+            _ => Err("Неизвестный режим настройки хранилища.".into()),
+        }
+    })
+    .await
+    .map_err(error)?
 }
 fn same_vault(s: &Settings, path: &str) -> Result<(), String> {
     if s.vault_path != path {
@@ -221,9 +290,6 @@ fn vault_preview_clear(n: State<Native>) -> Result<(), String> {
 // Read and validate a candidate vault without changing the active vault.
 #[tauri::command]
 async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<storage::Scan, String> {
-    if !cfg!(target_os = "android") || !settings.vault_path.starts_with("content://") {
-        return Err("Предварительная проверка доступна для выбранной папки Android.".into());
-    }
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
         // When Android recreates the WebView before the native worker finishes,
@@ -231,7 +297,11 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
         // does not block the WebView or I/O for a different active vault.
         let _preview = n.preview.lock().map_err(error)?;
         settings.folders.validate()?;
-        remember_preview(&n, &settings)?;
+        let resumable =
+            cfg!(target_os = "android") && settings.vault_path.starts_with("content://");
+        if resumable {
+            remember_preview(&n, &settings)?;
+        }
         // A reconfiguration of the active folder uses its SQLite file as well;
         // serialize only that case, leaving a different active vault independent.
         let is_current = n.settings.lock().map_err(error)?.vault_path == settings.vault_path;
@@ -242,6 +312,9 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
         };
         let fs = file_system(&app, &settings)?;
         let mut db = storage::database(&db_path(&n, &settings))?;
+        if !resumable {
+            return storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true);
+        }
         let report = storage::scan_resumable(fs.as_ref(), &mut db, &settings.folders, |p| {
             if let Ok(mut current) = n.preview_progress.lock() {
                 *current = Some(p);
@@ -430,6 +503,8 @@ pub fn run() {
             vault_preview_status,
             vault_preview_pending,
             vault_preview_clear,
+            vault_setup_inspect,
+            vault_setup_apply,
             vault_commit,
             syncthing_sync,
             vault_recovery,

@@ -2,6 +2,7 @@ import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
 import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
 import {installTaskFileDrop} from './task-file-drop.js';
 import {VaultEngine} from './engine.js';
+import {connectCandidateVault} from './vault-connection.js';
 import {defaults} from './codec.js';
 import {knowledgeSettingsHTML,updateKnowledgeMode,knowledgeRulesFromForm,knowledgeStatisticsHTML} from './knowledge-ui.js';
 import {registerWindowClose} from './window-close.js';
@@ -44,7 +45,7 @@ const native={editDayField,
  openLink:url=>invoke('open_task_link',{url}),
  linkHtml:url=>invoke('task_link_html',{url}),
  get canWrite(){return connected&&!busy;},get state(){return structuredClone(engine.state);},get settings(){return settings;},save:state=>{if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();scheduleViewRefresh();}};window.nativeSloy=native;
-const desktopMcp=isDesktopMcp(navigator);
+const desktopMcp=isDesktopMcp(navigator),android=/Android/i.test(navigator.userAgent);
 let mcpSettings,mcpToken,mcpTickRunning=false,mcpWriting=false,mcpConfigureQueue=Promise.resolve();
 let mcpStatus={enabled:false,active:{},events:[]},mcpError='';
 const mcpPrefs=()=>readMcpPrefs(localStorage,connected?settings.vaultPath:'');
@@ -170,7 +171,29 @@ async function recovery(){
  if(!modal.open)modal.showModal();
 }
 async function check({force=false,rebuild=false,retry=false}={}){if(busy||!settings.vaultPath)return;busy=true;updateWorkspaceAvailability(document,lastContext?.page,{busy,connected});paint();try{if(force)syncStatus=settings.syncthing.enabled?'Синхронизация и сверка…':'';paint();await engine.reconcile({force,rebuild,retry});connected=true;}catch(e){status=String(e.message||e);if(force&&settings.syncthing.enabled)syncStatus=status;binding?.toast(status);}finally{busy=false;saveDayEdits();decorate();}}
-async function openVault(nextSettings,{force=true}={}){
+function engineSettings(s){return {...s.folders,vaultPath:s.vaultPath,vaultName:s.vaultPath.split(/[\\/]/).pop()};}
+async function openVault(nextSettings,{force=true,progress}={}){
+ if(android&&nextSettings.vaultPath.startsWith('content://')){
+  const previous=engine;
+  const {candidate,settings:next,report}=await connectCandidateVault(nextSettings,{
+   preview:settings=>invoke('vault_preview',{settings}),
+   prepare:(report,settings)=>{
+    const candidate=new VaultEngine(previous.io,{settings:engineSettings(settings),today:previous.today,onState:()=>false});
+    candidate.accept(report);
+    return candidate;
+   },
+   save:settings=>invoke('settings_save',{settings}),progress
+  });
+  settings={...next,requiresVaultSetup:true};
+  engine=candidate;
+  engine.onState=previous.onState;
+  engine.onStatus=previous.onStatus;
+  connected=true;
+  status='Хранилище подключено';
+  lastReport=report;
+  engine.refreshView();
+  return;
+ }
  const previousPath=settings.vaultPath;
  await configureMcp(true);
  settings=await invoke('settings_save',{settings:nextSettings});
@@ -190,6 +213,7 @@ async function saveSettingsForm(form){
  if(busy)return;
  const vault=form.id==='native-vault-form';
  const message=form.querySelector(vault?'[data-native-vault-status]':'[data-native-sync-save-status]');
+ let keepsPrevious=false;
  busy=true;paint();message.textContent='Сохранение…';
  try{
   const v=new FormData(form);
@@ -200,8 +224,9 @@ async function saveSettingsForm(form){
    folders.knowledgeTypes=knowledgeRulesFromForm(v);
    new Intl.DateTimeFormat('en',{timeZone:folders.timezone}).format(new Date());
    const vaultPath=String(v.get('vaultPath')).trim();
+   keepsPrevious=android&&vaultPath.startsWith('content://')&&connected;
    const androidTreeUri=selectedVault?.path===vaultPath?selectedVault.androidTreeUri??null:vaultPath===settings.vaultPath?settings.androidTreeUri:null;
-   await openVault({...settings,vaultPath,androidTreeUri,folders},{force:false});
+   await openVault({...settings,vaultPath,androidTreeUri,folders},{force:false,progress:value=>{message.textContent=value;}});
    synced=false;syncStatus='';lastSyncAt=null;
    selectedVault=null;
    message.textContent='Хранилище подключено';
@@ -214,7 +239,7 @@ async function saveSettingsForm(form){
    synced=false;syncStatus='';lastSyncAt=null;
    message.textContent='Настройки Syncthing сохранены';
   }
- }catch(e){message.textContent=String(e.message||e);}
+ }catch(e){message.textContent=(keepsPrevious?'Прежнее хранилище остаётся подключено. ':'')+String(e.message||e);}
  finally{busy=false;saveDayEdits();decorate();}
 }
 async function selectStartupVault(){
@@ -240,11 +265,11 @@ async function selectStartupVault(){
    busy=true;
    const buttons=dialog.querySelectorAll('button');
    buttons.forEach(control=>control.disabled=true);
-   message.textContent='Подключение хранилища…';
+   message.textContent=android&&button.dataset.vaultChoice==='other'?'Выберите папку в системном окне…':'Подключение хранилища…';
    try{
     const selection=await invoke(button.dataset.vaultChoice==='default'?'vault_default':'vault_pick');
     if(!selection){message.textContent='';return;}
-    await openVault({...settings,vaultPath:selection.path,androidTreeUri:selection.androidTreeUri??null});
+    await openVault({...settings,vaultPath:selection.path,androidTreeUri:selection.androidTreeUri??null},{progress:value=>{message.textContent=value;}});
     dialog.close();
     resolve();
    }catch(error){message.textContent=String(error.message||error);}
@@ -276,7 +301,7 @@ document.addEventListener('change',e=>{if(e.target.name==='knowledgeMode')update
 document.addEventListener('invalid',e=>{if(!['native-vault-form','native-sync-form'].includes(e.target.form?.id))return;for(let parent=e.target.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;if(e.target.closest('#native-sync-options'))$('#native-sync-options').hidden=false;},true);
 document.addEventListener('submit',e=>{if(['native-vault-form','native-sync-form'].includes(e.target.id)){e.preventDefault();e.stopImmediatePropagation();saveSettingsForm(e.target);}},true);
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(binding&&!dirtyModal())check({force:true});}});
-if(!/Android/i.test(navigator.userAgent))installTaskFileDrop({
+if(!android)installTaskFileDrop({
  getVault:()=>settings.vaultPath,canWrite:()=>!!binding&&native.canWrite,
  canAttach:id=>binding?.canAttachFiles(id),attach:(target,links)=>binding?.attachFiles(target,links),
  invoke,toast:message=>binding?.toast(message)

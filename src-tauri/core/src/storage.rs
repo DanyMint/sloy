@@ -615,6 +615,9 @@ pub fn scan_with_written_paths(
 }
 pub fn commit(fs: &dyn VaultFs, changes: &Changes) -> Result<()> {
     let mut paths = HashSet::new();
+    // Missing files are common in a new batch of journal notes. SAF listings
+    // are recursive provider calls, so reuse one snapshot during validation.
+    let mut existing: Option<HashSet<String>> = None;
     for (path, expected) in changes
         .writes
         .iter()
@@ -628,7 +631,10 @@ pub fn commit(fs: &dyn VaultFs, changes: &Changes) -> Result<()> {
         let actual = match fs.read(path, None) {
             Ok(b) => Some(digest(&b)),
             Err(_) => {
-                if fs.entries()?.iter().any(|e| &e.path == path) {
+                if existing.is_none() {
+                    existing = Some(fs.entries()?.into_iter().map(|entry| entry.path).collect());
+                }
+                if existing.as_ref().is_some_and(|paths| paths.contains(path)) {
                     return Err(format!("Не удалось прочитать {path}"));
                 }
                 None

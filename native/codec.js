@@ -149,10 +149,46 @@ export function decodeVault(documents,settings={},previousNotes=[]){
  state.vaultPath=settings.vaultPath||'';state.vault=settings.vaultName||'';
  const validated=validateBackup(state);
  for(const task of validated.tasks)bindings.get(task.id).task=structuredClone(task);
- return {state:validated,notes,bindings};
+ // Compare derived content to what we read, not to the note's formatting.
+ // Keep the baseline independent of later changes to the app state.
+ const paths=new Map([...bindings].map(([key,{note}])=>[key,note.path]));
+ const journals=new Map(Object.entries(journalPlans(validated)).filter(([key])=>bindings.has(key))
+  .map(([key,plan])=>[key,journalView(validated,key,plan,paths)]));
+ return {state:validated,notes,bindings,journals};
 }
 const fmt=s=>String(s||'').replace(/[\r\n]+/g,' ');
-function summary(state,key){const [type,part]=key.split(':'),anchor=type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':part,p=period(type,anchor),days=Object.entries(state.knowledgeFacts||{}).filter(([d])=>d>=p.start&&d<=p.end),logs=Object.entries(state.dayLogs).filter(([d])=>d>=p.start&&d<=p.end);const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;return {knowledgeCreated:days.reduce((s,[,f])=>s+f.count,0),knowledgeByType:knowledgeSummary(state.knowledgeFacts,p.start,p.end).byType,sleepMinutes:avg(logs.map(([d,l])=>sleepMinutes(d,l)).filter(Number.isFinite)),wellbeing:avg(logs.map(([,l])=>l.wellbeing).filter(Number.isFinite)),daysRecorded:days.length};}
+function summary(state,key){const [type,part]=key.split(':'),anchor=type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':part,p=period(type,anchor),days=Object.entries(state.knowledgeFacts||{}).filter(([d])=>d>=p.start&&d<=p.end),logs=Object.entries(state.dayLogs).filter(([d])=>d>=p.start&&d<=p.end).sort(([a],[b])=>a.localeCompare(b));const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;return {knowledgeCreated:days.reduce((s,[,f])=>s+f.count,0),knowledgeByType:knowledgeSummary(state.knowledgeFacts,p.start,p.end).byType,sleepMinutes:avg(logs.map(([d,l])=>sleepMinutes(d,l)).filter(Number.isFinite)),wellbeing:avg(logs.map(([,l])=>l.wellbeing).filter(Number.isFinite)),daysRecorded:days.length};}
+function journalPlans(state){
+ const plans={...state.plans};
+ const days=new Set([...Object.keys(state.dayLogs),...Object.keys(state.knowledgeFacts||{})]);
+ for(const day of days)plans['day:'+day]??={selected:[],goal:'',capacity:8,snapshot:null,reflection:state.dayLogs[day]?.note||'',journalVersion:2};
+ return plans;
+}
+function sameJournalValue(a,b){
+ if(a===b)return true;
+ if(a==null||b==null||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameJournalValue(a[key],b[key]));
+}
+function journalView(state,key,plan,paths){
+ const [type,part]=key.split(':'),day=type==='day'?part:null;
+ const items=plan.snapshot?.items||plan.selected.map(id=>state.tasks.find(t=>t.id===id)).filter(Boolean);
+ const projects=plan.snapshot?.focusProjects||(plan.focusProjects||[]).map(id=>state.projects.find(p=>p.id===id)).filter(Boolean);
+ const selected=items.map(t=>'- '+fmt(t.title)+' → '+(link(paths.get(t.id)||t.source)||t.id)).concat(projects.map(p=>'- '+fmt(p.name)+' → '+link(paths.get(p.id))));
+ const p=period(type,type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':part);
+ const done=state.tasks.filter(t=>t.done&&!t.cancelled&&t.completedAt>=p.start&&t.completedAt<=p.end)
+  .sort((a,b)=>a.completedAt.localeCompare(b.completedAt)||(a.id<b.id?-1:a.id>b.id?1:0));
+ const stats=summary(state,key);
+ return {
+  fields:{sloy_plan:copy(plan),...(day?{sloy_day:structuredClone(state.dayLogs[day]),sloy_knowledge:structuredClone(state.knowledgeFacts?.[day])}:{}),sloy_statistics:stats},
+  regions:{
+   plan:'## План'+(plan.snapshot?' · зафиксирован '+plan.snapshot.at:' · черновик')+'\n\n'+fmt(plan.snapshot?.goal||plan.goal)+'\n\n'+selected.join('\n'),
+   fact:'## Сделано\n\n'+done.map(t=>'- '+fmt(t.title)+' · '+t.completedAt).join('\n'),
+   reflection:'## Что беру с собой дальше\n\n'+(plan.reflection||''),
+   stats:'## Статистика\n\nСоздано заметок Knowledge: '+stats.knowledgeCreated+'\n\n'+knowledgeCategories.map(({id,label})=>'- '+label+': '+stats.knowledgeByType[id]).join('\n')+'\n\nСредний сон, ч: '+(stats.sleepMinutes===null?'—':(stats.sleepMinutes/60).toFixed(1))+'\n\nСамочувствие: '+(stats.wellbeing===null?'—':stats.wellbeing.toFixed(1))
+  }
+ };
+}
 export function finalizeKnowledge(state,counts,today,at=new Date().toISOString(),byType){
  state.knowledgeFacts??={};for(const day of new Set([...Object.keys(counts),...Object.keys(state.knowledgeFacts)])){
   if(day>today)continue;const old=state.knowledgeFacts[day];if(old?.closed)continue;
@@ -213,16 +249,16 @@ export function encodeVault(state,decoded,settings={}){
    writes.delete(b.note.path);deletes.push({path:b.note.path,expectedHash:b.note.hash});
   }
  }
- const journalDays=new Set([...Object.keys(state.dayLogs),...Object.keys(state.knowledgeFacts||{})]);for(const day of journalDays)if(!state.plans['day:'+day])state.plans['day:'+day]={selected:[],goal:'',capacity:8,snapshot:null,reflection:state.dayLogs[day]?.note||'',journalVersion:2};
- for(const [key,plan] of Object.entries(state.plans)){
-  const note=make(key,cfg.journals+'/'+({day:'Daily',week:'Weekly',quarter:'Quarterly',year:'Yearly'}[key.split(':')[0]]||'Legacy'),key.replace(':',' ')),day=key.startsWith('day:')?key.slice(4):null,items=plan.snapshot?.items||plan.selected.map(id=>state.tasks.find(t=>t.id===id)).filter(Boolean),projects=plan.snapshot?.focusProjects||(plan.focusProjects||[]).map(id=>state.projects.find(p=>p.id===id)).filter(Boolean);
-  const selected=items.map(t=>'- '+fmt(t.title)+' → '+(link(paths.get(t.id)||t.source)||t.id)).concat(projects.map(p=>'- '+fmt(p.name)+' → '+link(paths.get(p.id))));
-  let body=region(note.body,'plan','## План'+(plan.snapshot?' · зафиксирован '+plan.snapshot.at:' · черновик')+'\n\n'+fmt(plan.snapshot?.goal||plan.goal)+'\n\n'+selected.join('\n'));
-  const [type,part]=key.split(':'),p=period(type,type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':part),done=state.tasks.filter(t=>t.done&&!t.cancelled&&t.completedAt>=p.start&&t.completedAt<=p.end);
-  body=region(body,'fact','## Сделано\n\n'+done.map(t=>'- '+fmt(t.title)+' · '+t.completedAt).join('\n'));
-  body=region(body,'reflection','## Что беру с собой дальше\n\n'+(plan.reflection||''));const stats=summary(state,key);
-  body=region(body,'stats','## Статистика\n\nСоздано заметок Knowledge: '+stats.knowledgeCreated+'\n\n'+knowledgeCategories.map(({id,label})=>'- '+label+': '+stats.knowledgeByType[id]).join('\n')+'\n\nСредний сон, ч: '+(stats.sleepMinutes===null?'—':(stats.sleepMinutes/60).toFixed(1))+'\n\nСамочувствие: '+(stats.wellbeing===null?'—':stats.wellbeing.toFixed(1)));
-  writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:patched(note,{sloy_type:'journal',sloy_id:note.meta.sloy_id||'journal-'+key,period:key,sloy_plan:copy(plan),...(day?{sloy_day:state.dayLogs[day],sloy_knowledge:state.knowledgeFacts?.[day]}:{}),sloy_statistics:stats},body)});
+ for(const [key,plan] of Object.entries(journalPlans(state))){
+  const view=journalView(state,key,plan,paths),previous=decoded.journals.get(key);
+  const fields=previous?Object.fromEntries(Object.entries(view.fields).filter(([name,value])=>!sameJournalValue(value,previous.fields[name]))):view.fields;
+  const regions=Object.entries(view.regions).filter(([name,value])=>!previous||value!==previous.regions[name]);
+  if(!Object.keys(fields).length&&!regions.length)continue;
+  const folder=cfg.journals+'/'+({day:'Daily',week:'Weekly',quarter:'Quarterly',year:'Yearly'}[key.split(':')[0]]||'Legacy');
+  const note=make(key,folder,key.replace(':',' '));
+  let body=note.body;
+  for(const [name,content] of regions)body=region(body,name,content);
+  writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:patched(note,{sloy_type:'journal',sloy_id:note.meta.sloy_id||'journal-'+key,period:key,...fields},body)});
  }
  for(const day of Object.keys(state.habitEntries)){
   const note=make('counters:'+day,cfg.habitRecords,day),counters=state.habitEntries[day],body=region(note.body,'counters','## Счётчики\n\n'+Object.entries(counters).map(([id,v])=>'- '+fmt(state.habits.find(h=>h.id===id)?.name||id)+': '+v.value+' / '+v.target+' '+v.unit).join('\n'));

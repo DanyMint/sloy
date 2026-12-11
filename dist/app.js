@@ -67,13 +67,17 @@ let anchor=/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')||'')&&!Number.isNaN(date
 let timeFormat=readTimeFormat(),vimHelpButton=readVimHelpButton();
 let estimateMinimums=readEstimateMinimums();
 let search='',filter='all',toastTimer,editingId=null;
-let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(query.get('page'))?query.get('page'):'planner',entityId=query.get('entity')||'';
+const requestedPage=query.get('page');
+let page=['today','planner','zones','projects','areas','ideas','habits','analytics','settings'].includes(requestedPage)?requestedPage:
+ requestedPage==='diary'||query.has('view')&&!query.has('page')?'planner':dayStartPage(),entityId=query.get('entity')||'';
 const appDay=today();
 let todayGrouping='manual';
 try{todayGrouping=todayView(localStorage.getItem(TODAY_VIEW_KEY));}catch{}
 const readTodayOrder=day=>{try{return JSON.parse(localStorage.getItem(todayOrderKey(day))||'[]');}catch{return [];}};
 let todayScreenDay=appDay,habitEntryDate=appDay,editingDestination='',editingRepeatId='',treeClickTimer,treeExpanded={},scopeLayouts={},collapsedSections={};
-try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');const previous=localStorage.getItem('kontur-open-day');if(previous&&previous!==appDay||query.get('page')==='tasks'||!query.has('page')&&!query.has('view')){page=dayStartPage();type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
+try{treeExpanded=JSON.parse(localStorage.getItem('kontur-tree')||'{}');}catch{}
+try{scopeLayouts=JSON.parse(localStorage.getItem('kontur-project-layouts')||'{}');}catch{}
+try{const previous=localStorage.getItem('kontur-open-day');if(page!=='settings'&&previous&&previous!==appDay){page=dayStartPage();type='day';anchor=appDay;}localStorage.setItem('kontur-open-day',appDay);}catch{}
 let logDate=anchor,habitArchiveOpen=false,habitView='cards',analyticsContext={anchor,span:4,grain:'week',x:'sleep',y:'productivity',chart:'overlay'};
 try{if(localStorage.getItem('kontur-habit-view')==='list')habitView='list';}catch{}
 if(query.get('page')==='diary')history.replaceState(null,'','?page=planner&view='+type+'&date='+anchor);

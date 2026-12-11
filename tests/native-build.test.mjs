@@ -27,6 +27,9 @@ test('native preparation supports CRLF sources and paths with spaces without cha
   const domain=await readFile(join(root,'.native-web/domain.js'),'utf8');
   assert.ok(domain.includes("const next=appendOccurrence(state,task,due"));
   assert.ok((await readFile(join(root,'.native-web/platform.js'),'utf8')).length>0);
+  const html=await readFile(join(root,'.native-web/index.html'),'utf8');
+  // The native boot waits for the vault before mounting its first page.
+  assert.match(html,/<div id="planner-view"[^>]*\bhidden\b[^>]*>/u);
   for(const [path,text] of originals)assert.equal(await readFile(path,'utf8'),text);
  }finally{await rm(root,{recursive:true,force:true});}
 });

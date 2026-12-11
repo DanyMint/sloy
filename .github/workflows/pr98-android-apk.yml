@@ -1,0 +1,99 @@
+name: Build test APK from PR 98
+
+on:
+  push:
+    branches: [build/pr98-android-8030b92]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Android APK (PR 98)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8030b9200131d69c3bb42f13cc429ab5e4d76e8c
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 8030b9200131d69c3bb42f13cc429ab5e4d76e8c
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.2
+          install_args: node rust
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          key: android-arm64
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-sdk36-ndk28-${{ hashFiles('package-lock.json', 'scripts/prepare-android.mjs') }}
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - run: echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run android:init
+      - name: Select available signing
+        id: signing
+        env:
+          SIGNING_AVAILABLE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          if [[ "$SIGNING_AVAILABLE" == "true" ]]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.signing.outputs.release == 'true'
+        run: npm run android:release
+      - if: steps.signing.outputs.release == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 scripts/sign-android.py
+      - if: steps.signing.outputs.release != 'true'
+        run: npm run android:debug
+      - name: Verify the test APK
+        env:
+          RELEASE: ${{ steps.signing.outputs.release }}
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          mkdir pr98-apk
+          if [[ "$RELEASE" == "true" ]]; then
+            apks=(release/*.apk)
+            kind=signed
+          else
+            apks=(src-tauri/gen/android/app/build/outputs/apk/**/*arm64*.apk)
+            if [[ ${#apks[@]} == 0 ]]; then
+              apks=(src-tauri/gen/android/app/build/outputs/apk/**/*.apk)
+            fi
+            kind=debug
+          fi
+          test "${#apks[@]}" -eq 1
+          file="Sloy-PR98-8030b92-android-arm64-$kind.apk"
+          cp "${apks[0]}" "pr98-apk/$file"
+          python3 scripts/check-apk-icons.py "pr98-apk/$file"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "pr98-apk/$file" > pr98-apk/SIGNING.txt
+          printf '%s\n' "$(git rev-parse HEAD)" > pr98-apk/SOURCE
+          cd pr98-apk
+          sha256sum "$file" > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sloy-PR98-8030b92-Android-ARM64
+          path: pr98-apk/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,3 +1,4 @@
+import {startupScreen} from './startup-screen.js';
 import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
 import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
 import {installTaskFileDrop} from './task-file-drop.js';
@@ -445,29 +446,42 @@ if(!android)installTaskFileDrop({
  canAttach:id=>binding?.canAttachFiles(id),attach:(target,links)=>binding?.attachFiles(target,links),
  invoke,toast:message=>binding?.toast(message)
 });
-settings=await invoke('settings_get');settings.folders={...defaults,...settings.folders};settings.syncthing??={};
-engine=new VaultEngine({commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath,writtenPaths)=>{const report=await invoke('vault_scan',{rebuild,initial,vaultPath,writtenPaths});report.knowledge[date()]??=0;return report;},sync:()=>invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}))},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onState:(state,{saved,externalIds})=>{
- if(!binding)return;
- // While the editor is open the displayed fields still describe the previous
- // view. Keep that merge base until the form has been saved or dismissed.
- if($('#modal').open||editingDayField()||pointerEditing)return false;
- applyDayEdits(state);
- binding.set(state,{reset:!saved,externalIds});
-},onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;paint();}});
-if(settings.vaultPath.trim()){
- try{await engine.reconcile({force:true});connected=true;}
- catch(e){status=String(e.message||e);}
+const startup=startupScreen(document,()=>location.reload());
+let pendingPreview;
+try{
+ settings=await invoke('settings_get');settings.folders={...defaults,...settings.folders};settings.syncthing??={};
+ engine=new VaultEngine({commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath,writtenPaths)=>{startup.stage('scan');const report=await invoke('vault_scan',{rebuild,initial,vaultPath,writtenPaths});report.knowledge[date()]??=0;return report;},sync:()=>{if(settings.syncthing.enabled)startup.stage('sync');return invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}));}},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onState:(state,{saved,externalIds})=>{
+  if(!binding)return;
+  // While the editor is open the displayed fields still describe the previous
+  // view. Keep that merge base until the form has been saved or dismissed.
+  if($('#modal').open||editingDayField()||pointerEditing)return false;
+  applyDayEdits(state);
+  binding.set(state,{reset:!saved,externalIds});
+ },onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;paint();}});
+ if(settings.vaultPath.trim()){
+  try{await engine.reconcile({force:true});connected=true;}
+  catch(e){status=String(e.message||e);}
+ }
+ pendingPreview=android?await invoke('vault_preview_pending').catch(()=>null):null;
+ if(pendingPreview?.vaultPath?.startsWith('content://')){
+  pendingPreview={...pendingPreview,folders:{...defaults,...pendingPreview.folders},syncthing:pendingPreview.syncthing??{}};
+ }else pendingPreview=null;
+ if(!connected){
+  if(settings.requiresVaultSetup||pendingPreview){
+   startup.show(false);
+   await selectStartupVault(pendingPreview);
+   startup.show(true);
+   pendingPreview=null;
+  }
+  else history.replaceState(null,'','?page=settings');
+ }
+ document.body.insertAdjacentHTML('beforeend',vaultProgressHTML('global'));
+ await import('./app.js');
+}catch(error){
+ startup.fail();
+ throw error;
 }
-let pendingPreview=android?await invoke('vault_preview_pending').catch(()=>null):null;
-if(pendingPreview?.vaultPath?.startsWith('content://')){
- pendingPreview={...pendingPreview,folders:{...defaults,...pendingPreview.folders},syncthing:pendingPreview.syncthing??{}};
-}else pendingPreview=null;
-if(!connected){
- if(settings.requiresVaultSetup||pendingPreview){await selectStartupVault(pendingPreview);pendingPreview=null;}
- else history.replaceState(null,'','?page=settings');
-}
-document.body.insertAdjacentHTML('beforeend',vaultProgressHTML('global'));
-await import('./app.js');
+startup.finish();
 $('#modal').addEventListener('close',scheduleViewRefresh);
 // Wait until the gesture finishes before remounting views on a deferred scan.
 document.addEventListener('pointerdown',()=>{pointerEditing=true;},true);

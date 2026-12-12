@@ -22,7 +22,7 @@ export function enableTaskSwipe({canComplete,onComplete,root=document}){
   if(gesture){reset();return;}
   if(event.pointerType!=='touch'||event.isPrimary===false||event.button!==0||event.clientX<24)return;
   const row=event.target.closest('[data-swipe-task]');
-  if(!row||event.target.closest('[data-task-drag-grip],input,select,textarea,a,[contenteditable="true"],button:not(.task-title):not(.plan-task-title)')||!canComplete(row.dataset.swipeTask,row))return;
+  if(!row||event.target.closest('input,select,textarea,a,[contenteditable="true"],button:not(.task-title):not(.plan-task-title)')||!canComplete(row.dataset.swipeTask,row))return;
   gesture={row,id:row.dataset.swipeTask,pointerId:event.pointerId,x:event.clientX,y:event.clientY,dx:0,locked:false,threshold:swipeThreshold(row.getBoundingClientRect().width)};
  });
  root.addEventListener('pointermove',event=>{
@@ -47,6 +47,7 @@ export function enableTaskSwipe({canComplete,onComplete,root=document}){
   if(g.locked){if(event.cancelable)event.preventDefault();blockedUntil=Date.now()+500;}
   reset();if(complete)onComplete(g.id);
  });
+ root.addEventListener('sloy-task-hold',reset);
  root.addEventListener('pointercancel',reset);
  root.addEventListener('scroll',reset,true);
  root.addEventListener('visibilitychange',reset);

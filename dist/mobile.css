@@ -203,10 +203,11 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
  .weekly-menu-popover button{min-height:44px}
 }
 
-/* Touch dragging starts only on the grip; the rest of the row can scroll or swipe. */
-.task-drag-grip{display:none}
+/* Leave scrolling and pinch zoom native until a stationary hold claims the gesture. */
+:is([data-drop-parent],[data-drag-task]){touch-action:pan-y pinch-zoom}
 @media(any-pointer:coarse){
- .task-drag-grip{display:inline-grid;place-items:center;flex:0 0 26px;min-inline-size:26px;min-block-size:36px;color:var(--secondary);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
- .task-drag-grip svg{pointer-events:none}
- [data-vault-readonly] .task-drag-grip{display:none}
+ :is([data-drop-parent],[data-drag-task]){user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 }
+.is-touch-held{outline:1px solid var(--accent-text);outline-offset:-1px;border-radius:6px}
+
+#collection-view.is-moving-tasks .kanban-board{scroll-snap-type:none}

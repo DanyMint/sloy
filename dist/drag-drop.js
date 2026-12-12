@@ -1,3 +1,5 @@
+import {installTaskHold} from './task-hold.js';
+
 // The + buttons and column selects remain keyboard/touch alternatives.
 export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,orderableSiblings,describeParentDrop,canStartTouch=()=>true,scopeSelection,onScopeSelect,onError}){
  let drag=null,highlight=null,highlightPosition=null,nativeStart=null;
@@ -111,7 +113,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  }
  function scrollTouchDrag(){
   scrollFrame=0;
-  if(!gesture?.capture||!gesture.point||!gesture.row.isConnected)return;
+  if(!gesture?.touch||!gesture.point||!gesture.row.isConnected)return;
   const {point,scope}=gesture;
   const {clientX:x,clientY:y}=point;
   const edge=(value,low,high)=>value<low+32?-Math.ceil((low+32-value)/3):value>high-32?Math.ceil((value-high+32)/3):0;
@@ -137,11 +139,10 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   gesture=null;
   if(scrollFrame){window.cancelAnimationFrame(scrollFrame);scrollFrame=0;}
   completed.scope.classList.remove('is-moving-tasks');
-  completed.row?.classList.remove('is-status-drag-source','is-dragging');
+  completed.row?.classList.remove('is-status-drag-source','is-dragging','is-touch-held');
   completed.preview?.remove();
   setHighlight(null);
-  const capture=completed.capture||completed.scope;
-  if(capture.hasPointerCapture(completed.pointerId))capture.releasePointerCapture(completed.pointerId);
+  if(!completed.touch&&completed.scope.hasPointerCapture(completed.pointerId))completed.scope.releasePointerCapture(completed.pointerId);
   if(!completed.row&&!drop&&completed.scope.isConnected)select(completed.scope,completed.previous);
   if(target)try{
    const id=rowId(target.target);
@@ -159,18 +160,6 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   skipClick=false;
   nativeStart=null;
   if(gesture||event.target.closest('[data-vault-readonly]'))return;
-  if(event.pointerType==='touch'||event.pointerType==='pen'){
-   const grip=event.target.closest('[data-task-drag-grip]');
-   if(!grip||!canStartTouch())return;
-   const row=grip.closest('[data-drop-parent],[data-drag-task][draggable="true"]');
-   const kanban=row?.dataset.dragSource==='kanban';
-   const scope=row?.closest(kanban?'#collection-view':'[data-task-selection]');
-   if(!scope)return;
-   const id=kanban?row.dataset.dragTask:rowId(row);
-   if(event.cancelable)event.preventDefault();
-   gesture={scope,row,id,ids:[id],source:kanban?'kanban':'scope',capture:grip,pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
-   return;
-  }
   if(event.pointerType!=='mouse')return;
   const nativeRow=event.target.closest('[data-drag-task][draggable="true"]');
   if(nativeRow){
@@ -214,15 +203,11 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   if(row)anchor={scope,key:identifyRow(row)};
   else event.preventDefault();
  },true);
- document.addEventListener('pointermove',event=>{
-  if(!gesture||gesture.pointerId!==event.pointerId)return;
-  const {scope,row,ids,x,y}=gesture;
-  if(!scope.isConnected||row&&!row.isConnected||!gesture.capture&&!(event.buttons&1)){finishScope(event);return;}
-  if(!gesture.started){
-   if(Math.hypot(event.clientX-x,event.clientY-y)<5)return;
+ function startScope(){
+  const {row,scope,ids}=gesture;
    gesture.started=true;
    skipClick=true;
-   (gesture.capture||scope).setPointerCapture(event.pointerId);
+   if(!gesture.touch)scope.setPointerCapture(gesture.pointerId);
    const preview=document.createElement('div');
    preview.className=row?'scope-drag-preview':'scope-marquee';
    preview.setAttribute('aria-hidden','true');
@@ -233,18 +218,27 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    }
    document.body.append(preview);
    gesture.preview=preview;
+ }
+ function moveRow(event){
+  const {clientX,clientY}=event;
+  gesture.preview.style.left=Math.min(clientX+14,window.innerWidth-gesture.preview.offsetWidth-6)+'px';
+  gesture.preview.style.top=Math.min(clientY+18,window.innerHeight-gesture.preview.offsetHeight-6)+'px';
+  highlightGesture(event);
+  if(gesture.touch&&window.requestAnimationFrame){
+   gesture.point={clientX,clientY};
+   if(!scrollFrame)scrollFrame=window.requestAnimationFrame(scrollTouchDrag);
+  }
+ }
+ document.addEventListener('pointermove',event=>{
+  if(!gesture||gesture.touch||gesture.pointerId!==event.pointerId)return;
+  const {scope,row,x,y}=gesture;
+  if(!scope.isConnected||row&&!row.isConnected||!(event.buttons&1)){finishScope(event);return;}
+  if(!gesture.started){
+   if(Math.hypot(event.clientX-x,event.clientY-y)<5)return;
+   startScope();
   }
   const {clientX,clientY}=event;
-  if(row){
-   gesture.preview.style.left=Math.min(clientX+14,window.innerWidth-gesture.preview.offsetWidth-6)+'px';
-   gesture.preview.style.top=Math.min(clientY+18,window.innerHeight-gesture.preview.offsetHeight-6)+'px';
-   highlightGesture(event);
-   if(gesture.capture&&window.requestAnimationFrame){
-    gesture.point={clientX,clientY};
-    if(!scrollFrame)scrollFrame=window.requestAnimationFrame(scrollTouchDrag);
-   }
-   return;
-  }
+  if(row){moveRow(event);return;}
   const left=Math.min(x,clientX),right=Math.max(x,clientX),top=Math.min(y,clientY),bottom=Math.max(y,clientY);
   Object.assign(gesture.preview.style,{left:left+'px',top:top+'px',width:right-left+'px',height:bottom-top+'px'});
   const selected=new Set(gesture.toggle?gesture.previous:[]);
@@ -257,25 +251,46 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   if(first)anchor={scope,key:identifyRow(first)};
  });
  document.addEventListener('pointerup',event=>{
-  if(!gesture||gesture.pointerId!==event.pointerId)return;
-  if(!gesture.started&&!gesture.toggle&&!gesture.entity&&!gesture.capture)select(gesture.scope,new Set());
+  if(!gesture||gesture.touch||gesture.pointerId!==event.pointerId)return;
+  if(!gesture.started&&!gesture.toggle&&!gesture.entity)select(gesture.scope,new Set());
   finishScope(event,true);
  });
- document.addEventListener('pointercancel',event=>finishScope(event));
+ document.addEventListener('pointercancel',event=>{if(!gesture?.touch)finishScope(event);});
  document.addEventListener('lostpointercapture',event=>{
-  if(gesture&&event.target===(gesture.capture||gesture.scope))finishScope(event);
+  if(gesture&&!gesture.touch&&event.target===gesture.scope)finishScope(event);
  });
- document.addEventListener('contextmenu',event=>{
-  if(event.target.closest('[data-task-drag-grip]')){event.preventDefault();event.stopImmediatePropagation();}
- },true);
- document.addEventListener('keydown',event=>{if(event.key==='Escape')finishScope();});
- window.addEventListener('blur',()=>finishScope());
+ const cancelHold=installTaskHold({
+  source:target=>{
+   if(gesture||!canStartTouch()||target.closest('[data-vault-readonly]')||blocked(target,'.task-title'))return null;
+   const row=target.closest('[data-drop-parent],[data-drag-task][draggable="true"]');
+   const kanban=row?.dataset.dragSource==='kanban';
+   const scope=row?.closest(kanban?'#collection-view':'[data-task-selection]');
+   if(!scope)return null;
+   const id=kanban?row.dataset.dragTask:rowId(row);
+   return {scope,row,id,ids:[id],source:kanban?'kanban':'scope',touch:true,started:false};
+  },
+  onHold:(source,point)=>{
+   if(gesture||!source.row.isConnected||!canStartTouch())return false;
+   gesture=source;
+   gesture.row.classList.add('is-touch-held');
+   document.dispatchEvent(new Event('sloy-task-hold'));
+   startScope();
+   const {clientX,clientY}=point;
+   gesture.preview.style.left=Math.min(clientX+14,window.innerWidth-gesture.preview.offsetWidth-6)+'px';
+   gesture.preview.style.top=Math.min(clientY+18,window.innerHeight-gesture.preview.offsetHeight-6)+'px';
+   return true;
+  },
+  onMove:point=>{if(gesture?.touch&&gesture.row.isConnected)moveRow(point);},
+  onEnd:(point,moved)=>{if(gesture?.touch)finishScope(point,moved&&canStartTouch());}
+ });
+ document.addEventListener('keydown',event=>{if(event.key==='Escape'){cancelHold();finishScope();}});
+ window.addEventListener('blur',()=>{cancelHold();finishScope();});
  document.addEventListener('click',event=>{
   if(skipClick&&event.detail!==0){
    skipClick=false;
    event.preventDefault();
    event.stopImmediatePropagation();
-  }else if(event.detail!==0&&!event.target.closest('[data-task-drag-grip]')){
+  }else if(event.detail!==0){
    const row=event.target.closest('[data-drop-parent],[data-drag-task][draggable="true"]');
    if(row&&!event.target.closest('button,'+excluded))row.querySelector('.task-title')?.click();
    const tree=sidebarRow(event.target);

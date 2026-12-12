@@ -89,8 +89,9 @@ try{for(const key of Object.keys(collectionViews))if(localStorage.getItem('kontu
 const desktopTasks={selection:new Set(),modes:new Map()};
 const desktopPointer=matchMedia('(any-pointer: fine)');
 const undoHistory=createUndoHistory({markdown:!!window.nativeSloy});
-const taskInteraction=()=>({...desktopTasks,drag:desktopPointer.matches});
-const collectionContext=()=>({page,entityId,layout:scopeLayouts[entityId]||'table',desktopTasks,selection:desktopTasks.selection,vim:true,drag:desktopPointer.matches});
+const taskDragAvailable=()=>window.nativeSloy?.canWrite!==false;
+const taskInteraction=()=>({...desktopTasks,drag:taskDragAvailable()});
+const collectionContext=()=>({page,entityId,layout:scopeLayouts[entityId]||'table',desktopTasks,selection:desktopTasks.selection,vim:true,drag:taskDragAvailable(),entityDrag:desktopPointer.matches});
 function navigatePage(next,id=''){vim.resetPrefix();vim.endRange();desktopTasks.selection.clear();mobileShell.close();page=next;entityId=id;history.replaceState(null,'','?page='+page+(id?'&entity='+encodeURIComponent(id):'')+'&view='+type+'&date='+(page==='habits'?logDate:page==='analytics'?analyticsContext.anchor:anchor));render();window.scrollTo({top:0,behavior:'instant'});}
 const projectCatalog=()=>page==='projects'&&!entityId;
 function renderSidebar(){
@@ -110,8 +111,8 @@ function render(){
  if(page!=='projects'||collectionContext().entityId!=='__archive')$('[data-cold-archive]')?.remove();
  const vimBefore=vim.snapshot();
  const restoreMenu=closeTaskMenu(false);
- $('#today-view').toggleAttribute('data-task-selection',page==='today'&&desktopPointer.matches);
- $('#planner-view').toggleAttribute('data-task-selection',page==='planner'&&desktopPointer.matches);
+ $('#today-view').toggleAttribute('data-task-selection',page==='today'&&taskDragAvailable());
+ $('#planner-view').toggleAttribute('data-task-selection',page==='planner'&&taskDragAvailable());
  normalizeState(state);if(materializeRepeats(state,today()))persist({track:false});renderSidebar();
  $('#settings-view').hidden=page!=='settings';$('#zones-view').hidden=page!=='zones'&&!projectCatalog();$('#zones-view h1').textContent=projectCatalog()?'Проекты':'Зоны и проекты';$('#today-view').hidden=page!=='today';$('#planner-view').hidden=page!=='planner';$('#collection-view').hidden=projectCatalog()||!['projects','areas'].includes(page);$('#wellness-view').hidden=!wellnessPage();$('#ideas-view').hidden=page!=='ideas';
  document.title=({today:'Сегодня',planner:'Journal',zones:'Зоны и проекты',projects:'Проект',areas:'Зона',habits:'Привычки',analytics:'Аналитика',settings:'Настройки',ideas:'Идеи'}[page])+' — Sloy';
@@ -1120,20 +1121,21 @@ window.addEventListener('keydown',event=>{
 const taskCount=count=>count+' '+plural(count,['задача','задачи','задач']);
 enableTaskDragging({
  canDrop:(drag,target)=>{
-  if(target.hasAttribute('data-drop-parent'))return drag.source==='scope'&&desktopPointer.matches&&window.nativeSloy?.canWrite!==false&&!target.closest('[data-vault-readonly]')&&movableRoots(state,target.dataset.dropParent,drag.ids).length>0;
+  if(target.hasAttribute('data-drop-parent'))return drag.source==='scope'&&taskDragAvailable()&&!target.closest('[data-vault-readonly]')&&movableRoots(state,target.dataset.dropParent,drag.ids).length>0;
   if(target.hasAttribute('data-drop-plan')){
    if(page!=='planner'||!['day','week'].includes(type)||drag.source!=='scope'||window.nativeSloy?.canWrite===false||target.closest('[data-vault-readonly]'))return false;
    return draftTaskCandidates(state,current(),drag.ids).length>0;
   }
-  return page==='projects'&&scopeLayouts[entityId]==='kanban'&&drag.source==='kanban';
+  return taskDragAvailable()&&!target.closest('[data-vault-readonly]')&&page==='projects'&&scopeLayouts[entityId]==='kanban'&&drag.source==='kanban';
  },
+ canStartTouch:taskDragAvailable,
  scopeSelection:()=>desktopTasks.selection,
  onScopeSelect:ids=>{desktopTasks.selection=ids;vim.endRange();vim.status();},
  describeParentDrop:taskCount,
  onParentDrop:dropTaskBranch,
  canDropScope:(kind,id,ids,activateSomeday)=>window.nativeSloy?.canWrite!==false&&movingToScope(state,scopeDestination(kind,id),ids,{activateSomeday}).length>0,
  onScopeDrop:dropTaskScope,
- canDropStatus:(ids,target,status)=>desktopPointer.matches&&window.nativeSloy?.canWrite!==false&&!target.closest('[data-vault-readonly]')&&
+ canDropStatus:(ids,target,status)=>taskDragAvailable()&&!target.closest('[data-vault-readonly]')&&
   ids.length>0&&ids.every(id=>{
    const task=state.tasks.find(item=>item.id===id);
    return status==='someday'?canDeferStandaloneTask(state,task):task?.someday&&task.recurrence==='none'&&isTaskActive(state,task);

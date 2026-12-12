@@ -1,5 +1,5 @@
 // The + buttons and column selects remain keyboard/touch alternatives.
-export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,orderableSiblings,describeParentDrop,scopeSelection,onScopeSelect,onError}){
+export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop,canDropScope,onScopeDrop,canDropStatus,onStatusDrop,canDropEntity,onEntityDrop,onOrderDrop,orderableSiblings,describeParentDrop,canStartTouch=()=>true,scopeSelection,onScopeSelect,onError}){
  let drag=null,highlight=null,highlightPosition=null,nativeStart=null;
  const excluded='input,select,textarea,label,a,summary,[contenteditable],[role="button"]';
  const blocked=(element,allowed)=>element.closest(excluded)||
@@ -39,7 +39,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   setHighlight(null);
  };
  // Pointer gestures keep task transfers inside the WebView.
- let gesture=null,skipClick=false,anchor=null;
+ let gesture=null,skipClick=false,anchor=null,scrollFrame=0;
  const visibleRows=scope=>[...scope.querySelectorAll('[data-drop-parent]')].filter(row=>row.getClientRects().length);
  const rowId=row=>row.dataset.dropParent;
  const identifyRow=row=>[row.closest('[data-task-list]')?.dataset.taskList,rowId(row)].join('|');
@@ -49,7 +49,12 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  };
  const scopeTarget=event=>{
   const element=document.elementFromPoint(event.clientX,event.clientY);
-  if(!element)return null;
+  if(!element||element.closest('[data-vault-readonly]'))return null;
+  if(gesture.source==='kanban'){
+   const column=element.closest('[data-drop-column]');
+   const card=element.closest('[data-card-id]');
+   return column&&canDrop(gesture,column)&&card!==gesture.row?{target:column,column:column.dataset.dropColumn,before:card?.dataset.cardId}:null;
+  }
   const sidebar=sidebarRow(element);
   if(sidebar){
    const {treeOpen:kind,id}=treeEntity(sidebar);
@@ -99,20 +104,49 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   }
   return canDrop(gesture,target)?{target}:null;
  };
+ function highlightGesture(event){
+  const drop=scopeTarget(event);
+  gesture.row.classList.toggle('is-status-drag-source',!!drop?.status);
+  setHighlight(drop?.target??null,drop?.position);
+ }
+ function scrollTouchDrag(){
+  scrollFrame=0;
+  if(!gesture?.capture||!gesture.point||!gesture.row.isConnected)return;
+  const {point,scope}=gesture;
+  const {clientX:x,clientY:y}=point;
+  const edge=(value,low,high)=>value<low+32?-Math.ceil((low+32-value)/3):value>high-32?Math.ceil((value-high+32)/3):0;
+  const board=gesture.source==='kanban'&&scope.querySelector('.kanban-board');
+  if(board){
+   const rect=board.getBoundingClientRect();
+   if(y>=rect.top&&y<=rect.bottom)board.scrollLeft+=edge(x,rect.left,rect.right);
+  }
+  const topmost=document.elementFromPoint(x,y);
+  const list=topmost?.closest('#task-list,.plan-task-list');
+  const viewportBottom=document.querySelector('#mobile-nav')?.getBoundingClientRect().top||window.innerHeight;
+  if(list&&list.scrollHeight>list.clientHeight){
+   const rect=list.getBoundingClientRect();
+   list.scrollTop+=edge(y,Math.max(rect.top,0),Math.min(rect.bottom,viewportBottom));
+  }else window.scrollBy(0,edge(y,0,viewportBottom));
+  highlightGesture(point);
+  scrollFrame=window.requestAnimationFrame(scrollTouchDrag);
+ }
  function finishScope(event,drop=false){
   if(!gesture||event&&gesture.pointerId!==event.pointerId)return;
   const completed=gesture;
   const target=drop&&completed.row?.isConnected&&completed.started&&scopeTarget(event);
   gesture=null;
+  if(scrollFrame){window.cancelAnimationFrame(scrollFrame);scrollFrame=0;}
   completed.scope.classList.remove('is-moving-tasks');
   completed.row?.classList.remove('is-status-drag-source','is-dragging');
   completed.preview?.remove();
   setHighlight(null);
-  if(completed.scope.hasPointerCapture(completed.pointerId))completed.scope.releasePointerCapture(completed.pointerId);
+  const capture=completed.capture||completed.scope;
+  if(capture.hasPointerCapture(completed.pointerId))capture.releasePointerCapture(completed.pointerId);
   if(!completed.row&&!drop&&completed.scope.isConnected)select(completed.scope,completed.previous);
   if(target)try{
    const id=rowId(target.target);
    if(completed.entity)onEntityDrop(completed.entity,target.destination.kind,target.destination.id,target.position);
+   else if(target.column)onColumnDrop(completed.id,target.column,target.before);
    else if(target.status)onStatusDrop(completed.ids,target.target,target.status);
    else if(target.destination)onScopeDrop(target.destination.kind,target.destination.id,completed.ids,target.destination.kind!=='background');
    else if(target.target.hasAttribute('data-drop-plan'))onPlanDrop(completed.ids);
@@ -124,7 +158,20 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   if(event.button!==0||!event.isPrimary)return;
   skipClick=false;
   nativeStart=null;
-  if(event.pointerType!=='mouse'||event.target.closest('[data-vault-readonly]'))return;
+  if(gesture||event.target.closest('[data-vault-readonly]'))return;
+  if(event.pointerType==='touch'||event.pointerType==='pen'){
+   const grip=event.target.closest('[data-task-drag-grip]');
+   if(!grip||!canStartTouch())return;
+   const row=grip.closest('[data-drop-parent],[data-drag-task][draggable="true"]');
+   const kanban=row?.dataset.dragSource==='kanban';
+   const scope=row?.closest(kanban?'#collection-view':'[data-task-selection]');
+   if(!scope)return;
+   const id=kanban?row.dataset.dragTask:rowId(row);
+   if(event.cancelable)event.preventDefault();
+   gesture={scope,row,id,ids:[id],source:kanban?'kanban':'scope',capture:grip,pointerId:event.pointerId,x:event.clientX,y:event.clientY,started:false};
+   return;
+  }
+  if(event.pointerType!=='mouse')return;
   const nativeRow=event.target.closest('[data-drag-task][draggable="true"]');
   if(nativeRow){
    if(!blocked(event.target,'.task-title')&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey)nativeStart=nativeRow;
@@ -170,12 +217,12 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  document.addEventListener('pointermove',event=>{
   if(!gesture||gesture.pointerId!==event.pointerId)return;
   const {scope,row,ids,x,y}=gesture;
-  if(!scope.isConnected||row&&!row.isConnected||!(event.buttons&1)){finishScope(event);return;}
+  if(!scope.isConnected||row&&!row.isConnected||!gesture.capture&&!(event.buttons&1)){finishScope(event);return;}
   if(!gesture.started){
    if(Math.hypot(event.clientX-x,event.clientY-y)<5)return;
    gesture.started=true;
    skipClick=true;
-   scope.setPointerCapture(event.pointerId);
+   (gesture.capture||scope).setPointerCapture(event.pointerId);
    const preview=document.createElement('div');
    preview.className=row?'scope-drag-preview':'scope-marquee';
    preview.setAttribute('aria-hidden','true');
@@ -191,9 +238,11 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
   if(row){
    gesture.preview.style.left=Math.min(clientX+14,window.innerWidth-gesture.preview.offsetWidth-6)+'px';
    gesture.preview.style.top=Math.min(clientY+18,window.innerHeight-gesture.preview.offsetHeight-6)+'px';
-   const drop=scopeTarget(event);
-   row.classList.toggle('is-status-drag-source',!!drop?.status);
-   setHighlight(drop?.target??null,drop?.position);
+   highlightGesture(event);
+   if(gesture.capture&&window.requestAnimationFrame){
+    gesture.point={clientX,clientY};
+    if(!scrollFrame)scrollFrame=window.requestAnimationFrame(scrollTouchDrag);
+   }
    return;
   }
   const left=Math.min(x,clientX),right=Math.max(x,clientX),top=Math.min(y,clientY),bottom=Math.max(y,clientY);
@@ -209,11 +258,16 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
  });
  document.addEventListener('pointerup',event=>{
   if(!gesture||gesture.pointerId!==event.pointerId)return;
-  if(!gesture.started&&!gesture.toggle&&!gesture.entity)select(gesture.scope,new Set());
+  if(!gesture.started&&!gesture.toggle&&!gesture.entity&&!gesture.capture)select(gesture.scope,new Set());
   finishScope(event,true);
  });
  document.addEventListener('pointercancel',event=>finishScope(event));
- document.addEventListener('lostpointercapture',event=>finishScope(event));
+ document.addEventListener('lostpointercapture',event=>{
+  if(gesture&&event.target===(gesture.capture||gesture.scope))finishScope(event);
+ });
+ document.addEventListener('contextmenu',event=>{
+  if(event.target.closest('[data-task-drag-grip]')){event.preventDefault();event.stopImmediatePropagation();}
+ },true);
  document.addEventListener('keydown',event=>{if(event.key==='Escape')finishScope();});
  window.addEventListener('blur',()=>finishScope());
  document.addEventListener('click',event=>{
@@ -221,7 +275,7 @@ export function enableTaskDragging({canDrop,onPlanDrop,onColumnDrop,onParentDrop
    skipClick=false;
    event.preventDefault();
    event.stopImmediatePropagation();
-  }else if(event.detail!==0){
+  }else if(event.detail!==0&&!event.target.closest('[data-task-drag-grip]')){
    const row=event.target.closest('[data-drop-parent],[data-drag-task][draggable="true"]');
    if(row&&!event.target.closest('button,'+excluded))row.querySelector('.task-title')?.click();
    const tree=sidebarRow(event.target);

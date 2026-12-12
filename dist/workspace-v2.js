@@ -125,7 +125,7 @@ export function projectArchiveHTML(state){
  const projects=state.projects.filter(p=>isProjectArchived(state,p));
  return `<div class="scope-heading"><h1>Архив</h1><button class="text-button" data-action="page" data-page="zones">Зоны и проекты ↗</button></div><p class="project-archive-notice">Архив сохраняет задачи и историю проектов. Восстановите проект, чтобы снова выбирать его задачи в планы.</p><section data-cold-archive aria-label="Архивные файлы"></section>${projects.length?projects.map(p=>{const parent=projectAncestors(state,p).filter(parent=>parent.archived).at(-1),inherited=!!parent,area=state.areas.find(a=>a.id===projectArea(state,p));return `<div class="project-archive-row"><button class="project-archive-open" ${attrs('open-project',p.id)}><span>${entityIcon(p,'project')}${esc(projectLabel(state,p.id))}</span><small>${esc(area?.name||'Inbox')}${inherited?' · в архиве вместе с родителем':''}</small></button><button class="secondary-button" ${attrs('restore-project',inherited?parent.id:p.id)}>${inherited?'Восстановить родителя':'Восстановить'}</button><button class="text-button" ${attrs('delete-project',p.id)}>Удалить</button></div>`;}).join(''):'<p class="flow-empty">В архиве пока нет проектов.</p>'}`;
 }
-export function scopeHTML(state,{page,entityId,layout='table',desktopTasks=null,selection=new Set(),vim=false,drag=!!desktopTasks}){
+export function scopeHTML(state,{page,entityId,layout='table',desktopTasks=null,selection=new Set(),vim=false,drag=!!desktopTasks,entityDrag=drag}){
  if(page==='projects'&&entityId==='__archive')return projectArchiveHTML(state);
  const isProject=page==='projects',entity=isProject?state.projects.find(p=>p.id===entityId):state.areas.find(a=>a.id===entityId),inbox=!isProject&&entityId==='__inbox',id=entity?.id||'',name=entity?.name||(inbox?'Inbox':isProject?'Проект':'Зоны ответственности');
  if(!entity&&!inbox)return `<div class="collection-heading"><h1>${esc(name)}</h1><button class="primary-button" data-action="new-${isProject?'project':'area'}">+ Создать</button></div><p class="flow-empty">Выберите ${isProject?'проект':'зону'} в боковой панели.</p>`;
@@ -134,8 +134,8 @@ export function scopeHTML(state,{page,entityId,layout='table',desktopTasks=null,
  const childCards=projects.length?projects.map(p=>{
   const childArchived=isProjectArchived(state,p),childClosed=isProjectCompleted(state,p);
   const draggable=drag&&!archived&&!closed&&!childArchived&&!childClosed;
-  const acceptsTasks=draggable&&isProject&&layout!=='kanban';
-  return `<button class="scope-project" data-action="open-project" data-id="${esc(p.id)}"${draggable?' data-project-drag-target data-drag-entity':''}${acceptsTasks?' data-drop-task-project':''}><span>${entityIcon(p,'project')}${esc(p.name)}${childArchived?' · архив':childClosed?' · завершён':''}</span>${acceptsTasks?'<span class="task-drop-hint" aria-hidden="true">Отпустите, чтобы перенести задачу</span>':''}<span aria-hidden="true">›</span></button>`;
+  const acceptsTasks=drag&&!archived&&!closed&&!childArchived&&!childClosed&&isProject&&layout!=='kanban';
+  return `<button class="scope-project" data-action="open-project" data-id="${esc(p.id)}"${draggable&&entityDrag?' data-project-drag-target data-drag-entity':''}${acceptsTasks?' data-drop-task-project':''}><span>${entityIcon(p,'project')}${esc(p.name)}${childArchived?' · архив':childClosed?' · завершён':''}</span>${acceptsTasks?'<span class="task-drop-hint" aria-hidden="true">Отпустите, чтобы перенести задачу</span>':''}<span aria-hidden="true">›</span></button>`;
  }).join(''):'<p class="flow-empty">Пока нет проектов.</p>';
  const renderRow=taskRowRenderer(state);
  const readOnlyCompleted=direct.filter(t=>t.done),readOnlyActive=direct.filter(t=>!t.done);

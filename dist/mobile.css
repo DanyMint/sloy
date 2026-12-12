@@ -202,3 +202,12 @@ html[data-mobile-menu-open],html[data-mobile-menu-open] body{overflow:hidden}
  .weekly-menu-popover{top:46px;max-width:64vw}
  .weekly-menu-popover button{min-height:44px}
 }
+
+/* Leave scrolling and pinch zoom native until a stationary hold claims the gesture. */
+:is([data-drop-parent],[data-drag-task]){touch-action:pan-y pinch-zoom}
+@media(any-pointer:coarse){
+ :is([data-drop-parent],[data-drag-task]){user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+}
+.is-touch-held{outline:1px solid var(--accent-text);outline-offset:-1px;border-radius:6px}
+
+#collection-view.is-moving-tasks .kanban-board{scroll-snap-type:none}

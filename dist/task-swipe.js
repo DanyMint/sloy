@@ -47,6 +47,7 @@ export function enableTaskSwipe({canComplete,onComplete,root=document}){
   if(g.locked){if(event.cancelable)event.preventDefault();blockedUntil=Date.now()+500;}
   reset();if(complete)onComplete(g.id);
  });
+ root.addEventListener('sloy-task-hold',reset);
  root.addEventListener('pointercancel',reset);
  root.addEventListener('scroll',reset,true);
  root.addEventListener('visibilitychange',reset);

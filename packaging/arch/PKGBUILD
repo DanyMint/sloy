@@ -1,5 +1,5 @@
 pkgname=sloy
-pkgver=0.1.3
+pkgver=0.1.4
 pkgrel=2
 pkgdesc='Journal, tasks and habits over an Obsidian Markdown vault'
 arch=('x86_64')

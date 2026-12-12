@@ -53,5 +53,54 @@ test('frozen plan rows and missing tasks remain visible without a status badge',
  assert.match(html,/id="today-grouping"/u);
  assert.deepEqual(plan,before);
  delete plan.snapshot;
- assert.match(todayHTML(state,{},day),/data-action="today-freeze"/u);
+ assert.doesNotMatch(todayHTML(state,{},day),/data-action="today-(freeze|add|week)"/u);
+});
+
+test('the default view shows one ordered task list with independent day and week focus tags',()=>{
+ const state=fixture();
+ state.plans[p.key].overplan.push('weekly');
+ state.plans[week.key].snapshot={items:[{id:'one',title:'Задача one'},{id:'weekly',title:'Задача weekly'}]};
+ const before=structuredClone(state),html=todayHTML(state,{drag:true},day,{order:['weekly','one','extra']});
+ const row=id=>html.match(new RegExp('data-task-id="'+id+'"[^>]*>[\\s\\S]*?(?=<div class="scope-drop-zone")','u'))?.[0]??'';
+ assert.match(row('one'),/today-focus-day[^>]*>День<\/span><span class="today-focus-week"[^>]*>Неделя/u);
+ assert.match(row('weekly'),/today-focus-week/u);
+ assert.doesNotMatch(row('weekly'),/today-focus-day/u);
+ assert.doesNotMatch(row('repeat'),/today-focus-tags/u);
+ assert.doesNotMatch(row('extra'),/today-focus-tags/u);
+ assert.match(row('one'),/data-drop-parent|data-action="edit-task"/u);
+ assert.equal((html.split('<details class="flow-section completed-tasks"')[0].match(/data-task-list="today-work"/gu)||[]).length,1);
+ assert.ok(html.indexOf('data-task-id="weekly"')<html.indexOf('data-task-id="one"'));
+ assert.deepEqual(state,before);
+});
+
+test('one-line heading keeps a machine-readable date and the journal action',()=>{
+ const html=todayHTML(fixture(),{},day);
+ assert.match(html,/<header class="today-heading">.*<h1>Сегодня<\/h1>.*<time datetime="2026-12-05">.*суббота, 5 декабря.*сб, 5 дек\..*data-action="open-day-journal"/u);
+ assert.match(html,/<h2>Задачи<\/h2>/u);
+});
+
+test('habit tiles are initially collapsed, convert display units without changing the entry, and preserve increment and hold actions',()=>{
+ const state=fixture();
+ state.habits=[{id:'water',name:'Вода',unit:'мл',step:250,target:3000},{id:'old',name:'Архив',archivedOn:day}];
+ state.habitEntries[day]={water:{value:500,target:2000,unit:'мл'}};
+ const before=structuredClone(state),html=todayHTML(state,{},day);
+ assert.match(html,/<details class="today-habits" data-collapse-key="today:habits">/u);
+ assert.match(html,/Вода · 0,5 \/ 2 л/u);
+ assert.match(html,/data-action="habit-increment" data-id="water" data-date="2026-12-05" data-hold-habit="true"/u);
+ assert.match(html,/500 из 2[\s\u00a0]000 мл\. Прибавить 250 мл/u);
+ assert.match(html,/width:25%/u);
+ assert.doesNotMatch(html,/\+250|data-id="old"/u);
+ assert.deepEqual(state,before);
+ state.habitEntries[day].water.value=0;
+ assert.match(todayHTML(state,{},day),/width:0%/u);
+});
+
+test('the task toolbar only shows the existing grouping choices',()=>{
+ const html=todayHTML(fixture(),{},day);
+ const heading=html.match(/<div class="today-list-heading">.*?<\/div>/u)?.[0];
+ assert.match(heading,/<h2>Задачи<\/h2><select id="today-grouping" data-select-compact aria-label="Группировка задач">/u);
+ for(const label of Object.values({manual:'Без группировки',plan:'По плану',project:'По проектам',area:'По зонам'}))assert.ok(heading.includes(label));
+ assert.match(heading,/<option value="manual" selected>Без группировки<\/option>/u);
+ assert.doesNotMatch(heading,/<button|class="field"/u);
+ assert.doesNotMatch(html,/today-week-source|data-action="today-add"/u);
 });

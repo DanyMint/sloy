@@ -53,7 +53,7 @@ test('frozen plan rows and missing tasks remain visible without a status badge',
  assert.match(html,/id="today-grouping"/u);
  assert.deepEqual(plan,before);
  delete plan.snapshot;
- assert.match(todayHTML(state,{},day),/data-action="today-freeze"/u);
+ assert.doesNotMatch(todayHTML(state,{},day),/data-action="today-(freeze|add|week)"/u);
 });
 
 test('the default view shows one ordered task list with independent day and week focus tags',()=>{
@@ -93,4 +93,14 @@ test('habit tiles are initially collapsed, convert display units without changin
  assert.deepEqual(state,before);
  state.habitEntries[day].water.value=0;
  assert.match(todayHTML(state,{},day),/width:0%/u);
+});
+
+test('the task toolbar only shows the existing grouping choices',()=>{
+ const html=todayHTML(fixture(),{},day);
+ const heading=html.match(/<div class="today-list-heading">.*?<\/div>/u)?.[0];
+ assert.match(heading,/<h2>Задачи<\/h2><select id="today-grouping" data-select-compact aria-label="Группировка задач">/u);
+ for(const label of Object.values({manual:'Без группировки',plan:'По плану',project:'По проектам',area:'По зонам'}))assert.ok(heading.includes(label));
+ assert.match(heading,/<option value="manual" selected>Без группировки<\/option>/u);
+ assert.doesNotMatch(heading,/<button|class="field"/u);
+ assert.doesNotMatch(html,/today-week-source|data-action="today-add"/u);
 });

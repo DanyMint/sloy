@@ -35,9 +35,11 @@ export function initSelectMenus() {
   if(rect.bottom<=top||rect.top>=top+height||rect.right<=left||rect.left>=left+width){close();return;}
   const gap=6,margin=12,below=top+height-rect.bottom-gap-margin,above=rect.top-top-gap-margin;
   const up=below<Math.min(280,popup.scrollHeight)&&above>below;
-  popup.style.width=Math.min(Math.max(rect.width,240),width-margin*2)+'px';
+  const compact=select.hasAttribute('data-select-compact');
+  popup.style.width=Math.min(Math.max(rect.width,compact?176:240),width-margin*2)+'px';
   popup.style.maxHeight=Math.max(0,Math.min(320,up?above:below))+'px';
-  popup.style.left=Math.max(left+margin,Math.min(rect.left,left+width-popup.offsetWidth-margin))+'px';
+  const anchorLeft=compact?rect.right-popup.offsetWidth:rect.left;
+  popup.style.left=Math.max(left+margin,Math.min(anchorLeft,left+width-popup.offsetWidth-margin))+'px';
   popup.style.top=(up?rect.top-gap-popup.offsetHeight:rect.bottom+gap)+'px';
  }
  function highlight(option) {

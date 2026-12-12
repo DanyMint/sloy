@@ -289,34 +289,23 @@ details.flow-section>.flow-section-body{padding:0 0 3px 18px;min-width:0}
 .habit-archive.flow-section{margin-top:30px}
 .repeat-history.flow-section{margin:12px 0}
 details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
-.today-list-heading{display:flex;align-items:center;gap:2px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.today-list-heading{display:flex;justify-content:space-between;flex-wrap:nowrap;align-items:center;gap:2px 14px;border-bottom:1px solid var(--line)}
 .today-list-heading h2{font-size:19px;line-height:1.25;margin-block:5px}
-.today-list-tools{margin-inline-start:auto;display:flex;justify-content:flex-end;align-items:center;gap:0 12px;flex-wrap:wrap;min-width:0;padding-block:4px}
-.today-list-tools .text-button{font-size:12px;min-height:33px}
 .today-focus-tags{display:flex;flex-wrap:wrap;gap:4px 7px;margin-block:3px 2px}
 .today-focus-tags>span{border:1px solid var(--accent-text);border-radius:3px;padding:1px 7px;font-size:11px;font-weight:600;line-height:1.35;color:var(--accent-text)}
 .today-focus-tags>.today-focus-day{background:var(--accent-text);color:var(--bg)}
 #today-view .today-manual-section .task-list-row{border-top:0;border-bottom:1px solid var(--line);padding-block:7px;--task-line-height:34px}
 #today-view .today-manual-section .flow-section-body{padding-inline:0}
 #today-view .today-manual-section .task-list-row .task-title{font-size:14px}
-.today-week-source:has(details:not([open])){display:none}
-.today-list-tools .field{width:auto;max-width:100%;min-height:33px;padding:4px 25px 4px 9px;font-size:12px}
-.today-list-heading .today-freeze{margin-inline-start:auto;min-height:33px;font-size:12px}
-.today-list-heading:has(.today-freeze) .today-list-tools{margin-inline-start:0}
 .today-section details.flow-section{margin-bottom:12px}
 .today-section details.flow-section>summary{padding-block:8px}
 .today-manual-section .flow-section-body{padding-inline-start:0}
 .completed-task-heading{font-size:12px;font-weight:500;color:var(--secondary);margin:12px 0 5px}
 .kanban-cards>.completed-tasks{margin:0}
 .kanban-cards>.completed-tasks>.flow-section-body{padding-inline-start:0}
-.today-suggestions .day-picker-task,.today-week-source .day-picker-task{margin-inline:0}
+.today-suggestions .day-picker-task{margin-inline:0}
 @media(max-width:680px){
- .today-list-heading{display:grid;grid-template-columns:1fr auto;padding-top:2px}
  .today-list-heading h2{font-size:18px}
- .today-list-tools{grid-column:1/-1;justify-content:flex-start;column-gap:8px;margin-inline-start:0;padding-block:0}
- .today-list-heading .today-freeze{min-height:44px}
- .today-list-tools .field{font-size:11px;padding-inline-start:6px}
- .today-list-tools .text-button,.today-list-tools .field{min-height:44px}
 }
 
 .zones-tree .tree-archive{font-size:12px;min-height:44px;margin:14px 0 0}

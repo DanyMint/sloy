@@ -25,7 +25,7 @@ import {dismissPlannerMenu,initSelectMenus} from './select-menu.js';
 import {initNestedScroll} from './nested-scroll.js';
 import {initMobileShell} from './mobile-shell.js';
 import {enableTaskSwipe,canSwipeTask} from './task-swipe.js';
-import {sidebarTreeHTML,scopeHTML,todayHTML,todayPickerHTML,initTodayPicker,habitWeekHTML,overdueHTML} from './workspace-v2.js';
+import {sidebarTreeHTML,scopeHTML,todayHTML,habitWeekHTML,overdueHTML} from './workspace-v2.js';
 import {dayPlanningSources} from './planning-sources.js';
 import {dayStartPage,addOverplan,canRescheduleDayTask,rescheduleDayTask} from './day-flow.js';
 import {rescheduledTo} from './planning-history.js';
@@ -105,8 +105,7 @@ function renderSidebar(){
  document.querySelectorAll('#page-nav [data-page],.sidebar-system [data-page],#mobile-nav [data-page],#mobile-menu [data-page]').forEach(b=>{const active=b.dataset.page===page||!!b.closest('#mobile-nav')&&b.dataset.page==='zones'&&['areas','projects'].includes(page);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
  mobileShell.sync(page);
 }
-function restoreSections(){document.querySelectorAll('[data-collapse-key]').forEach(e=>{if(Object.hasOwn(collapsedSections,e.dataset.collapseKey))e.open=collapsedSections[e.dataset.collapseKey];});syncTodayWeek();}
-function syncTodayWeek(){$('[data-action="today-week"]')?.setAttribute('aria-expanded',String(!!$('#today-week-source')?.open));}
+function restoreSections(){document.querySelectorAll('[data-collapse-key]').forEach(e=>{if(Object.hasOwn(collapsedSections,e.dataset.collapseKey))e.open=collapsedSections[e.dataset.collapseKey];});}
 function render(){
  if(page!=='projects'||collectionContext().entityId!=='__archive')$('[data-cold-archive]')?.remove();
  const vimBefore=vim.snapshot();
@@ -776,19 +775,6 @@ document.addEventListener('click',event=>{
   else if(action==='mobile-menu-close')mobileShell.close();
   else if(action==='correlation-view'){analyticsContext.chart=button.dataset.chart==='scatter'?'scatter':'overlay';renderWellness();}
   else if(action==='open-day-journal')navigate('day',today());
-  else if(action==='today-add'){openModal(todayPickerHTML(!!state.plans['day:'+todayScreenDay]?.snapshot));initTodayPicker($('.day-picker'),()=>state,()=>todayScreenDay);}
-  else if(action==='today-new-task'){showQuickTask({destination:'today-screen'});}
-  else if(action==='today-week'){
-   const source=$('#today-week-source');
-   source.open=!source.open;
-   button.setAttribute('aria-expanded',source.open);
-   if(source.open)source.querySelector('[data-action="today-pick"]')?.focus();
-  }
-  else if(action==='today-freeze'){
-   if(page!=='today'||window.nativeSloy?.canWrite===false||state.plans['day:'+todayScreenDay]?.snapshot)return;
-   const candidate=clone(state);
-   try{freezePlan(candidate,period('day',todayScreenDay));if(commitTaskChange(candidate,{message:'Фиксация дня отменена'})){render();$('#today-grouping')?.focus({preventScroll:true});toast('План дня зафиксирован');}}catch(e){toast(e.message);}
-  }
   else if(action==='today-pick'){
    if(page!=='today'||window.nativeSloy?.canWrite===false)return;
    const restore=!modal.open&&document.activeElement===button;
@@ -897,7 +883,6 @@ document.addEventListener('click',event=>{
 document.addEventListener('toggle',event=>{
  const section=event.target;if(!section.isConnected)return;
  if(section.id==='habit-archive')habitArchiveOpen=section.open;
- if(section.id==='today-week-source')syncTodayWeek();
  if(section.dataset.collapseKey)collapsedSections[section.dataset.collapseKey]=section.open;
  if(!section.open&&section.matches('.completed-tasks')){pruneTaskSelection();vim.status();}
 },true);

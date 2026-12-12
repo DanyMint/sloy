@@ -36,3 +36,14 @@ select:disabled{cursor:not-allowed;background-color:var(--subtle);color:var(--se
 .weekly-menu-popover button:hover,.weekly-menu-popover button:focus-visible{background:var(--accent-soft);color:var(--accent-text)}
 @media(pointer:coarse){select:not([multiple]):not([size]),select[size="1"]{min-height:44px}.select-menu-option{min-height:44px;padding-top:11px;padding-bottom:11px}}
 @media(forced-colors:active){.select-menu-option.is-active{outline:1px solid Highlight}.select-menu-option[aria-selected="true"]{color:Highlight}.select-menu-option[aria-disabled="true"]{color:GrayText}}
+
+/* On Today, grouping is a quiet text action rather than a boxed form field. */
+#today-grouping{
+ width:auto;max-width:100%;min-width:0;min-height:44px;flex:0 1 auto;
+ padding:0 19px 0 4px;background-position:right 0 center;background-size:16px;
+ background-color:transparent;color:var(--secondary);border:0;border-radius:3px;
+ box-shadow:none;font-size:13px;
+}
+#today-grouping:hover,#today-grouping[aria-expanded="true"]{color:var(--ink)}
+#today-grouping:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(max-width:680px){#today-grouping{font-size:12px}}

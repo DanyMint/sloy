@@ -1,5 +1,6 @@
 import {cp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {build} from 'esbuild';
+import {startupScreenHTML} from '../native/startup-screen.js';
 import {fileURLToPath} from 'node:url';
 const root=new URL('../',import.meta.url),out=new URL('.native-web/',root);
 const readSource=async url=>(await readFile(url,'utf8')).replace(/\r\n/g,'\n');
@@ -16,6 +17,13 @@ app=app.replace('materializeRepeats(state,today());persist();','persist();');
 await writeFile(new URL('app.js',out),app);
 let model=await readSource(new URL('model.js',out));model=model.replace("timeZone:'Asia/Aqtobe'","timeZone:window.nativeSloy?.settings?.folders?.timezone||'Asia/Aqtobe'");await writeFile(new URL('model.js',out),model);
 let wellness=await readSource(new URL('wellness.js',out));wellness=wellness.replace("timeZone:'Asia/Aqtobe'","timeZone:window.nativeSloy?.settings?.folders?.timezone||'Asia/Aqtobe'");await writeFile(new URL('wellness.js',out),wellness);
-let html=await readSource(new URL('index.html',out));html=html.replace('<script type="module" src="app.js"></script>','<link rel="stylesheet" href="native.css"><script type="module" src="platform.js"></script>');await writeFile(new URL('index.html',out),html);await cp(new URL('native/native.css',root),new URL('native.css',out));
+const sourceHTML=await readSource(new URL('index.html',out));
+const appEntry='<script type="module" src="app.js"></script>';
+if(!sourceHTML.includes('<body>')||!sourceHTML.includes('</head>')||!sourceHTML.includes(appEntry))throw new Error('Native startup HTML anchors changed');
+const html=sourceHTML.replace('<body>','<body data-native-starting>'+startupScreenHTML)
+ .replace('</head>','<link rel="stylesheet" href="native.css"></head>')
+ .replace(appEntry,'<script type="module" src="platform.js"></script>');
+await writeFile(new URL('index.html',out),html);
+await cp(new URL('native/native.css',root),new URL('native.css',out));
 await build({entryPoints:[fileURLToPath(new URL('native/runtime.js',root))],outfile:fileURLToPath(new URL('platform.js',out)),bundle:true,external:['./app.js'],format:'esm',target:'es2022',minify:true});
 console.log('Native frontend prepared. Original dist/ unchanged.');

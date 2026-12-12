@@ -39,6 +39,8 @@ export function overdueHTML(state,day,interaction){const plan=state.plans['day:'
 export function todayHTML(state,interaction,day=today(),preferences={}){
  const fixed=!!state.plans['day:'+day]?.snapshot,view=todayView(preferences.view);
  const entries=todayEntries(state,day),{week,schedule}=todayCandidateTasks(state,day);
+ const weekPlan=state.plans[period('week',day).key];
+ const weekIds=new Set(weekPlan?.snapshot?weekPlan.snapshot.items.map(item=>item.id):weekPlan?.selected||[]);
  const groups=todayGroups(state,entries,view,preferences.order),renderRow=taskRowRenderer(state);
  const actionRows=tasks=>tasks.map(task=>`<div class="flow-task day-picker-task"><div class="flow-task-body"><div class="day-picker-task-title">${esc(task.title)}</div>${task.projectId?`<div class="flow-task-meta"><span>${esc(projectLabel(state,task.projectId))}</span></div>`:''}</div>${todayTransferButton(task)}</div>`).join('');
  const weekSource=`<div class="today-section today-week-source"><details class="flow-section today-tasks" id="today-week-source" data-collapse-key="today:${day}:week-source"><summary>Из плана недели <span class="count">${week.length}</span></summary><div class="flow-section-body">${actionRows(week)||'<p class="flow-empty">Нет доступных задач в плане недели.</p>'}</div></details></div>`;
@@ -46,7 +48,7 @@ export function todayHTML(state,interaction,day=today(),preferences={}){
  const rowsHTML=(group,completed=false)=>{
   const live=group.flatMap(({task})=>task&&!rescheduledTo(task,day)?[task]:[]);
   const entryIndex=new Map(group.map(entry=>[entry.id,entry]));
-  const {roots,renderBranch}=taskBranches(state,live,{...interaction,...(completed?{drag:false}:{}),renderRow,options:task=>({hideDue:entryIndex.get(task.id).origin==='schedule'})});
+  const {roots,renderBranch}=taskBranches(state,live,{...interaction,...(completed?{drag:false}:{}),renderRow,options:task=>({hideDue:entryIndex.get(task.id).origin==='schedule',titleMeta:todayFocusTags(entryIndex.get(task.id).origin==='plan',weekIds.has(task.id))})});
   const rootIds=new Set(roots(live).map(task=>task.id));
   return group.map(({task,item})=>{
    const moved=rescheduledTo(task,day);
@@ -59,7 +61,7 @@ export function todayHTML(state,interaction,day=today(),preferences={}){
   const rows=rowsHTML(group.filter(entry=>!complete(entry)));
   const suggestions=id==='schedule'?actionRows(schedule):'';
   if(!rows&&!suggestions)return '';
-  const body=`<div class="flow-section-body" data-task-list="today-work" ${id==='manual'?'data-today-manual':''}>${rows}</div>`;
+  const body=rows?`<div class="flow-section-body" data-task-list="today-work" ${id==='manual'?'data-today-manual':''}>${rows}</div>`:'';
   if(!label)return `<div class="today-section today-manual-section">${body}</div>`;
   const count=id==='plan'&&fixed?group.filter(entry=>entry.task?.done&&entry.task.completedAt===day).length+' / '+group.length:group.length+(id==='schedule'?schedule.length:0);
   return `<div class="today-section"><details class="flow-section today-tasks" data-collapse-key="today:${day}:${esc(id)}" open><summary>${esc(label)} <span class="count">${count}</span></summary>${body}${suggestions?`<div class="flow-section-body today-suggestions">${suggestions}</div>`:''}</details></div>`;
@@ -72,7 +74,10 @@ export function todayHTML(state,interaction,day=today(),preferences={}){
  const doneWork=completedTasksHTML('today:'+day+':completed',completed,entries.filter(complete).length);
  const scheduledSource=view!=='plan'&&schedule.length?groupHTML({id:'schedule',label:'По расписанию',entries:[]}):'';
  const options=Object.entries(todayViews).map(([value,label])=>`<option value="${value}"${value===view?' selected':''}>${label}</option>`).join('');
- return `<div class="today-heading"><div><h1>Сегодня</h1><p>${fmt(day,{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="text-button" data-action="open-day-journal">План и итоги дня ↗</button></div>${todayHabitStripHTML(state,day)}<div class="today-list-tools">${fixed?'':'<button type="button" class="text-button today-freeze" data-action="today-freeze">Зафиксировать план</button>'}<button type="button" class="text-button" data-action="today-week" aria-controls="today-week-source" aria-expanded="false">Из недели</button><button type="button" class="text-button" data-action="today-add">+ Добавить</button><select class="field" id="today-grouping" aria-label="Группировка задач">${options}</select></div>${weekSource}${work||(!doneWork&&!scheduledSource?'<p class="flow-empty">На сегодня пока нет задач.</p>':'')}${scheduledSource}${doneWork}`;
+ const longDate=fmt(day,{weekday:'long',day:'numeric',month:'long'});
+ const shortDate=fmt(day,{weekday:'short'})+', '+fmt(day);
+ const heading=`<header class="today-heading"><div class="today-date-title"><h1>Сегодня</h1><span class="today-date-dot" aria-hidden="true">·</span><time datetime="${esc(day)}"><span class="today-long-date">${longDate}</span><span class="today-short-date">${shortDate}</span></time></div><button type="button" class="text-button today-journal-link" data-action="open-day-journal"><span>План и итоги</span><span class="today-journal-day"> дня</span> <span aria-hidden="true">↗</span></button></header>`;
+ return `${heading}${todayHabitStripHTML(state,day)}<div class="today-list-heading"><h2>Задачи</h2>${fixed?'':'<button type="button" class="text-button today-freeze" data-action="today-freeze">Зафиксировать план</button>'}<div class="today-list-tools"><button type="button" class="text-button" data-action="today-week" aria-controls="today-week-source" aria-expanded="false">Из недели</button><button type="button" class="text-button" data-action="today-add">+ Добавить</button><select class="field" id="today-grouping" aria-label="Группировка задач">${options}</select></div></div>${weekSource}${work||(!doneWork&&!scheduledSource?'<p class="flow-empty">На сегодня пока нет задач.</p>':'')}${scheduledSource}${doneWork}`;
 }
 export function todayPickerHTML(fixed=true){
  return `<div class="day-picker"><h2>${fixed?'Добавить вне плана':'Добавить на сегодня'}</h2><div class="day-picker-controls"><input type="search" class="field" id="day-picker-search" aria-label="Найти задачу" aria-controls="day-picker-results" placeholder="Найти задачу…" autocomplete="off" maxlength="160"><button type="button" class="secondary-button" data-action="today-new-task">+ Новая задача</button></div><div id="day-picker-results" class="day-picker-list" hidden></div><p class="form-note day-picker-empty" role="status"></p></div>`;
@@ -165,4 +170,23 @@ export function habitWeekHTML(state,day,{archiveOpen=false}={}){
  const table=(habits,readonly=false)=>`<div class="habit-week-scroller"><table class="habit-week-table"><thead><tr><th><span class="visually-hidden">Привычка</span></th>${dates.map(d=>`<th class="${d===today()?'is-today':''}"><span>${fmt(d,{weekday:'short'})}</span><b>${fmt(d,{day:'numeric'})}</b></th>`).join('')}</tr></thead><tbody>${habits.map(h=>{const streak=habitStreaks(state,h);return `<tr><th scope="row"><button ${attrs('edit-habit',h.id)}><span class="habit-row-symbol">${entityIcon(h,'habit')}</span><span>${esc(h.name)}<small>${num(h.target)} ${esc(h.unit)} · шаг ${num(h.step)}</small><span class="habit-streaks"><span title="Дней подряд с достигнутой целью. Незавершённый сегодняшний день не обрывает вчерашнюю серию.">Текущая серия <b>${streak.current}</b></span><span title="Максимум дней подряд за всю историю привычки">Рекорд <b>${streak.best}</b></span></span></span></button></th>${dates.map((d,i)=>`<td class="${i<6&&habitGoalMet(state,h,d)&&habitGoalMet(state,h,dates[i+1])?'habit-chain-next':''}">${habitCell(state,h,d,readonly)}</td>`).join('')}</tr>`;}).join('')}</tbody></table></div>`;
  return `<div class="habit-week-heading"><h1>Привычки</h1><div class="habit-week-navigation"><button class="icon-button" data-action="habit-week-prev" aria-label="Предыдущая неделя">‹</button><strong>${fmt(week.start)} — ${fmt(week.end)}</strong><button class="icon-button" data-action="habit-week-next" aria-label="Следующая неделя">›</button><button class="text-button" data-action="habit-week-today">Сегодня</button></div></div>${active.length?table(active):'<p class="flow-empty">Добавьте первую привычку с целью и шагом.</p>'}<button class="secondary-button habit-week-add" data-action="new-habit">+ Добавить новую привычку</button><p class="habit-input-hint">Нажатие — прибавить шаг. Удержание или Shift + Enter — точное значение.</p><details class="habit-archive flow-section" id="habit-archive" ${archiveOpen?'open':''}><summary>Архивные привычки <span class="count">${archived.length}</span></summary><div class="flow-section-body">${archived.length?table(archived,false):'<p class="flow-empty">Архив пуст.</p>'}</div></details>`;
 }
-export function todayHabitStripHTML(state,day){const habits=state.habits.filter(h=>!h.archivedOn);return habits.length?`<div class="today-habit-strip" aria-label="Привычки сегодня">${habits.map(h=>{const e=state.habitEntries[day]?.[h.id],v=e?.value||0,target=e?.target??h.target;return `<button class="today-habit-counter ${v>=target?'goal-met':''}" ${attrs('habit-increment',h.id)} data-date="${day}" data-hold-habit="true" aria-label="${esc(h.name)}: ${num(v)} ${esc(h.unit)}, прибавить ${num(h.step)}"><span class="today-habit-name">${entityIcon(h,'habit')}${esc(h.name)}</span><strong>${num(v)} <small>/ ${num(target)} ${esc(h.unit)}</small></strong><b>+${num(h.step)}</b></button>`;}).join('')}</div>`:'';}
+function todayFocusTags(day,week){
+ if(!day&&!week)return '';
+ return `<div class="today-focus-tags">${day?'<span class="today-focus-day" title="В фокусе дня">День</span>':''}${week?'<span class="today-focus-week" title="В фокусе недели">Неделя</span>':''}</div>`;
+}
+export function todayHabitStripHTML(state,day){
+ const habits=state.habits.filter(h=>!h.archivedOn);
+ if(!habits.length)return '';
+ const readings=habits.map(h=>{
+  const entry=state.habitEntries[day]?.[h.id],value=entry?.value??0,target=entry?.target??h.target,unit=entry?.unit??h.unit;
+  const liters=/^(мл|ml)$/iu.test(unit)&&target>=1000;
+  const amount=liters?value/1000:value,goal=liters?target/1000:target,label=esc(liters?'л':unit);
+  const format=liters?n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:6}):num;
+  const ratio=target>0?Math.max(0,Math.min(100,value/target*100)):0;
+  return {h,value,target,unit,amount:format(amount),goal:format(goal)+' '+label,ratio};
+ });
+ const achieved=readings.filter(row=>row.target>0&&row.value>=row.target).length;
+ const first=readings[0];
+ const preview=readings.length===1?`${esc(first.h.name)} · ${first.amount} / ${first.goal}`:`${achieved} / ${readings.length} выполнено`;
+ return `<details class="today-habits" data-collapse-key="today:habits"><summary>Привычки<span class="today-habit-disclosure" aria-hidden="true"></span><span class="today-habit-preview">${preview}</span></summary><div class="today-habit-strip">${readings.map(({h,value,target,unit,amount,goal,ratio})=>`<button type="button" class="today-habit-counter ${target>0&&value>=target?'goal-met':''}" ${attrs('habit-increment',h.id)} data-date="${esc(day)}" data-hold-habit="true" aria-label="${esc(h.name)}: ${num(value)} из ${num(target)} ${esc(unit)}. Прибавить ${num(h.step)} ${esc(h.unit)}" title="Нажмите, чтобы прибавить шаг; удерживайте для правки"><span class="today-habit-name">${entityIcon(h,'habit')}<span>${esc(h.name)}</span></span><strong>${amount} <small>/ ${goal}</small></strong><span class="today-habit-progress" aria-hidden="true"><i style="width:${ratio}%"></i></span></button>`).join('')}</div></details>`;
+}

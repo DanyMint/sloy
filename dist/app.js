@@ -811,7 +811,7 @@ document.addEventListener('click',event=>{
   else if(action==='new-recurring')showTask(null,{projectId:button.dataset.project,areaId:button.dataset.area,recurrence:'weekly'});
   else if(action==='habit-week-prev'||action==='habit-week-next'){logDate=addDays(logDate,action==='habit-week-prev'?-7:7);renderWellness();}
   else if(action==='habit-week-today'){logDate=today();renderWellness();}
-  else if(action==='habit-increment'){try{incrementHabit(state,id,button.dataset.date);persist();refreshHabits();}catch(e){toast(e.message);}}
+  else if(action==='habit-increment'){try{incrementHabit(state,id,button.dataset.date);persist();refreshHabits();if(page==='today')$('#today-view [data-action="habit-increment"][data-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});}catch(e){toast(e.message);}}
   else if(action==='open-diary'){navigate('day',logDate);$('#day-review').scrollIntoView({block:'start'});}
   else if(action==='day-review')$('#day-review').scrollIntoView({block:'start'});
   else if(action==='diary-calendar')$('.planner-calendar').scrollIntoView({block:'start'});

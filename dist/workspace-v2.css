@@ -40,16 +40,36 @@
  html[data-sidebar="compact"] #sidebar .sidebar-system>.nav-button{width:44px;height:38px;justify-content:center;margin:0 0 6px;padding:0;gap:0}
 }
 /* Today is a focused checklist, with habit counters in one horizontal row. */
-.today-heading,.scope-heading,.habit-week-heading{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:25px}
-.today-heading h1{font-size:32px}
-.today-heading p{margin:7px 0 0;font-size:12px;color:var(--secondary);text-transform:capitalize}
-.today-habit-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 14px;margin-bottom:24px;max-width:100%}
-.today-habit-counter{display:grid;grid-template-columns:1fr auto;gap:6px 15px;min-width:160px;max-width:240px;flex:0 0 auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:13px 16px;text-align:left}
-.today-habit-counter>span{font-size:11px;grid-column:1/-1;max-width:210px;overflow-wrap:anywhere}
-.today-habit-counter>strong{font-size:21px;font-weight:500;color:var(--accent-text)}
-.today-habit-counter small{display:inline;font-size:10px;font-weight:400;color:var(--secondary)}
-.today-habit-counter>b{font-size:11px;font-weight:500;color:var(--accent-text);align-self:center}
+.scope-heading,.habit-week-heading{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:25px}
+.today-heading{display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:10px}
+.today-date-title{display:flex;align-items:baseline;gap:9px;min-width:0;flex-wrap:wrap}
+.today-heading h1{font-size:24px;line-height:1.2;letter-spacing:-.35px}
+.today-heading time,.today-date-dot{color:var(--secondary);font-size:14px}
+.today-long-date,.today-short-date{white-space:nowrap}
+.today-long-date{display:inline-block}
+.today-long-date::first-letter{text-transform:uppercase}
+.today-short-date{display:none}
+.today-heading .today-journal-link{font-size:13px;min-height:44px;white-space:nowrap;padding:0}
+.today-habits{border-bottom:1px solid var(--line);margin:0 0 14px}
+.today-habits>summary{display:flex;align-items:center;gap:8px;list-style:none;min-height:44px;font-size:15px;cursor:pointer}
+.today-habits>summary::-webkit-details-marker{display:none}
+.today-habits>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.today-habit-disclosure{inline-size:7px;block-size:7px;flex:none;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg)}
+.today-habits[open] .today-habit-disclosure{transform:translateY(2px) rotate(225deg)}
+.today-habit-preview{min-width:0;margin-inline-start:auto;color:var(--secondary);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.today-habits[open] .today-habit-preview{display:none}
+.today-habit-strip{display:flex;flex-wrap:wrap;gap:8px;padding:2px 2px 12px}
+.today-habit-counter{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;flex:0 1 235px;min-width:0;min-height:46px;max-width:100%;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:7px 10px;text-align:left}
+.today-habit-counter:hover{border-color:var(--accent-text)}
+.today-habit-name{display:flex;align-items:center;min-width:0;gap:7px;font-size:13px}
+.today-habit-name svg{inline-size:16px;block-size:16px;flex:none}
+.today-habit-name>span:last-child{overflow-wrap:anywhere}
+.today-habit-counter>strong{font-size:15px;font-weight:500;color:var(--accent-text);white-space:nowrap}
+.today-habit-counter strong small{display:inline;font-size:12px;font-weight:400;color:var(--secondary)}
+.today-habit-progress{grid-column:1/-1;background:var(--line);height:3px;border-radius:2px;overflow:hidden}
+.today-habit-progress i{display:block;height:100%;background:var(--progress)}
 .today-habit-counter.goal-met{border-color:var(--green-border);background:var(--green-soft)}
+.today-habit-counter.goal-met .today-habit-progress i{background:var(--green)}
 .today-tasks{margin-bottom:22px;padding:0 22px}
 .today-tasks>.panel-header{padding:20px 0 17px}
 .today-tasks>.flow-task:last-child{margin-bottom:5px}
@@ -145,12 +165,13 @@
  .sidebar-system{width:100%;display:flex;align-items:center;justify-content:space-between;padding:11px 0 13px;margin:0}
  .sidebar-system>.sidebar-toggle{display:none}
  .sidebar-system .saved{padding:0;font-size:9px}
- .today-heading h1{font-size:27px}
- .today-heading p{font-size:11px}
- .today-heading{flex-wrap:wrap;gap:4px 12px;align-items:flex-start;margin-bottom:22px}
- .today-heading>.text-button{max-width:100%;min-height:44px;font-size:11px;text-align:left;overflow-wrap:anywhere}
- .today-habit-strip{margin-bottom:16px}
- .today-habit-counter{min-width:145px;padding:12px}
+ .today-heading{gap:0 7px;margin-bottom:6px}
+ .today-date-title{gap:5px}
+ .today-heading h1{font-size:19px}
+ .today-heading time,.today-date-dot,.today-heading .today-journal-link{font-size:12px}
+ .today-long-date,.today-journal-day{display:none}
+ .today-short-date{display:inline}
+ .today-habit-counter{flex:1 1 150px}
  .today-tasks{padding:0 17px;margin-bottom:18px}
  .flow-task{gap:9px;flex-wrap:wrap;padding:14px 0}
  .flow-task .task-title{font-size:12px}
@@ -268,9 +289,20 @@ details.flow-section>.flow-section-body{padding:0 0 3px 18px;min-width:0}
 .habit-archive.flow-section{margin-top:30px}
 .repeat-history.flow-section{margin:12px 0}
 details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
-.today-list-tools{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin:-5px 0 12px}
+.today-list-heading{display:flex;align-items:center;gap:2px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.today-list-heading h2{font-size:19px;line-height:1.25;margin-block:5px}
+.today-list-tools{margin-inline-start:auto;display:flex;justify-content:flex-end;align-items:center;gap:0 12px;flex-wrap:wrap;min-width:0;padding-block:4px}
+.today-list-tools .text-button{font-size:12px;min-height:33px}
+.today-focus-tags{display:flex;flex-wrap:wrap;gap:4px 7px;margin-block:3px 2px}
+.today-focus-tags>span{border:1px solid var(--accent-text);border-radius:3px;padding:1px 7px;font-size:11px;font-weight:600;line-height:1.35;color:var(--accent-text)}
+.today-focus-tags>.today-focus-day{background:var(--accent-text);color:var(--bg)}
+#today-view .today-manual-section .task-list-row{border-top:0;border-bottom:1px solid var(--line);padding-block:7px;--task-line-height:34px}
+#today-view .today-manual-section .flow-section-body{padding-inline:0}
+#today-view .today-manual-section .task-list-row .task-title{font-size:14px}
+.today-week-source:has(details:not([open])){display:none}
 .today-list-tools .field{width:auto;max-width:100%;min-height:33px;padding:4px 25px 4px 9px;font-size:12px}
-.today-list-tools .today-freeze{margin-inline-end:auto}
+.today-list-heading .today-freeze{margin-inline-start:auto;min-height:33px;font-size:12px}
+.today-list-heading:has(.today-freeze) .today-list-tools{margin-inline-start:0}
 .today-section details.flow-section{margin-bottom:12px}
 .today-section details.flow-section>summary{padding-block:8px}
 .today-manual-section .flow-section-body{padding-inline-start:0}
@@ -279,7 +311,11 @@ details.flow-section>summary:focus-visible{outline:2px solid var(--focus);outlin
 .kanban-cards>.completed-tasks>.flow-section-body{padding-inline-start:0}
 .today-suggestions .day-picker-task,.today-week-source .day-picker-task{margin-inline:0}
 @media(max-width:680px){
- .today-list-tools{column-gap:9px}
+ .today-list-heading{display:grid;grid-template-columns:1fr auto;padding-top:2px}
+ .today-list-heading h2{font-size:18px}
+ .today-list-tools{grid-column:1/-1;justify-content:flex-start;column-gap:8px;margin-inline-start:0;padding-block:0}
+ .today-list-heading .today-freeze{min-height:44px}
+ .today-list-tools .field{font-size:11px;padding-inline-start:6px}
  .today-list-tools .text-button,.today-list-tools .field{min-height:44px}
 }
 

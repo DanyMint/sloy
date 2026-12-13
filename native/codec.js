@@ -1,6 +1,6 @@
 import {IDEAS_FOLDER} from '../dist/ideas.js';
 import {taskAncestors,TASKS_FOLDER,taskNotePath} from '../dist/task-hierarchy.js';
-import {parseDocument} from 'yaml';
+import {isMap,parseDocument} from 'yaml';
 import {normalizeState,projectArea} from '../dist/domain.js';
 import {validateBackup,period,hash} from '../dist/model.js';
 import {sleepMinutes} from '../dist/wellness.js';
@@ -19,9 +19,20 @@ export function parseNote(document){
  const meta=yaml.toJS()||{};if(typeof meta!=='object'||Array.isArray(meta))throw new Error(document.path+': YAML должен быть объектом');
  return {...document,meta,yaml,body:match?text.slice(match[0].length):text,hasFrontmatter:!!match};
 }
-function patched(note,fields,body=note.body){
+function patched(note,fields,body=note.body,journalBaseline){
  const yaml=note.yaml.clone();
- for(const [key,value] of Object.entries(fields)){if(value===undefined)yaml.delete(key);else yaml.set(key,value);}
+ for(const [key,value] of Object.entries(fields)){
+  const before=journalBaseline?.[key],node=yaml.get(key,true);
+  if((key==='sloy_day'||key==='sloy_statistics')&&before&&value&&isMap(node)){
+   // Only change the owned entries that differ from the decoded view. Keeping
+   // the YAML nodes also keeps comments, style and fields outside that view.
+   for(const field of new Set([...Object.keys(before),...Object.keys(value)])){
+    if(sameJournalValue(before[field],value[field]))continue;
+    if(value[field]===undefined)node.delete(field);else node.set(field,value[field]);
+   }
+  }else if(value===undefined)yaml.delete(key);
+  else if(!sameJournalValue(note.meta[key],value))yaml.set(key,value);
+ }
  return '---\n'+yaml.toString().trimEnd()+'\n---\n'+body;
 }
 function region(body,name,content){
@@ -258,7 +269,7 @@ export function encodeVault(state,decoded,settings={}){
   const note=make(key,folder,key.replace(':',' '));
   let body=note.body;
   for(const [name,content] of regions)body=region(body,name,content);
-  writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:patched(note,{sloy_type:'journal',sloy_id:note.meta.sloy_id||'journal-'+key,period:key,...fields},body)});
+  writes.set(note.path,{path:note.path,expectedHash:note.hash??null,text:patched(note,{sloy_type:'journal',sloy_id:note.meta.sloy_id||'journal-'+key,period:key,...fields},body,previous?.fields)});
  }
  for(const day of Object.keys(state.habitEntries)){
   const note=make('counters:'+day,cfg.habitRecords,day),counters=state.habitEntries[day],body=region(note.body,'counters','## Счётчики\n\n'+Object.entries(counters).map(([id,v])=>'- '+fmt(state.habits.find(h=>h.id===id)?.name||id)+': '+v.value+' / '+v.target+' '+v.unit).join('\n'));

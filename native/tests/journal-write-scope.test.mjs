@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {decodeVault,encodeVault,parseNote} from '../codec.js';
 import {VaultEngine} from '../engine.js';
+import {saveDayLog} from '../../dist/wellness.js';
 
 const day='2026-12-10';
 const current='Journals/Weekly/current.md';
@@ -58,6 +59,54 @@ test('changing daily wellbeing updates that day and its existing rollups only',a
  await restarted.engine.reconcile();
  assert.equal(restarted.batches.length,0);
  assert.equal(encodeVault(restarted.engine.state,restarted.engine.decoded).writes.length,0);
+});
+test('saving a rating or sleep through the day editor preserves custom YAML and prose',async()=>{
+ const original=docs();
+ original[2]=note(daily,'day:'+day,`sloy_day:
+  bedDate: 2026-12-09
+  bedTime: '23:30' # keep sleep comment
+  wakeTime: '07:15'
+  wellbeing: 7 # keep rating comment
+  note: Legacy reflection
+  extra:
+    # keep the custom comment
+    flags: [one, two]
+sloy_knowledge:
+  count: 0
+  closed: false
+`,'\nManual day note.\n');
+ original[1].text=original[1].text.replace('custom: keep','sloy_statistics:\n  wellbeing: 7 # keep rollup comment\n  custom: preserve me\ncustom: keep');
+ const {engine,files,batches}=setup(original);
+ await engine.reconcile();
+ const base=parseNote(original[2]).meta;
+ const edit=async fields=>{
+  const draft=structuredClone(engine.state);
+  saveDayLog(draft,day,{...draft.dayLogs[day],...fields});
+  engine.save(draft);
+  await engine.flush();
+ };
+ await edit({wellbeing:'8'});
+ assert.equal(batches.length,1);
+ assert.deepEqual(paths(batches[0]),[daily,current].sort());
+ const rated=files.get(daily);
+ assert.deepEqual(parseNote(rated).meta.sloy_day,{...base.sloy_day,wellbeing:8});
+ assert.deepEqual(parseNote(rated).meta.sloy_plan,base.sloy_plan);
+ assert.deepEqual(parseNote(rated).meta.sloy_knowledge,base.sloy_knowledge);
+ assert.match(rated.text,/wellbeing: 8 # keep rating comment/);
+ assert.match(rated.text,/# keep sleep comment/);
+ assert.match(rated.text,/# keep the custom comment/);
+ assert.match(rated.text,/Manual day note\./);
+ assert.match(files.get(current).text,/wellbeing: 8 # keep rollup comment/);
+ assert.equal(parseNote(files.get(current)).meta.sloy_statistics.custom,'preserve me');
+ assert.equal(files.get(past).text,original[0].text);
+ await edit({wellbeing:'8'});
+ assert.equal(batches.length,1);
+ assert.equal(files.get(daily).text,rated.text);
+ await edit({wakeTime:'07:16'});
+ const awake=files.get(daily);
+ assert.deepEqual(parseNote(awake).meta.sloy_day,{...base.sloy_day,wellbeing:8,wakeTime:'07:16'});
+ assert.match(awake.text,/# keep the custom comment/);
+ assert.match(awake.text,/wellbeing: 8 # keep rating comment/);
 });
 test('completing then reopening a task updates facts without touching unrelated weeks',()=>{
  let initial=docs(),decoded=decodeVault(initial);

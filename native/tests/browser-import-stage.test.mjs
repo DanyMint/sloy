@@ -5,6 +5,8 @@ import {mkdtemp,mkdir,readdir,readFile,writeFile,lstat,rm,symlink} from 'node:fs
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {browserPreferenceKeys} from '../../dist/browser-backup.js';
+import {createSyntheticBrowserWriter} from './helpers/synthetic-browser-writer.mjs';
+import {decodeVault} from '../codec.js';
 import {defaultBoard} from '../../dist/kanban.js';
 import {prepareBrowserImportStage,verifyBrowserImportStage} from '../browser-import-stage.js';
 
@@ -150,3 +152,67 @@ test('fixture reader leaves a symlink unresolved; even identical external bytes 
   assert.equal(observed.files.find(file=>file.path===item.path).bytes,null);
   assert.ok(verifyBrowserImportStage(source,manifest,integrityToken,observed.files).blockers.some(row=>row.status==='invalid-destination-file'));
  });
+
+
+const completeSource=()=>evidence({
+ version:1,tasks:[],plans:{'month:2026-12':{...plan,legacyPlan:{...plan,reflection:'Прежняя рефлексия'}}},
+ kanban:{...board,fields:{...board.fields,estimate:true}}
+});
+test('exclusive synthetic publisher restores after every observed publication boundary and remains idempotent',async t=>{
+ for(const failure of [{interruptAfter:1},{interruptAfter:2},{failAfterReceipt:true}]){
+  const source=completeSource(),writer=await createSyntheticBrowserWriter(t,observeFixture);
+  const stage=await writer.prepare(source);
+  assert.equal(stage.status,'prepared-not-applied',JSON.stringify(stage));
+  assert.equal(stage.documents.length,2);
+  assert.deepEqual(await readdir(writer.vault),[]);
+  await assert.rejects(writer.apply(source,'0'.repeat(64)),/stale-or-unapproved/);
+  assert.deepEqual(await readdir(writer.vault),[]);
+  await assert.rejects(writer.apply(source,stage.integrityToken,failure),/synthetic-(interrupt|reply-lost)/);
+  const partial=await observeFixture(writer.vault,stage.manifest.files);
+  const resumed=await writer.apply(source,stage.integrityToken);
+  assert.equal(resumed.writes,stage.documents.length-partial.files.length);
+  const complete=await observeFixture(writer.vault,stage.manifest.files);
+  assert.equal(writer.verify(source,stage,complete.files).status,'verified-fixture-only');
+  for(const row of partial.metadata)assert.deepEqual(complete.metadata.find(file=>file.path===row.path),row);
+  assert.deepEqual(await writer.apply(source,stage.integrityToken),{status:'unchanged',writes:0});
+  assert.deepEqual((await observeFixture(writer.vault,stage.manifest.files)).metadata,complete.metadata);
+  // Open a fresh decoder with no old parse objects or hydration cache.
+  const observed=decodeVault(complete.files.map(file=>({path:file.path,text:new TextDecoder().decode(file.bytes)})));
+  const expected=JSON.parse(new TextDecoder().decode(source.sourceBytes));
+  assert.deepEqual(observed.state.monthHistory['month:2026-12'].plan,expected.plans['month:2026-12']);
+  assert.deepEqual(observed.state.kanban,expected.kanban);
+  assert.deepEqual(observed.state.plans,{});
+  assert.equal(observed.state.projects.length,0);
+  assert.equal(observed.state.tasks.length,0);
+ }
+});
+test('external data, lost staged files and racing creation never get overwritten',async t=>{
+ const source=completeSource(),writer=await createSyntheticBrowserWriter(t,observeFixture);
+ const stage=await writer.prepare(source);
+ await assert.rejects(writer.apply(source,stage.integrityToken,{beforeLink:target=>writeFile(target,'foreign',{flag:'wx'})}),{code:'EEXIST'});
+ const conflict=await observeFixture(writer.vault,stage.manifest.files);
+ assert.equal(new TextDecoder().decode(conflict.files[0].bytes),'foreign');
+ await assert.rejects(writer.apply(source,stage.integrityToken),/destination-conflict/);
+ assert.deepEqual((await observeFixture(writer.vault,stage.manifest.files)).metadata,conflict.metadata);
+
+ const other=await createSyntheticBrowserWriter(t,observeFixture),prepared=await other.prepare(source);
+ await writeFile(join(other.vault,'unrelated.md'),'foreign',{flag:'wx'});
+ await assert.rejects(other.apply(source,prepared.integrityToken),/destination-not-empty/);
+ assert.deepEqual(await readdir(other.vault),['unrelated.md']);
+});
+
+test('failure immediately after exclusive link resumes from the known scratch inode only',async t=>{
+ const source=completeSource(),writer=await createSyntheticBrowserWriter(t,observeFixture);
+ const stage=await writer.prepare(source);
+ await assert.rejects(writer.apply(source,stage.integrityToken,{failAfterLink:true}),/synthetic-link-interrupt/);
+ const pending=await observeFixture(writer.vault,stage.manifest.files);
+ assert.equal(pending.files.length,1);
+ assert.equal(pending.files[0].bytes,null);
+ const result=await writer.apply(source,stage.integrityToken);
+ assert.deepEqual(result,{status:'verified-synthetic-publication',writes:1});
+ const completed=await observeFixture(writer.vault,stage.manifest.files);
+ const first=completed.metadata.find(row=>row.path===pending.metadata[0].path);
+ assert.equal(first.inode,pending.metadata[0].inode);
+ assert.equal(first.mtime,pending.metadata[0].mtime);
+ assert.equal(writer.verify(source,stage,completed.files).status,'verified-fixture-only');
+});

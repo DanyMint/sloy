@@ -9,7 +9,7 @@ import {browserPreferenceKeys,isBrowserPreferenceKey} from '../dist/browser-back
 import {compareBrowserImportProjection,deriveBrowserImportCandidate,maxBackupBytes} from './browser-import-audit.js';
 import {decodeVault} from './codec.js';
 
-const rules='browser-v1-to-native-codec/default-folders/dry-run/1';
+const rules='browser-v1-to-native-codec/default-folders/dry-run/2';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const compareKey=(a,b)=>a<b?-1:a>b?1:0;
 const byPath=(a,b)=>compareKey(a.path,b.path);

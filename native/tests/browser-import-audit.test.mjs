@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {auditBrowserDestination,preflightBrowserImport} from '../browser-import-audit.js';
-import {decodeVault} from '../codec.js';
+import {auditBrowserDestination,deriveBrowserImportCandidate,preflightBrowserImport} from '../browser-import-audit.js';
+import {decodeVault,encodeVault} from '../codec.js';
+import {monthlyHistoryHTML} from '../monthly-history-ui.js';
 import {defaultBoard} from '../../dist/kanban.js';
 
 const encode=source=>new TextEncoder().encode(JSON.stringify(source));
@@ -49,41 +50,54 @@ test('positive preflight ties every source path to fresh decode, IDs and source/
  assert.deepEqual(preflightBrowserImport(bytes),report);
 });
 
-test('valid month and global Kanban without projects or tasks block the whole inventory',()=>{
+test('month with nested frozen history and global board survive fresh decoder even without projects or tasks',()=>{
  const kanban=defaultBoard();
  kanban.columns[0].title='Пользовательская колонка';
- const result=preflightBrowserImport(encode(base({plans:{[month]:plan},kanban})));
- assert.equal(result.status,'blocked');
- assert.ok(result.blockers.some(row=>row.path==='/plans/'+month+'/reflection'&&row.status==='unsupported-month'));
- assert.ok(result.blockers.some(row=>row.path==='/kanban/columns/0/title'&&row.status==='unsupported-global-board'));
- assert.deepEqual(result.files,[]);
- assert.ok(preflightBrowserImport(encode(base({kanban:defaultBoard()}))).blockers.some(row=>row.status==='unsupported-explicit-default-board'));
- assert.equal(preflightBrowserImport(encode(base({}))).status,'representable-in-memory');
+ kanban.fields.estimate=true;
+ const history={...input.plans['day:'+day],goal:'Месячный фокус',reflection:'<script>уникальная рефлексия</script>'};
+ const result=deriveBrowserImportCandidate(encode(base({plans:{[month]:history},kanban})));
+ assert.equal(result.status,'representable-in-memory',JSON.stringify(result.blockers));
+ assert.ok(result.coverage.some(row=>row.path==='/plans/'+month+'/reflection'&&row.status==='exact'));
+ assert.ok(result.coverage.some(row=>row.path==='/kanban/columns/0/title'&&row.status==='exact'));
+ const reread=decodeVault(result.documents);
+ assert.deepEqual(reread.state.plans,{});
+ assert.deepEqual(reread.state.monthHistory[month],{id:'journal-'+month,plan:history});
+ assert.deepEqual(reread.state.kanban,kanban);
+ assert.equal(reread.state.tasks.length,0);
+ assert.equal(reread.state.projects.length,0);
+ assert.deepEqual(encodeVault(reread.state,reread),{writes:[],deletes:[]});
+ const html=monthlyHistoryHTML(reread.state);
+ assert.match(html,/История месячных планов/);
+ assert.match(html,/только для просмотра/);
+ assert.match(html,/декабрь 2026/);
+ assert.match(html,/&lt;script&gt;уникальная рефлексия&lt;\/script&gt;/);
+ assert.match(html,/Прежняя версия плана/);
+ assert.doesNotMatch(html,/<(?:button|input|textarea|form|script)\b|data-action=/);
+ const explicitDefault=deriveBrowserImportCandidate(encode(base({kanban:defaultBoard()})));
+ const missing=deriveBrowserImportCandidate(encode(base({})));
+ assert.deepEqual(decodeVault(explicitDefault.documents).state.kanban,defaultBoard());
+ assert.ok(!Object.hasOwn(decodeVault(missing.documents).state,'kanban'));
 });
 
-test('independent verifier detects the missing month in a fresh read (including a file the current decoder ignores)',()=>{
+test('independent verifier detects the loss of a month and accepts an existing historical journal under its own filename',()=>{
  const original=base({plans:{[month]:plan}});
- const docs=[{path:'Journals/Legacy/fixture.md',text:
-  '---\nsloy_type: journal\nperiod: month:2026-12\nsloy_plan: '+JSON.stringify(plan)+'\n---\n'}];
- for(const disk of [docs,[]]){
-  const result=auditBrowserDestination(original,decodeVault(disk));
-  assert.ok(result.some(row=>row.path==='/plans/'+month+'/reflection'&&row.status==='missing'));
- }
- // Guard the oracle itself: the same month with a genuine binding in a
- // supporting reader passes; removing only that binding is a hard failure.
- const supported={state:{...decodeVault([]).state,plans:{[month]:plan}},
-  bindings:new Map([[month,{note:docs[0]}]])};
- assert.equal(auditBrowserDestination(original,supported).find(row=>row.path==='/plans/'+month+'/reflection').status,'exact');
- supported.bindings.clear();
- assert.equal(auditBrowserDestination(original,supported).find(row=>row.path==='/plans/'+month+'/reflection').status,'missing');
+ const docs=[{path:'Journals/Legacy/renamed historical.md',text:
+  '---\nsloy_type: journal\nsloy_id: previous-journal-id\nperiod: month:2026-12\nsloy_plan: '+JSON.stringify(plan)+'\nextra_property: keep\n---\n'}];
+ const observed=decodeVault(docs);
+ assert.deepEqual(observed.state.monthHistory[month],{id:'previous-journal-id',plan});
+ assert.equal(auditBrowserDestination(original,observed).find(row=>row.path==='/plans/'+month+'/reflection').status,'exact');
+ assert.equal(auditBrowserDestination(original,decodeVault([])).find(row=>row.path==='/plans/'+month+'/reflection').status,'missing');
+ assert.deepEqual(encodeVault(observed.state,observed),{writes:[],deletes:[]});
+ assert.throws(()=>decodeVault([...docs,{...docs[0],path:'Journals/Legacy/duplicate.md'}]),/повторяется/);
+ assert.throws(()=>decodeVault([{...docs[0],text:docs[0].text.replace(month,'month:2026-99')}]),/некорректен/);
 });
 
 test('same column count with a changed board title is a failure in the observed projection',()=>{
  const kanban=defaultBoard(),copy=structuredClone(kanban);
  copy.columns[0].title='Подмена';
  const original=base({kanban});
- const observed=decodeVault([]);
- observed.state.kanban=copy; // Synthetic projection of a future supporting reader.
+ const stage=deriveBrowserImportCandidate(encode(base({kanban:copy})));
+ const observed=decodeVault(stage.documents);
  assert.equal(auditBrowserDestination(original,observed).find(row=>row.path==='/kanban/columns/0/title').status,'different');
  const projectNote=board=>({path:'Projects/project-a.md',text:
   '---\nsloy_type: project\nsloy_id: project-a\nname: Один проект\ndescription: Образец\nsloy_board: '+JSON.stringify(board)+'\n---\n'});

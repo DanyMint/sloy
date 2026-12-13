@@ -146,3 +146,10 @@ body[data-native-starting] :is(.sidebar,.app-shell,#mobile-nav,#mobile-menu){dis
 .startup-progress::after{content:'';position:absolute;inset:0 auto 0 0;width:34%;border-radius:inherit;background:var(--purple);animation:startup-progress 1.45s ease-in-out infinite alternate}
 @keyframes startup-progress{from{transform:translateX(0)}to{transform:translateX(194%)}}
 @media(prefers-reduced-motion:reduce){.startup-progress::after{left:33%;animation:none}}
+
+.native-month-history { margin-block: .75rem; padding: .85rem 1rem; }
+.native-month-history summary { cursor: pointer; overflow-wrap: anywhere; }
+.native-month-details { margin-block-start: .6rem; padding-inline-start: .8rem; }
+.native-month-history h4 { margin-block: .7rem .2rem; }
+.native-month-history ul { margin-block-start: .2rem; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.native-month-reflection { white-space: pre-wrap; overflow-wrap: anywhere; }

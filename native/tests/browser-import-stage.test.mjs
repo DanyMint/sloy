@@ -93,7 +93,7 @@ test('source, target, configuration version, bytes and known settings are bound 
 });
 test('no candidate for unsupported values, unsafe destination evidence, or incomplete settings',()=>{
  for(const unsafe of [
-  evidence({...raw,plans:{'month:2026-12':plan}}),evidence({...raw,kanban:board}),
+  evidence({...raw,plans:{'month:2026-13':plan}}),evidence({...raw,kanban:{...board,fields:{...board.fields,unknown:true}}}),
   {...evidence(),syncEnabled:true},{...evidence(),isolated:false},{...evidence(),targetEntries:['foreign.md']},
   {...evidence(),preferences:new Map([...evidence().preferences,['not-from-sloy',null]])},
   {...evidence(),preferences:new Map([['kontur-tree',null]])}

@@ -4,6 +4,7 @@ import {parseDocument} from 'yaml';
 import {normalizeState,projectArea} from '../dist/domain.js';
 import {validateBackup,period,hash} from '../dist/model.js';
 import {sleepMinutes} from '../dist/wellness.js';
+import {isHistoricalMonth,GLOBAL_BOARD_ID,globalBoardPath} from './browser-legacy-format.js';
 import {defaultKnowledgeRules,knowledgeCategories,knowledgeCounts,knowledgeSummary} from '../dist/knowledge.js';
 
 export const defaults={areas:'Areas',projects:'Projects',attachments:'Attachments',habits:'Habits/Definitions',habitRecords:'Habits/Records',journals:'Journals',knowledge:'Knowledge',knowledgeMode:'folders',knowledgeTypeProperty:'type',knowledgeTypes:defaultKnowledgeRules(),createdProperty:'created',timezone:'Asia/Aqtobe'};
@@ -130,7 +131,12 @@ export function decodeVault(documents,settings={},previousNotes=[]){
   task.areaId=task.projectId?projectAreas.get(task.projectId):root.areaId;
  }
  const journalKeys=new Set();for(const n of notes){
-  if(n.kind==='idea'){
+  if(n.kind==='vault-kanban'){
+   if(!inFolder(n.path,cfg.projects)||n.meta.sloy_id!==GLOBAL_BOARD_ID||!n.meta.sloy_board||Object.hasOwn(state,'kanban'))
+    throw new Error('Неоднозначная глобальная доска Kanban.');
+   state.kanban=copy(n.meta.sloy_board);
+   bindings.set(GLOBAL_BOARD_ID,{note:n,kind:'vault-kanban'});
+  }else if(n.kind==='idea'){
    const id=idOf(n,'idea');
    if(seen.has(id))throw new Error('Повторяется sloy_id: '+id);
    seen.add(id);
@@ -139,13 +145,27 @@ export function decodeVault(documents,settings={},previousNotes=[]){
    if(idea.projectId==null&&n.meta.area_id!=null)idea.areaId=n.meta.area_id;
    state.ideas.push(idea);bindings.set(id,{note:n,kind:'idea',idea:copy(idea)});
   }else if(n.kind==='journal'){
-   const key=n.meta.period;if(!key||!/^((day|week):\d{4}-\d{2}-\d{2}|quarter:\d{4}-Q[1-4]|year:\d{4})$/.test(key))continue;
+   const key=n.meta.period;
+   if(typeof key==='string'&&key.startsWith('month:')){
+    if(!isHistoricalMonth(key)||!n.meta.sloy_plan||journalKeys.has(key))
+     throw new Error('Месячный архив некорректен или повторяется: '+key);
+    const plan=validateBackup({...emptyState(),plans:{[key]:n.meta.sloy_plan}}).plans[key];
+    const id=idOf(n,'journal');
+    if(seen.has(id))throw new Error('Повторяется sloy_id: '+id);
+    seen.add(id);journalKeys.add(key);
+    (state.monthHistory??={})[key]={id,plan};
+    bindings.set(key,{note:n,kind:'historic-month'});
+    continue;
+   }
+   if(!key||!/^((day|week):\d{4}-\d{2}-\d{2}|quarter:\d{4}-Q[1-4]|year:\d{4})$/.test(key))continue;
    if(journalKeys.has(key))throw new Error('Две заметки для периода: '+key);journalKeys.add(key);
    if(n.meta.sloy_plan)state.plans[key]=copy(n.meta.sloy_plan);
    if(key.startsWith('day:')){const day=key.slice(4);if(n.meta.sloy_day)state.dayLogs[day]={bedDate:'',bedTime:'',wakeTime:'',wellbeing:null,note:'',...n.meta.sloy_day};if(n.meta.sloy_knowledge)(state.knowledgeFacts??={})[day]=copy(n.meta.sloy_knowledge);}
    bindings.set(key,{note:n,kind:'journal'});
   }else if(n.kind==='habit-record'&&n.meta.date){const day=String(n.meta.date);state.habitEntries[day]=copy(n.meta.counters||{});bindings.set('counters:'+day,{note:n,kind:n.kind});}
  }
+ if(Object.hasOwn(state,'kanban')&&seen.has(GLOBAL_BOARD_ID))
+  throw new Error('Идентификатор глобальной доски уже занят.');
  state.vaultPath=settings.vaultPath||'';state.vault=settings.vaultName||'';
  const validated=validateBackup(state);
  for(const task of validated.tasks)bindings.get(task.id).task=structuredClone(task);
@@ -157,7 +177,7 @@ export function decodeVault(documents,settings={},previousNotes=[]){
  return {state:validated,notes,bindings,journals};
 }
 const fmt=s=>String(s||'').replace(/[\r\n]+/g,' ');
-function summary(state,key){const [type,part]=key.split(':'),anchor=type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':part,p=period(type,anchor),days=Object.entries(state.knowledgeFacts||{}).filter(([d])=>d>=p.start&&d<=p.end),logs=Object.entries(state.dayLogs).filter(([d])=>d>=p.start&&d<=p.end).sort(([a],[b])=>a.localeCompare(b));const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;return {knowledgeCreated:days.reduce((s,[,f])=>s+f.count,0),knowledgeByType:knowledgeSummary(state.knowledgeFacts,p.start,p.end).byType,sleepMinutes:avg(logs.map(([d,l])=>sleepMinutes(d,l)).filter(Number.isFinite)),wellbeing:avg(logs.map(([,l])=>l.wellbeing).filter(Number.isFinite)),daysRecorded:days.length};}
+function summary(state,key){const [type,part]=key.split(':'),anchor=type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':type==='month'?part+'-01':part,p=period(type,anchor),days=Object.entries(state.knowledgeFacts||{}).filter(([d])=>d>=p.start&&d<=p.end),logs=Object.entries(state.dayLogs).filter(([d])=>d>=p.start&&d<=p.end).sort(([a],[b])=>a.localeCompare(b));const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;return {knowledgeCreated:days.reduce((s,[,f])=>s+f.count,0),knowledgeByType:knowledgeSummary(state.knowledgeFacts,p.start,p.end).byType,sleepMinutes:avg(logs.map(([d,l])=>sleepMinutes(d,l)).filter(Number.isFinite)),wellbeing:avg(logs.map(([,l])=>l.wellbeing).filter(Number.isFinite)),daysRecorded:days.length};}
 function journalPlans(state){
  const plans={...state.plans};
  const days=new Set([...Object.keys(state.dayLogs),...Object.keys(state.knowledgeFacts||{})]);
@@ -175,7 +195,7 @@ function journalView(state,key,plan,paths){
  const items=plan.snapshot?.items||plan.selected.map(id=>state.tasks.find(t=>t.id===id)).filter(Boolean);
  const projects=plan.snapshot?.focusProjects||(plan.focusProjects||[]).map(id=>state.projects.find(p=>p.id===id)).filter(Boolean);
  const selected=items.map(t=>'- '+fmt(t.title)+' → '+(link(paths.get(t.id)||t.source)||t.id)).concat(projects.map(p=>'- '+fmt(p.name)+' → '+link(paths.get(p.id))));
- const p=period(type,type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':part);
+ const p=period(type,type==='year'?part+'-01-01':type==='quarter'?part.slice(0,4)+'-'+String((+part.slice(-1)-1)*3+1).padStart(2,'0')+'-01':type==='month'?part+'-01':part);
  const done=state.tasks.filter(t=>t.done&&!t.cancelled&&t.completedAt>=p.start&&t.completedAt<=p.end)
   .sort((a,b)=>a.completedAt.localeCompare(b.completedAt)||(a.id<b.id?-1:a.id>b.id?1:0));
  const stats=summary(state,key);
@@ -198,7 +218,9 @@ export function finalizeKnowledge(state,counts,today,at=new Date().toISOString()
   state.knowledgeFacts[day]={count,...(types?{byType:types}:{}),closed,updatedAt:at};
  }
 }
-export function encodeVault(state,decoded,settings={}){
+// Explicit staging option is used only by the isolated browser import proof.
+export function encodeVault(state,decoded,settings={},options={}){
+ const browserStage=options.browserStage===true;
  const cfg={...defaults,...settings},writes=new Map(),deletes=[],paths=new Map();
  const byPath=new Map(decoded.notes.map(note=>[note.path,note]));
  const make=(id,folder,name)=>{const old=decoded.bindings.get(id)?.note,path=old?.path||folder+'/'+safe(name)+' -- '+safe(id).slice(-12)+'.md';paths.set(id,path);return old||parseNote({path,text:'# '+name+'\n',hash:null});};
@@ -249,7 +271,16 @@ export function encodeVault(state,decoded,settings={}){
    writes.delete(b.note.path);deletes.push({path:b.note.path,expectedHash:b.note.hash});
   }
  }
+ if(browserStage&&Object.hasOwn(state,'kanban')){
+  const path=globalBoardPath(cfg.projects);
+  if(decoded.bindings.has(GLOBAL_BOARD_ID)||paths.has(GLOBAL_BOARD_ID)||state.ideas?.some(idea=>idea.id===GLOBAL_BOARD_ID)||
+     Array.from(new Set([...byPath.keys(),...writes.keys()])).some(other=>other.normalize('NFC').toLowerCase()===path.normalize('NFC').toLowerCase()))
+   throw new Error('Путь или ID глобальной доски уже занят.');
+  const note=parseNote({path,text:'# Глобальная доска Kanban\n',hash:null});
+  writes.set(path,{path,expectedHash:null,text:patched(note,{sloy_type:'vault-kanban',sloy_id:GLOBAL_BOARD_ID,sloy_board:state.kanban})});
+ }
  for(const [key,plan] of Object.entries(journalPlans(state))){
+  if(key.startsWith('month:')&&(!browserStage||!isHistoricalMonth(key)))continue;
   const view=journalView(state,key,plan,paths),previous=decoded.journals.get(key);
   const fields=previous?Object.fromEntries(Object.entries(view.fields).filter(([name,value])=>!sameJournalValue(value,previous.fields[name]))):view.fields;
   const regions=Object.entries(view.regions).filter(([name,value])=>!previous||value!==previous.regions[name]);

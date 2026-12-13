@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {validateBackup} from '../dist/model.js';
-import {defaultBoard,boardConfig} from '../dist/kanban.js';
+import {boardConfig} from '../dist/kanban.js';
+import {GLOBAL_BOARD_ID} from './browser-legacy-format.js';
 import {decodeVault,encodeVault} from './codec.js';
 import {sourceSchema} from './browser-import-schema.js';
 
@@ -84,14 +85,6 @@ function inventory(source){
    set(child(path,'attachments'),entity.attachments,'unverified-attachments');
  }
  for(const key of profile)if(typeof source[key]==='string')set(child('',key),source[key],'profile-setting');
- if(record(source.plans))for(const period of Object.keys(source.plans))if(period.startsWith('month:')){
-  const path=child('/plans',period);
-  for(const [name,row] of rows)if((name===path||name.startsWith(path+'/'))&&row.status==='unverified')row.status='unsupported-month';
- }
- if(record(source.kanban)){
-  const status=equal(source.kanban,defaultBoard())?'unsupported-explicit-default-board':'unsupported-global-board';
-  for(const [path,row] of rows)if((path==='/kanban'||path.startsWith('/kanban/'))&&row.status==='unverified')row.status=status;
- }
  return rows;
 }
 
@@ -123,6 +116,7 @@ function compare(a,b,path,result,trackExtras,extraAllowed,context){
 
 export function auditBrowserDestination(source,observed,normalized=source){
  const result=new Map(),destination=observed.state;
+ const plans={...destination.plans,...Object.fromEntries(Object.entries(destination.monthHistory??{}).map(([key,{plan}])=>[key,plan]))};
  const emptyDefaults=decodeVault([]).state;
  const extraAllowed=(path,value)=>{
   // Defaults explicitly added by the v1 validator are reported separately.
@@ -141,9 +135,11 @@ export function auditBrowserDestination(source,observed,normalized=source){
    result.set(path,{path,status:'profile-setting'});
    continue;
   }
-  if(key==='kanban'&&!Object.hasOwn(destination,key)){
-   compare(value,boardConfig(destination),path,result,true,()=>false,{});
-   result.set(path,{path,status:'missing-persisted-board'});
+  if(key==='kanban'){
+   const binding=observed.bindings.get(GLOBAL_BOARD_ID);
+   const context={binding:GLOBAL_BOARD_ID,document:binding?.note.path??null};
+   compare(value,boardConfig(destination),path,result,true,()=>false,context);
+   if(binding?.kind!=='vault-kanban'||!Object.hasOwn(destination,key))result.set(path,{path,status:'missing-persisted-board',...context});
    continue;
   }
   if(groups.has(key)){
@@ -161,7 +157,7 @@ export function auditBrowserDestination(source,observed,normalized=source){
    continue;
   }
   if(['plans','dayLogs','knowledgeFacts','habitEntries','projectBoards'].includes(key)&&record(value)){
-   const actual=destination[key],targetKeys=Object.keys(actual??{});
+   const actual=key==='plans'?plans:destination[key],targetKeys=Object.keys(actual??{});
    result.set(path,{path,status:actual===undefined?'missing':targetKeys.some(k=>!Object.hasOwn(value,k))?'unexpected':'exact'});
    for(const [k,item] of Object.entries(value)){
     const binding=key==='plans'?k:key==='habitEntries'?'counters:'+k:key==='projectBoards'?k:'day:'+k;
@@ -174,7 +170,7 @@ export function auditBrowserDestination(source,observed,normalized=source){
  }
  for(const [key,value] of Object.entries(destination)){
   const path=child('',key);
-  if(!Object.hasOwn(source,key)&&!extraAllowed(path,value))result.set(path,{path,status:'unexpected'});
+  if(key!=='monthHistory'&&!Object.hasOwn(source,key)&&!extraAllowed(path,value))result.set(path,{path,status:'unexpected'});
  }
  return [...result.values()];
 }
@@ -214,14 +210,9 @@ function inspectBrowserImport(bytes,retainDocuments){
   return finish([],[],[{path:'',status:'invalid-v1-domain'}]);
  }
  const normalization=normalizationChanges(source,validated);
- // Do not try to render an unsupported month or read attachment paths.
- // Compare the other, independent portions in memory.
- const supported=structuredClone(validated);
- for(const period of Object.keys(supported.plans))if(period.startsWith('month:'))delete supported.plans[period];
- delete supported.kanban;
  let candidate,observed;
  try{
-  candidate=encodeVault(supported,decodeVault([]));
+  candidate=encodeVault(validated,decodeVault([]),{},{browserStage:true});
   const files=[...candidate.writes].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
   const folded=files.map(file=>file.path.normalize('NFC').toLowerCase());
   if(new Set(folded).size!==files.length||candidate.deletes.length)

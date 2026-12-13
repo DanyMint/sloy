@@ -9,3 +9,7 @@ pub mod storage;
 pub mod sync;
 
 pub mod vault_setup;
+
+// Test harness only. Do not wire this protocol to production before the write gates.
+#[cfg(test)]
+mod sleep_replace;

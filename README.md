@@ -76,3 +76,7 @@ npm run native:build -- --no-bundle
 ```
 
 See the [native guide (Russian)](docs/TAURI.md) for desktop and Android builds, vault layout, Syncthing setup, and recovery behavior.
+
+### Standalone browser backup
+
+See [browser backup and read-only migration audit](docs/browser-import-audit.md).

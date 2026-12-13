@@ -263,3 +263,53 @@ test('sleep checks CLI syntax and invalid sleep intervals without writing to the
  assert.equal(fs.existsSync(f.privateState),false);
  assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T09:00','--wake','09:00').durationMinutes,1440);
 });
+
+test('sleep set exits 1 and leaves every journal byte, mtime and inode unchanged on unsupported YAML',t=>{
+ const snapshot=fixture=>Object.fromEntries(fs.readdirSync(fixture.vault,{recursive:true}).sort().map(relative=>{
+  const file=path.join(fixture.vault,relative),stat=fs.statSync(file,{bigint:true});
+  return [relative,stat.isFile()?{hash:digest(fs.readFileSync(file)),mtime:stat.mtimeNs,ino:stat.ino}:'folder'];
+ }));
+ const journal=(period,properties)=>'---\nsloy_type: journal\nperiod: '+period+'\nsloy_plan:\n  selected: []\n  goal: ""\n  capacity: 8\n  reflection: ""\n'+properties+'---\n# journal\n';
+ for(const fixtureName of ['alias on the day','alias in last weekly rollup','BOM in the day','CRLF in the day','unclosed day candidate']){
+  const f=fixture(t);
+  const dailyLocation='Journals/Daily/'+B+'.md',weeklyLocation='Journals/Weekly/rollup.md';
+  let daily=journal('day:'+B,'sloy_day:\n  wakeTime: '+(fixtureName==='alias on the day'?'&r ':'')+'"07:15"\n'+(fixtureName==='alias on the day'?'  extra: *r\n':''));
+  if(fixtureName==='BOM in the day')daily='\uFEFF'+daily;
+  if(fixtureName==='CRLF in the day')daily=daily.replaceAll('\n','\r\n');
+  if(fixtureName==='unclosed day candidate')daily=daily.replace('\n---\n','\n--- \n');
+  f.write(dailyLocation,daily);
+  f.write('Journals/Quarterly/rollup.md',journal('quarter:2026-Q4','sloy_statistics:\n  sleepMinutes: null\n'));
+  f.write(weeklyLocation,journal('week:2026-12-07','sloy_statistics:\n  sleepMinutes: '+(fixtureName==='alias in last weekly rollup'?'&r null\n  custom: *r\n':'null\n')));
+  const before=snapshot(f),input=f.ok('sleep','show','--date',B);
+  const result=spawnSync(process.execPath,[bin,'--vault',f.vault,'--json','sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15'],{
+   encoding:'utf8',env:{...process.env,SLOY_STATE_DIR:f.privateState}
+  });
+  assert.equal(result.status,1,fixtureName+': '+result.stdout+result.stderr);
+  const error=JSON.parse(result.stdout).error;
+  assert.equal(error.code,'OPERATION_FAILED',fixtureName);
+  assert.ok(error.message.includes('UnsupportedEdit: '+(fixtureName==='alias in last weekly rollup'?weeklyLocation:dailyLocation)),error.message);
+  assert.deepEqual(snapshot(f),before,fixtureName);
+  assert.deepEqual(f.ok('sleep','show','--date',B),input);
+  assert.equal(f.ok('recovery','status').pending,false);
+ }
+});
+
+test('CLI fills a partial day, preserves comments and a literal alias-shaped string, and repeats without any write',t=>{
+ const f=fixture(t),location='Journals/Daily/'+B+'.md';
+ const text='---\nsloy_type: journal\nperiod: day:'+B+'\nsloy_day:\n  wakeTime: "07:15" # keep\n  extra:    "*r" # literal\nsloy_statistics:\n  sleepMinutes: null # summary\n---\n# journal\n\nCustom prose.  \n';
+ const file=f.write(location,text);
+ const unrelatedText='---\nsloy_type: journal\nperiod: week:2026-01-26\nsloy_plan:\n  selected: []\n  goal: ""\n  capacity: 8\n  reflection: ""\ncustom: &r "example"\nextra: *r\n---\n';
+ const unrelated=f.write('Journals/Weekly/other.md',unrelatedText);
+ assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15').durationMinutes,465);
+ const written=fs.readFileSync(file,'utf8');
+ assert.equal(parseNote({path:location,text:written}).frontmatter.source,parseNote({path:location,text}).frontmatter.source
+  .replace('  extra:    "*r" # literal\n','  extra:    "*r" # literal\n  bedDate: '+A+'\n  bedTime: 23:30\n')
+  .replace('sleepMinutes: null','sleepMinutes: 465'));
+ assert.equal(fs.readFileSync(unrelated,'utf8'),unrelatedText);
+ const before=fs.statSync(file,{bigint:true});
+ assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15').alreadyApplied,true);
+ const after=fs.statSync(file,{bigint:true});
+ assert.equal(after.mtimeNs,before.mtimeNs);
+ assert.equal(after.ino,before.ino);
+ assert.equal(fs.readFileSync(file,'utf8'),written);
+});

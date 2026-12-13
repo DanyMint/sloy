@@ -156,6 +156,36 @@ pub fn project_sleep(document: &Document, folders: &Folders) -> Result<Option<Bo
         .map_err(|message| format!("{}: {message}", document.path))
 }
 
+/// Refresh a previously bound document, even when its size and mtime did not change.
+pub fn read_visible_day(
+    fs: &dyn VaultFs,
+    folders: &Folders,
+    date: &str,
+    path: &str,
+    identity: Option<&str>,
+) -> Result<(Document, BoundSleep), String> {
+    if !is_query_date(date)
+        || !path.starts_with(&format!("{}/", folders.journals))
+        || !path.ends_with(".md")
+        || path.contains(".sync-conflict-")
+    {
+        return Err("Некорректная привязка дневника".into());
+    }
+    crate::storage::safe_relative(path)?;
+    let bytes = fs.read_visible_document(path, identity)?;
+    let hash = crate::storage::digest(&bytes);
+    let text = String::from_utf8(bytes).map_err(|_| "Заметка не UTF-8")?;
+    let document = Document {
+        path: path.into(),
+        text,
+        hash,
+    };
+    let sleep = project_sleep(&document, folders)?
+        .filter(|bound| bound.value.date == date)
+        .ok_or("Дневник перемещён или относится к другой дате. Обновите хранилище.")?;
+    Ok((document, sleep))
+}
+
 /// Build a consistent projection from the read-only managed Markdown scan.
 /// All daily periods are checked for ambiguity, even if a different date was requested.
 pub fn read_sleep(fs: &DiskFs, folders: &Folders, date: &str) -> Result<SleepView, ReadError> {

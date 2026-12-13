@@ -41,7 +41,7 @@ import {journalPlan as getPlan,freezeJournal as freezePlan,draftTaskCandidates,s
 import {periodReview,periodReviewHTML} from './period-review.js';
 import {focusPlannerHTML,quarterTransferFocusId,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
-import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
+import {diaryWeekHTML,adjacentPeriodsHTML,plannerDiaryHTML,sleepCardPresentation,habitForm,habitDeleteConfirmation,habitEntryForm,analyticsHTML} from './wellness-pages.js';
 import {normalizeState,newId,saveArea,saveProject,projectPathDraft,projectTreeDestination,projectBranchIds,projectAncestors,reorderAreas,setTaskParent,setTaskStatus,projectArea,materializeRepeats,isTaskActive,isStandalonePendingTask,canDeferStandaloneTask,setProjectArchived,deleteProject,setProjectCompleted,isProjectAvailable,rememberTaskListOrder,reorderedTaskIds,reorderTaskList} from './domain.js';
 import {entityForm,taskForm,subtasksHTML} from './pages.js';
 import {STORAGE_KEY,clone,today,dateOf,addDays,period,shiftPeriod,comparison,validateBackup,seedState} from './model.js';
@@ -402,6 +402,28 @@ function renderPlanner() {
   $('.journal-stats-heading>span').textContent=frozen?'По зафиксированному плану':'По текущему черновику';
   const focus=$('#plan-content .focus-block');if(focus)focus.hidden=type==='day';
   if(type==='day'){const empty=$('#plan-content .empty-state');if(empty)empty.innerHTML='Выберите задачи на день<p>Перетащите задачу из списка или нажмите стрелку.</p>';}
+}
+export function refreshVisibleSleep(){
+ const fields=$('#sleep-fields'),verification=$('#sleep-verification');
+ if(page!=='planner'||type!=='day'||!fields||!verification)return;
+ const saved=window.nativeSloy?.savedSleep(anchor,state.dayLogs[anchor]);
+ const view=sleepCardPresentation(state.dayLogs[anchor]||{},anchor,timeFormat,saved);
+ const editor=$('#sleep-editor:not([hidden])');
+ if(editor&&(saved?.status==='unavailable'||saved?.status==='stale')){
+  // Keep the in-progress editor and focus, but hide the last stored snapshot.
+  $('#sleep-duration').textContent='—';
+  const cards=fields.querySelector('.sleep-time-cards');
+  if(cards)cards.hidden=true;
+ }
+ updateMarkup(verification,view.statusHTML);
+ verification.hidden=!view.statusHTML;
+ if(editor)return;
+ const active=document.activeElement?.dataset.sleepTime;
+ updateMarkup(fields,view.fields);
+ const cards=fields.querySelector('.sleep-time-cards');
+ if(cards)cards.hidden=false;
+ $('#sleep-duration').textContent=view.duration;
+ if(active)fields.querySelector('[data-sleep-time="'+active+'"]')?.focus({preventScroll:true});
 }
 function plural(n,forms){return forms[n%10===1&&n%100!==11?0:[2,3,4].includes(n%10)&&![12,13,14].includes(n%100)?1:2];}
 function journalPlanRows(rows,p,frozen){

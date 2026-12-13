@@ -3437,6 +3437,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 name = "sloy"
 version = "0.1.4"
 dependencies = [
+ "percent-encoding",
  "serde",
  "serde_json",
  "sloy-core",
@@ -3456,6 +3457,7 @@ dependencies = [
  "jsonc-parser",
  "reqwest 0.12.28",
  "rusqlite",
+ "same-file",
  "serde",
  "serde_json",
  "serde_yaml",

@@ -14,6 +14,7 @@ export class VaultEngine {
   this.requiresFull=true;
   this.viewState=structuredClone(this.state);
   this.viewDocuments=new Map();
+  this.sleepByPath=null;
   this.externalIds=new Set();
   this.viewDirty=false;
   this.viewReset=false;
@@ -21,7 +22,7 @@ export class VaultEngine {
  enqueue(fn){const result=this.queue.then(fn);this.queue=result.catch(()=>{});return result;}
  refreshView(){
   if(this.pending||this.inFlight||!this.viewDirty)return;
-  const options={saved:!this.viewReset,externalIds:new Set(this.externalIds)};
+  const options={saved:!this.viewReset,externalIds:new Set(this.externalIds),readSleep:this.sleepReader()};
   if(this.onState(structuredClone(this.state),options)===false)return;
   this.viewState=this.state;
   this.viewDocuments=new Map(this.documents);
@@ -40,6 +41,13 @@ export class VaultEngine {
    for(const [id,{note}] of [...decoded.bindings,...this.decoded.bindings])
     if(expected.get(note.path)!==candidate.get(note.path)?.text)this.externalIds.add(id);
   }
+  if(report.sleepByPath!==undefined){
+   const sleep=report.full?new Map():new Map(this.sleepByPath);
+   for(const path of report.deletedPaths||[])sleep.delete(path);
+   for(const {path} of report.documents)sleep.delete(path);
+   for(const [path,value] of Object.entries(report.sleepByPath))sleep.set(path,value);
+   this.sleepByPath=sleep;
+  }else if(report.full)this.sleepByPath=null;
   this.documents=candidate;
   this.decoded=decoded;
   this.state=decoded.state;
@@ -48,6 +56,19 @@ export class VaultEngine {
   this.viewDirty=true;
   this.refreshView();
   return this.state;
+ }
+ sleepReader(){
+  const {sleepByPath,decoded}=this;
+  if(!sleepByPath)return null;
+  return (date,draft)=>{
+   const note=decoded.bindings.get('day:'+date)?.note;
+   const sleep=note&&sleepByPath.get(note.path);
+   if(note&&(!sleep||sleep.hash!==note.hash||sleep.value.date!==date))return {unavailable:true};
+   const saved=decoded.state.dayLogs[date];
+   // Edits in the existing sleep picker keep their local preview until saved.
+   if(['bedDate','bedTime','wakeTime'].some(key=>(draft?.[key]||null)!==(saved?.[key]||null)))return undefined;
+   return sleep?.value??{date,bedDate:null,bedTime:null,wakeTime:null,durationMinutes:null};
+  };
  }
  async refreshCommitted(){
   if(!this.committed)return;

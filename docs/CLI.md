@@ -55,3 +55,13 @@ Expected workflow: read candidates and existing plan → propose → display the
 ## Tests
 
 Run `node --test tests/cli.test.mjs` against source and `SLOY_CLI_TEST_BIN="$PWD/release/sloy-cli.mjs" node --test tests/cli.test.mjs` against the packaged entry point. Fixtures use temporary synthetic vaults.
+
+## Native sleep preview
+
+Build the independent preview with `cargo build --locked --release --manifest-path cli-rs/Cargo.toml`. It runs as `cli-rs/target/release/sloy-cli-preview` on Linux and `cli-rs/target/release/sloy-cli-preview.exe` on Windows. Use a synthetic vault for the preview.
+
+```sh
+sloy-cli-preview --vault "$TEST_VAULT" --json sleep show --date 2026-12-09
+```
+
+The preview implements the read-only `sleep show` command. It shares the Rust projection used by the native Journal when built with `--features core-sleep-read`. The documented Node CLI remains the command for existing integrations.

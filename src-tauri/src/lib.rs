@@ -209,6 +209,33 @@ async fn vault_snapshot_preview(
     .map_err(error)?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JournalScan {
+    #[serde(flatten)]
+    scan: storage::Scan,
+    #[cfg(feature = "core-sleep-read")]
+    sleep_by_path: std::collections::BTreeMap<String, sloy_core::day::BoundSleep>,
+}
+
+fn journal_scan(scan: storage::Scan, _folders: &storage::Folders) -> Result<JournalScan, String> {
+    #[cfg(feature = "core-sleep-read")]
+    {
+        let mut sleep_by_path = std::collections::BTreeMap::new();
+        for document in &scan.documents {
+            if let Some(sleep) = sloy_core::day::project_sleep(document, _folders)? {
+                sleep_by_path.insert(document.path.clone(), sleep);
+            }
+        }
+        Ok(JournalScan {
+            scan,
+            sleep_by_path,
+        })
+    }
+    #[cfg(not(feature = "core-sleep-read"))]
+    Ok(JournalScan { scan })
+}
+
 #[tauri::command]
 async fn vault_scan(
     app: tauri::AppHandle,
@@ -216,7 +243,7 @@ async fn vault_scan(
     initial: bool,
     vault_path: String,
     written_paths: Option<Vec<String>>,
-) -> Result<storage::Scan, String> {
+) -> Result<JournalScan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
         let _io = n.io.lock().map_err(error)?;
@@ -224,14 +251,15 @@ async fn vault_scan(
         same_vault(&s, &vault_path)?;
         let fs = file_system(&app, &s)?;
         let mut db = storage::database(&db_path(&n, &s))?;
-        storage::scan_with_written_paths(
+        let report = storage::scan_with_written_paths(
             fs.as_ref(),
             &mut db,
             &s.folders,
             rebuild,
             initial,
             written_paths.as_deref().unwrap_or_default(),
-        )
+        )?;
+        journal_scan(report, &s.folders)
     })
     .await
     .map_err(error)?
@@ -326,7 +354,7 @@ fn vault_preview_clear(n: State<Native>) -> Result<(), String> {
 
 // Read and validate a candidate vault without changing the active vault.
 #[tauri::command]
-async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<storage::Scan, String> {
+async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<JournalScan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
         // When Android recreates the WebView before the native worker finishes,
@@ -350,7 +378,8 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
         let fs = file_system(&app, &settings)?;
         let mut db = storage::database(&db_path(&n, &settings))?;
         if !resumable {
-            return storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true);
+            let report = storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true)?;
+            return journal_scan(report, &settings.folders);
         }
         let report = storage::scan_resumable(fs.as_ref(), &mut db, &settings.folders, |p| {
             if let Ok(mut current) = n.preview_progress.lock() {
@@ -360,7 +389,7 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
         if let Ok(mut current) = n.preview_progress.lock() {
             *current = None;
         }
-        report
+        journal_scan(report?, &settings.folders)
     })
     .await
     .map_err(error)?

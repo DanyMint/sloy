@@ -12,6 +12,7 @@ use std::{
 };
 use walkdir::WalkDir;
 type Result<T> = std::result::Result<T, String>;
+pub(crate) const MAX_MANAGED_BYTES: usize = 32 * 1024 * 1024;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum KnowledgeMode {
@@ -213,6 +214,17 @@ pub trait VaultFs {
     fn write(&self, path: &str, data: &[u8]) -> Result<()>;
     fn trash(&self, path: &str) -> Result<()>;
 }
+fn cli_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
 pub struct DiskFs {
     pub root: PathBuf,
     skip_archive: bool,
@@ -244,6 +256,81 @@ impl DiskFs {
         self.skip_archive = folders.cold_archive_available();
         self
     }
+    /// Enumerate the CLI-managed directories only. Unlike the desktop scan,
+    /// a visible link in those directories is an error.
+    pub(crate) fn managed_entries(&self, folders: &Folders) -> Result<Vec<Entry>> {
+        folders.validate()?;
+        let mut files = Vec::new();
+        for folder in [
+            "Tasks",
+            "Ideas",
+            &folders.areas,
+            &folders.projects,
+            &folders.habits,
+            &folders.habit_records,
+            &folders.journals,
+        ] {
+            let mut root = self.root.clone();
+            let mut missing = false;
+            for component in safe_relative(folder)?.components() {
+                root.push(component);
+                match fs::symlink_metadata(&root) {
+                    Ok(meta) if cli_link(&meta) || !meta.is_dir() => {
+                        return Err(format!("Unsafe managed directory: {folder}"));
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        missing = true;
+                        break;
+                    }
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            if missing {
+                continue;
+            }
+            for entry in WalkDir::new(root)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(|e| {
+                    e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')
+                })
+            {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let meta = fs::symlink_metadata(entry.path()).map_err(|e| e.to_string())?;
+                if cli_link(&meta) {
+                    return Err(format!("Unsafe link: {}", entry.path().display()));
+                }
+                if !meta.is_file()
+                    || entry.path().extension().and_then(|e| e.to_str()) != Some("md")
+                {
+                    continue;
+                }
+                let relative = entry
+                    .path()
+                    .strip_prefix(&self.root)
+                    .map_err(|e| e.to_string())?;
+                let mut parts = Vec::new();
+                for part in relative.components() {
+                    let part = part.as_os_str().to_str().ok_or("Invalid UTF-8 path.")?;
+                    if part.contains([':', '\\']) || part.chars().any(char::is_control) {
+                        return Err(format!("Unsafe path: {}", relative.display()));
+                    }
+                    parts.push(part);
+                }
+                let path = parts.join("/");
+                files.push(Entry {
+                    path,
+                    modified: 0,
+                    size: meta.len(),
+                    created: None,
+                });
+            }
+        }
+        files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
     pub fn resolve(&self, path: &str) -> Result<PathBuf> {
         let rel = safe_relative(path)?;
         let mut current = self.root.clone();

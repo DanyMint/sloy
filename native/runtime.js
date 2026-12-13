@@ -1,3 +1,4 @@
+import {monthlyHistoryHTML} from './monthly-history-ui.js';
 import {startupScreen} from './startup-screen.js';
 import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
 import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
@@ -180,7 +181,17 @@ function installSettingsTabs(){
  updateSyncSettings($('#native-sync-form'));
  showSettingsTab(connected?settingsTab:'storage');
 }
-function decorate(){updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
+let lastMonthHistory='';
+function decorateMonthHistory(state){
+ const markup=monthlyHistoryHTML(state),current=$('#native-month-history');
+ if(!markup)current?.remove();
+ else if(!current||markup!==lastMonthHistory){
+  if(current)current.outerHTML=markup;
+  else $('#journal-focus').insertAdjacentHTML('beforebegin',markup);
+ }
+ lastMonthHistory=markup;
+}
+function decorate(){updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;decorateMonthHistory(state);const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
 async function recovery(){
  const rows=await invoke('vault_recovery'),draft=engine.recoveryDraft,modal=$('#modal');
  const copies=rows.map(row=>`<details><summary>${esc(row.name)}</summary><textarea class="field" rows="7" readonly>${esc(row.text)}</textarea></details>`).join('');

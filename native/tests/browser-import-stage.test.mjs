@@ -1,0 +1,152 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,mkdir,readdir,readFile,writeFile,lstat,rm,symlink} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {browserPreferenceKeys} from '../../dist/browser-backup.js';
+import {defaultBoard} from '../../dist/kanban.js';
+import {prepareBrowserImportStage,verifyBrowserImportStage} from '../browser-import-stage.js';
+
+const utf8=value=>new TextEncoder().encode(value);
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const encode=value=>utf8(JSON.stringify(value));
+const day='day:2026-12-09',plan={selected:[],goal:'Фокус',capacity:8,snapshot:null,reflection:'Исходная рефлексия'};
+const project={id:'project-fixture',name:'Синтетический проект',description:'Описание проекта',parentId:null,areaId:null};
+const board=defaultBoard();
+board.columns[1].title='Своя колонка';
+const raw={version:1,tasks:[],plans:{[day]:plan},projects:[project],projectBoards:{[project.id]:board},vault:'fake vault'};
+function evidence(source=raw){
+ return {
+  sourceIdentity:'synthetic origin A / profile A',clientVersion:'browser 44b0836',sourceBytes:encode(source),
+  targetIdentity:'dedicated synthetic test directory',isolated:true,syncEnabled:false,targetEntries:[],
+  preferences:new Map([...browserPreferenceKeys.map(key=>[key,null]),['sloy-today-order:2026-12-09',utf8(' [] \r\n')]])
+ };
+}
+async function temp(t){
+ const dir=await mkdtemp(join(tmpdir(),'sloy-browser-stage-fixture-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ return dir;
+}
+
+// Only the test fixture writes. The staging and audit module has no fs
+// dependency. Also enumerate unknown dirs and never open an unplanned path.
+async function materializeFixture(dir,documents){
+ for(const item of documents){
+  const path=join(dir,...item.path.split('/'));
+  await mkdir(dirname(path),{recursive:true});
+  await writeFile(path,item.bytes,{flag:'wx'});
+ }
+}
+async function observeFixture(dir,planFiles){
+ const paths=new Set(planFiles.map(file=>file.path)),parents=new Set();
+ for(const path of paths){
+  const parts=path.split('/');
+  for(let depth=1;depth<parts.length;depth++)parents.add(parts.slice(0,depth).join('/'));
+ }
+ const files=[],metadata=[];
+ async function walk(relative){
+  for(const leaf of (await readdir(join(dir,relative))).sort()){
+   const path=relative?relative+'/'+leaf:leaf,absolute=join(dir,...path.split('/'));
+   const stat=await lstat(absolute,{bigint:true});
+   if(stat.isDirectory()&&parents.has(path)){await walk(path);continue;}
+   const bytes=paths.has(path)&&stat.isFile()&&stat.nlink===1n?await readFile(absolute):null;
+   files.push({path,bytes});
+   metadata.push({path,mtime:stat.mtimeNs,size:stat.size,inode:stat.ino,sha256:bytes?hash(bytes):null});
+  }
+ }
+ await walk('');
+ return {files,metadata};
+}
+test('deterministic staging writes nothing; independent fresh disk reads are repeatable',async t=>{
+ const dir=await temp(t),source=evidence();
+ const stage=prepareBrowserImportStage(source);
+ assert.equal(stage.status,'prepared-not-applied',JSON.stringify(stage.blockers));
+ assert.deepEqual(stage,prepareBrowserImportStage(source));
+ assert.deepEqual(await readdir(dir),[]);
+ assert.deepEqual(stage.manifest.files.map(entry=>entry.path),[
+  'Journals/Daily/day 2026-12-09 -- y-2026-12-09.md','Projects/Синтетический проект -- ject-fixture.md'
+ ]);
+ assert.equal(stage.manifest.source.sha256,hash(source.sourceBytes));
+ assert.deepEqual(stage.manifest.source.preferences.find(row=>row.key==='kontur-tree'),{key:'kontur-tree',present:false});
+ assert.equal(stage.manifest.source.preferences.find(row=>row.key==='sloy-today-order:2026-12-09').sha256,hash(utf8(' [] \r\n')));
+ await materializeFixture(dir,stage.documents);
+ const start=await observeFixture(dir,stage.manifest.files);
+ for(const copy of [start.files,[...start.files].reverse()]){
+  assert.deepEqual(verifyBrowserImportStage(source,stage.manifest,stage.integrityToken,copy),
+   {status:'verified-fixture-only',fileCount:2,blockers:[]});
+  assert.deepEqual((await observeFixture(dir,stage.manifest.files)).metadata,start.metadata);
+ }
+});
+test('source, target, configuration version, bytes and known settings are bound to the manifest',()=>{
+ const source=evidence(),{manifest,integrityToken,documents}=prepareBrowserImportStage(source);
+ for(const change of [
+  {sourceBytes:utf8(JSON.stringify(raw)+' ')},
+  {preferences:new Map([...source.preferences,['kontur-tree',utf8('{}')]])},
+  {sourceIdentity:'different source'},{clientVersion:'different version'},{targetIdentity:'different target'}
+ ]){
+  assert.deepEqual(verifyBrowserImportStage({...source,...change},manifest,integrityToken,documents).blockers,
+   [{path:'',status:'stale-or-rebound-stage'}]);
+ }
+ assert.equal(verifyBrowserImportStage(source,{...manifest,rules:'other'},integrityToken,documents).status,'blocked');
+ assert.equal(verifyBrowserImportStage(source,manifest,'0'.repeat(64),documents).status,'blocked');
+});
+test('no candidate for unsupported values, unsafe destination evidence, or incomplete settings',()=>{
+ for(const unsafe of [
+  evidence({...raw,plans:{'month:2026-12':plan}}),evidence({...raw,kanban:board}),
+  {...evidence(),syncEnabled:true},{...evidence(),isolated:false},{...evidence(),targetEntries:['foreign.md']},
+  {...evidence(),preferences:new Map([...evidence().preferences,['not-from-sloy',null]])},
+  {...evidence(),preferences:new Map([['kontur-tree',null]])}
+ ]){
+  const result=prepareBrowserImportStage(unsafe);
+  assert.equal(result.status,'blocked');
+  assert.equal(result.manifest,undefined);
+  assert.equal(result.documents,undefined);
+ }
+});
+test('same-length board substitution is caught in the checksum and independent observed projection',async t=>{
+ const dir=await temp(t),source=evidence(),{manifest,integrityToken,documents}=prepareBrowserImportStage(source);
+ await materializeFixture(dir,documents);
+ const boardFile=manifest.files.find(file=>file.path.startsWith('Projects/'));
+ const path=join(dir,...boardFile.path.split('/'));
+ await writeFile(path,(await readFile(path,'utf8')).replace('Своя колонка','Иная колонка'));
+ const observed=await observeFixture(dir,manifest.files);
+ const result=verifyBrowserImportStage(source,manifest,integrityToken,observed.files);
+ assert.equal(observed.files.find(file=>file.path===boardFile.path).bytes.length,boardFile.bytes);
+ assert.equal(result.status,'blocked');
+ assert.ok(result.blockers.some(row=>row.path===boardFile.path&&row.status==='destination-file-changed'));
+ assert.ok(result.blockers.some(row=>row.path.endsWith('/columns/1/title')&&row.status==='different'));
+ assert.deepEqual((await observeFixture(dir,manifest.files)).metadata,observed.metadata);
+});
+test('missing, extra, duplicate, truncated or traversal-shaped documents do not pass',async t=>{
+ const dir=await temp(t),source=evidence(),{manifest,integrityToken,documents}=prepareBrowserImportStage(source);
+ await materializeFixture(dir,documents);
+ const journal=documents.find(file=>file.path.startsWith('Journals/'));
+ await rm(join(dir,...journal.path.split('/')));
+ await mkdir(join(dir,'unexpected-folders'));
+ await writeFile(join(dir,'untracked.md'),'untracked fixture');
+ const missing=await observeFixture(dir,manifest.files);
+ const result=verifyBrowserImportStage(source,manifest,integrityToken,missing.files);
+ for(const [path,status] of [[journal.path,'missing-destination-file'],['untracked.md','unexpected-destination-path'],
+  ['unexpected-folders','unexpected-destination-path']]){
+  assert.ok(result.blockers.some(row=>row.path===path&&row.status===status),JSON.stringify(result));
+ }
+ const truncated=[...documents.filter(doc=>doc!==journal),{path:journal.path,bytes:utf8('---\nsloy_type: journal\n')}];
+ assert.ok(verifyBrowserImportStage(source,manifest,integrityToken,truncated).blockers.some(row=>row.status==='destination-file-changed'));
+ assert.ok(verifyBrowserImportStage(source,manifest,integrityToken,[...documents,journal]).blockers.some(row=>row.status==='duplicate-destination-path'));
+ const unsafe={...manifest,files:[...manifest.files,{...manifest.files[0],path:'../escape.md'}]};
+ assert.equal(verifyBrowserImportStage(source,unsafe,integrityToken,documents).status,'blocked');
+});
+test('fixture reader leaves a symlink unresolved; even identical external bytes cannot pass',
+ {skip:process.platform==='win32'},async t=>{
+  const dir=await temp(t),outside=await temp(t),source=evidence();
+  const {manifest,integrityToken,documents}=prepareBrowserImportStage(source);
+  await materializeFixture(dir,documents);
+  const item=documents[0],absolute=join(dir,...item.path.split('/')),external=join(outside,'same-contents.md');
+  await rm(absolute);
+  await writeFile(external,item.bytes);
+  await symlink(external,absolute);
+  const observed=await observeFixture(dir,manifest.files);
+  assert.equal(observed.files.find(file=>file.path===item.path).bytes,null);
+  assert.ok(verifyBrowserImportStage(source,manifest,integrityToken,observed.files).blockers.some(row=>row.status==='invalid-destination-file'));
+ });

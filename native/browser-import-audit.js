@@ -185,7 +185,7 @@ function normalizationChanges(source,validated){
  return [...changes.values()].filter(row=>row.status!=='exact');
 }
 
-export function preflightBrowserImport(bytes){
+function inspectBrowserImport(bytes,retainDocuments){
  const facts={bytes:bytes.length,sha256:sha256(bytes)};
  const reject=status=>({...facts,status:'blocked',coverage:[],blockers:[{path:'',status}],files:[]});
  if(!bytes.length)return reject('empty-source');
@@ -239,9 +239,30 @@ export function preflightBrowserImport(bytes){
   // has been visited; otherwise the preflight has incomplete coverage.
   rows.get('').status='exact';
   for(const row of rows.values())if(row.status==='unverified')row.status='unmapped-source-field';
-  return finish(normalization,documents.map(({path,hash,text})=>({path,sha256:hash,bytes:new TextEncoder().encode(text).length})));
+  const report=finish(normalization,documents.map(({path,hash,text})=>({path,sha256:hash,bytes:new TextEncoder().encode(text).length})));
+  return retainDocuments&&report.status==='representable-in-memory'?{...report,documents}:report;
  }catch(error){
   for(const row of rows.values())if(row.status==='unverified')row.status='not-assessed-target-rejected';
   return finish(normalization,[],[{path:'',status:error.message==='unsafe-destination-file-list'?error.message:'target-codec-rejected'}]);
+ }
+}
+
+// The external audit returns only metadata. A separate unwired staging proof
+// receives the same in-memory bytes, not a second mapper or file writer.
+export const preflightBrowserImport=bytes=>inspectBrowserImport(bytes,false);
+export const deriveBrowserImportCandidate=bytes=>inspectBrowserImport(bytes,true);
+
+// This post-staging check reparses the source and observes an independently
+// obtained projection. It never runs the encoder or trusts its coverage.
+export function compareBrowserImportProjection(bytes,observed){
+ if(!bytes.length||bytes.length>maxBackupBytes)return [{path:'',status:'invalid-source-size'}];
+ try{
+  const source=parseRaw(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));
+  const problems=[...inventory(source).values()].filter(row=>row.status!=='unverified'&&row.status!=='profile-setting');
+  if(problems.length)return problems;
+  return auditBrowserDestination(source,observed,validateBackup(source)).filter(row=>
+   !['exact','profile-setting','verified-default-added'].includes(row.status));
+ }catch{
+  return [{path:'',status:'invalid-v1-domain'}];
  }
 }

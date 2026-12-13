@@ -1,13 +1,15 @@
 import {STORAGE_KEY} from './model.js';
 import {validDay} from './wellness.js';
 
-const preferenceKeys=[
+export const browserPreferenceKeys=Object.freeze([
  'sloy-today-view','kontur-tree','kontur-project-layouts','kontur-open-day',
  'kontur-habit-view','kontur-projects-view','kontur-areas-view','kontur-tasks-view',
  'sloy-task-estimate-minimum','sloy-subtask-estimate-minimum','kontur-time-format',
  'kontur-color-theme','kontur-sidebar','sloy-vim-help-button'
-];
+]);
 const orderPrefix='sloy-today-order:';
+const isDatedOrder=key=>key?.startsWith(orderPrefix)&&validDay(key.slice(orderPrefix.length));
+export const isBrowserPreferenceKey=key=>browserPreferenceKeys.includes(key)||isDatedOrder(key);
 
 export function readBrowserBackup(storage){
  const orders=new Set();
@@ -15,9 +17,9 @@ export function readBrowserBackup(storage){
  // never read, copy or report the value of any other key on the origin.
  for(let i=0,length=storage.length;i<length;i++){
   const key=storage.key(i);
-  if(key?.startsWith(orderPrefix)&&validDay(key.slice(orderPrefix.length)))orders.add(key);
+  if(isDatedOrder(key))orders.add(key);
  }
- return new Map([STORAGE_KEY,...preferenceKeys,...[...orders].sort()].map(key=>[key,storage.getItem(key)]));
+ return new Map([STORAGE_KEY,...browserPreferenceKeys,...[...orders].sort()].map(key=>[key,storage.getItem(key)]));
 }
 
 export function assertBackupUnchanged(storage,snapshot){

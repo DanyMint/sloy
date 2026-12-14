@@ -23,11 +23,11 @@ async function durableCreate(path,bytes){
  await syncDirectory(dirname(path));
 }
 
-export async function createSyntheticBrowserWriter(t,observe){
- const root=await realpath(await mkdtemp(join(tmpdir(),'sloy-synthetic-browser-writer-')));
- t.after(()=>rm(root,{recursive:true,force:true}));
+export async function createSyntheticBrowserWriter(t,observe,supervisedRoot){
+ const root=supervisedRoot||await realpath(await mkdtemp(join(tmpdir(),'sloy-synthetic-browser-writer-')));
+ if(!supervisedRoot)t.after(()=>rm(root,{recursive:true,force:true}));
  const vault=join(root,'vault'),privateDir=join(root,'recovery');
- await mkdir(vault,{mode:0o700});await mkdir(privateDir,{mode:0o700});
+ if(!supervisedRoot){await mkdir(vault,{mode:0o700});await mkdir(privateDir,{mode:0o700});}
  const lock=join(privateDir,'lock'),pending=join(privateDir,'pending'),receipt=join(privateDir,'receipt');
  const targetArgs=source=>({...source,targetIdentity:vault,isolated:true,syncEnabled:false,targetEntries:[]});
  const prepare=async(source)=>prepareBrowserImportStage({...targetArgs(source),targetEntries:await readdir(vault)});
@@ -120,6 +120,6 @@ export async function createSyntheticBrowserWriter(t,observe){
    return {status:'verified-synthetic-publication',writes};
   }finally{await unlink(lock);}
  }
- return {vault,prepare,apply,verify:(source,stage,observed)=>
+ return {root,vault,prepare,apply,verify:(source,stage,observed)=>
   verifyBrowserImportStage(targetArgs(source),stage.manifest,stage.integrityToken,observed)};
 }

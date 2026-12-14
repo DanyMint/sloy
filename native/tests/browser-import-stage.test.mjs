@@ -1,3 +1,4 @@
+import {observeFixture} from './helpers/browser-observer.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -40,26 +41,7 @@ async function materializeFixture(dir,documents){
   await writeFile(path,item.bytes,{flag:'wx'});
  }
 }
-async function observeFixture(dir,planFiles){
- const paths=new Set(planFiles.map(file=>file.path)),parents=new Set();
- for(const path of paths){
-  const parts=path.split('/');
-  for(let depth=1;depth<parts.length;depth++)parents.add(parts.slice(0,depth).join('/'));
- }
- const files=[],metadata=[];
- async function walk(relative){
-  for(const leaf of (await readdir(join(dir,relative))).sort()){
-   const path=relative?relative+'/'+leaf:leaf,absolute=join(dir,...path.split('/'));
-   const stat=await lstat(absolute,{bigint:true});
-   if(stat.isDirectory()&&parents.has(path)){await walk(path);continue;}
-   const bytes=paths.has(path)&&stat.isFile()&&stat.nlink===1n?await readFile(absolute):null;
-   files.push({path,bytes});
-   metadata.push({path,mtime:stat.mtimeNs,size:stat.size,inode:stat.ino,sha256:bytes?hash(bytes):null});
-  }
- }
- await walk('');
- return {files,metadata};
-}
+
 test('deterministic staging writes nothing; independent fresh disk reads are repeatable',async t=>{
  const dir=await temp(t),source=evidence();
  const stage=prepareBrowserImportStage(source);
@@ -215,4 +197,38 @@ test('failure immediately after exclusive link resumes from the known scratch in
  assert.equal(first.inode,pending.metadata[0].inode);
  assert.equal(first.mtime,pending.metadata[0].mtime);
  assert.equal(writer.verify(source,stage,completed.files).status,'verified-fixture-only');
+});
+
+test('a fresh process recovers the same synthetic target after SIGKILL', {skip:process.platform==='win32'},async t=>{
+ const {fork}=await import('node:child_process'),{once}=await import('node:events');
+ const source=completeSource(),writer=await createSyntheticBrowserWriter(t,observeFixture);
+ const stage=await writer.prepare(source);
+ const childUrl=new URL('./helpers/browser-writer-child.mjs',import.meta.url);
+ function launch(mode){
+  const child=fork(childUrl,{serialization:'advanced',execArgv:[]});
+  child.send({mode,root:writer.root,source,id:stage.integrityToken});
+  return child;
+ }
+ const first=launch('pause');
+ t.after(()=>first.kill('SIGKILL'));
+ assert.deepEqual((await once(first,'message')).slice(0,1),['before-second-link']);
+ const partial=await observeFixture(writer.vault,stage.manifest.files);
+ assert.equal(partial.files.length,1);
+ const competing=launch('apply');
+ const competingExit=once(competing,'exit');
+ assert.deepEqual((await once(competing,'message')).slice(0,1),[{error:'synthetic-import-locked'}]);
+ await competingExit;
+ const stopped=once(first,'exit');
+ first.kill('SIGKILL');
+ assert.deepEqual(await stopped,[null,'SIGKILL']);
+ // Only this supervisor may clear its fixture lock after observing its own
+ // child exit. No production or stale-PID lock reclamation is exercised.
+ await rm(join(writer.root,'recovery','lock'));
+ const recovery=launch('apply'),recoveryExit=once(recovery,'exit');
+ assert.deepEqual((await once(recovery,'message')).slice(0,1),[{status:'verified-synthetic-publication',writes:1}]);
+ assert.deepEqual(await recoveryExit,[0,null]);
+ const observed=await observeFixture(writer.vault,stage.manifest.files);
+ assert.equal(writer.verify(source,stage,observed.files).status,'verified-fixture-only');
+ for(const row of partial.metadata)assert.deepEqual(observed.metadata.find(file=>file.path===row.path),row);
+ assert.deepEqual(await writer.apply(source,stage.integrityToken),{status:'unchanged',writes:0});
 });

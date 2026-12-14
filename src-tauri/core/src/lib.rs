@@ -9,3 +9,6 @@ pub mod storage;
 pub mod sync;
 
 pub mod vault_setup;
+
+#[cfg(all(test, target_os = "linux"))]
+mod browser_recovery;

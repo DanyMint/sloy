@@ -2,7 +2,7 @@ import {observeFixture} from './helpers/browser-observer.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,mkdir,readdir,readFile,writeFile,lstat,rm,symlink} from 'node:fs/promises';
+import {mkdtemp,mkdir,readdir,readFile,writeFile,rm,symlink} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {browserPreferenceKeys} from '../../dist/browser-backup.js';

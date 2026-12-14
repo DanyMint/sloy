@@ -9,3 +9,6 @@ pub mod storage;
 pub mod sync;
 
 pub mod vault_setup;
+
+#[cfg(target_os = "linux")]
+pub mod browser_import_linux;

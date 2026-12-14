@@ -199,36 +199,42 @@ test('failure immediately after exclusive link resumes from the known scratch in
  assert.equal(writer.verify(source,stage,completed.files).status,'verified-fixture-only');
 });
 
-test('a fresh process recovers the same synthetic target after SIGKILL', {skip:process.platform==='win32'},async t=>{
- const {fork}=await import('node:child_process'),{once}=await import('node:events');
- const source=completeSource(),writer=await createSyntheticBrowserWriter(t,observeFixture);
- const stage=await writer.prepare(source);
- const childUrl=new URL('./helpers/browser-writer-child.mjs',import.meta.url);
- function launch(mode){
-  const child=fork(childUrl,{serialization:'advanced',execArgv:[]});
-  child.send({mode,root:writer.root,source,id:stage.integrityToken});
-  return child;
- }
- const first=launch('pause');
- t.after(()=>first.kill('SIGKILL'));
- assert.deepEqual((await once(first,'message')).slice(0,1),['before-second-link']);
- const partial=await observeFixture(writer.vault,stage.manifest.files);
- assert.equal(partial.files.length,1);
- const competing=launch('apply');
- const competingExit=once(competing,'exit');
- assert.deepEqual((await once(competing,'message')).slice(0,1),[{error:'synthetic-import-locked'}]);
- await competingExit;
- const stopped=once(first,'exit');
- first.kill('SIGKILL');
- assert.deepEqual(await stopped,[null,'SIGKILL']);
- // Only this supervisor may clear its fixture lock after observing its own
- // child exit. No production or stale-PID lock reclamation is exercised.
- await rm(join(writer.root,'recovery','lock'));
- const recovery=launch('apply'),recoveryExit=once(recovery,'exit');
- assert.deepEqual((await once(recovery,'message')).slice(0,1),[{status:'verified-synthetic-publication',writes:1}]);
- assert.deepEqual(await recoveryExit,[0,null]);
- const observed=await observeFixture(writer.vault,stage.manifest.files);
- assert.equal(writer.verify(source,stage,observed.files).status,'verified-fixture-only');
- for(const row of partial.metadata)assert.deepEqual(observed.metadata.find(file=>file.path===row.path),row);
- assert.deepEqual(await writer.apply(source,stage.integrityToken),{status:'unchanged',writes:0});
-});
+for(const [boundary,published] of [['intent',0],['publication',1],['receipt',2]]){
+ test('a fresh process recovers the same synthetic target after SIGKILL at '+boundary,
+  {skip:process.platform==='win32',timeout:15000},async t=>{
+  const {fork}=await import('node:child_process'),{once}=await import('node:events');
+  const source=completeSource(),writer=await createSyntheticBrowserWriter(t,observeFixture);
+  const stage=await writer.prepare(source);
+  const childUrl=new URL('./helpers/browser-writer-child.mjs',import.meta.url);
+  function launch(mode){
+   const child=fork(childUrl,{serialization:'advanced',execArgv:[]});
+   t.after(()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');});
+   const message=once(child,'message').then(([value])=>value),exit=once(child,'exit');
+   child.send({mode,root:writer.root,source,id:stage.integrityToken});
+   return {child,message,exit};
+  }
+  const first=launch(boundary);
+  assert.equal(await first.message,boundary);
+  const partial=await observeFixture(writer.vault,stage.manifest.files);
+  assert.equal(partial.files.length,published);
+  assert.ok((await readdir(join(writer.root,'recovery'))).includes('pending'));
+  const competing=launch('apply');
+  assert.deepEqual(await competing.message,{error:'synthetic-import-locked'});
+  assert.deepEqual(await competing.exit,[0,null]);
+  assert.deepEqual((await observeFixture(writer.vault,stage.manifest.files)).metadata,partial.metadata);
+  first.child.kill('SIGKILL');
+  assert.deepEqual(await first.exit,[null,'SIGKILL']);
+  // The supervisor owns this fixture and observed its own child exit.
+  await rm(join(writer.root,'recovery','lock'));
+  const recovery=launch('apply');
+  assert.deepEqual(await recovery.message,boundary==='receipt'?{status:'unchanged',writes:0}:
+   {status:'verified-synthetic-publication',writes:stage.documents.length-published});
+  assert.deepEqual(await recovery.exit,[0,null]);
+  assert.deepEqual(await readdir(join(writer.root,'recovery')),['receipt']);
+  const observed=await observeFixture(writer.vault,stage.manifest.files);
+  assert.equal(writer.verify(source,stage,observed.files).status,'verified-fixture-only');
+  for(const row of partial.metadata)assert.deepEqual(observed.metadata.find(file=>file.path===row.path),row);
+  assert.deepEqual(await writer.apply(source,stage.integrityToken),{status:'unchanged',writes:0});
+  assert.deepEqual((await observeFixture(writer.vault,stage.manifest.files)).metadata,observed.metadata);
+ });
+}

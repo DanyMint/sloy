@@ -65,7 +65,7 @@ export async function createSyntheticBrowserWriter(t,observe,supervisedRoot){
   }
   return join(parent,parts.at(-1));
  }
- async function apply(source,approvalToken,{interruptAfter,failAfterLink=false,failAfterReceipt=false,beforeLink,requireNew=false}={}){
+ async function apply(source,approvalToken,{interruptAfter,failAfterLink=false,failAfterReceipt=false,beforeLink,afterIntent,afterPublish,afterReceipt,requireNew=false}={}){
   const stage=prepareBrowserImportStage(targetArgs(source));
   if(stage.status!=='prepared-not-applied'||stage.integrityToken!==approvalToken)fail('stale-or-unapproved-fixture');
   try{await writeFile(lock,'lock',{flag:'wx',mode:0o600});}catch(error){
@@ -80,6 +80,11 @@ export async function createSyntheticBrowserWriter(t,observe,supervisedRoot){
     if(await readFile(receipt,'utf8')!==stamp||
        verifyBrowserImportStage(targetArgs(source),stage.manifest,approvalToken,current.files).status!=='verified-fixture-only')
      fail('completed-target-conflict');
+    if(hadPending){
+     if(await readFile(pending,'utf8')!==stamp)fail('recovery-intent-mismatch');
+     await unlink(pending);
+     await syncDirectory(privateDir);
+    }
     return {status:'unchanged',writes:0};
    }
    if(hadPending){
@@ -87,6 +92,7 @@ export async function createSyntheticBrowserWriter(t,observe,supervisedRoot){
    }else{
     if((await readdir(vault)).length)fail('destination-not-empty');
     await durableCreate(pending,stamp);
+    await afterIntent?.();
    }
    const {seen:already,linked}=await inspectExisting(current.files,stage.manifest.files);
    for(const scratch of linked)await unlink(scratch);
@@ -108,12 +114,15 @@ export async function createSyntheticBrowserWriter(t,observe,supervisedRoot){
     await unlink(scratch);
     await syncDirectory(privateDir);
     await syncDirectory(dirname(target));
-    if(++writes===interruptAfter)fail('synthetic-interrupt');
+    writes++;
+    await afterPublish?.(writes);
+    if(writes===interruptAfter)fail('synthetic-interrupt');
    }
    const reread=await observe(vault,stage.manifest.files);
    if(verifyBrowserImportStage(targetArgs(source),stage.manifest,approvalToken,reread.files).status!=='verified-fixture-only')
     fail('independent-verification-failed');
    await durableCreate(receipt,stamp);
+   await afterReceipt?.();
    if(failAfterReceipt)fail('synthetic-reply-lost');
    await unlink(pending);
    await syncDirectory(privateDir);

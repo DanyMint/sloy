@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, integrate/journal-yaml-101-105]
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:

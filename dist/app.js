@@ -37,7 +37,7 @@ import {repeatForm} from './recurrence.js';
 import {boardConfig,boardSettingsHTML,applyBoard,moveKanbanTask} from './kanban.js';
 import {enableTaskDragging} from './drag-drop.js';
 import {taskBranches,taskListHTML,taskListScope,taskRowRenderer,tasksInScopeOrder,insideCollapsedCompletedTasks} from './task-rows.js';
-import {journalPlan as getPlan,freezeJournal as freezePlan,draftTaskCandidates,selectJournalTask,selectFocus,addDayTask,addJournalTask,openPlanLabel,unifyDayReflection,unfreezeJournal,removeFromWeeklyDrafts,weeklyDraftRepeatError} from './journal.js';
+import {journalPlan as getPlan,freezeJournal as freezePlan,draftTaskCandidates,selectJournalTask,selectFocus,addDayTask,addJournalTask,openPlanLabel,dayReflection,setDayReflection,unfreezeJournal,removeFromWeeklyDrafts,weeklyDraftRepeatError} from './journal.js';
 import {periodReview,periodReviewHTML} from './period-review.js';
 import {focusPlannerHTML,quarterTransferFocusId,focusCount,yearStatsHTML,quarterStatsHTML,taskChartHTML} from './journal-pages.js';
 import {saveHabit,deleteHabit,setHabitValue,incrementHabit,saveDayLog,sleepMinutes,durationLabel,validDay} from './wellness.js';
@@ -369,7 +369,6 @@ function renderPlanner() {
   if($('#task-list').hasAttribute('data-vim-list'))$('#task-list').dataset.vimList='planner-source';
   renderPeriodSelector();
   $('#planner-diary').innerHTML='';
-  if(type==='day')unifyDayReflection(state,anchor);
   renderPlannerHabits();
   $('#planner-overdue').innerHTML=type==='day'?overdueHTML(state,anchor,taskInteraction()):'';
   $('#journal-focus').innerHTML=['year','quarter'].includes(type)?focusPlannerHTML(state,p):'';
@@ -395,7 +394,7 @@ function renderPlanner() {
   $('#live-footnote').textContent=frozen?'Состав плана зафиксирован':'Нажмите +, чтобы включить в план';
   renderTasks();$('#task-list').scrollTop=liveScroll;$('#plan-task-list').scrollTop=planScroll;
   const dayExtras=[...c.extras,...(plan.overplan||[]).map(id=>state.tasks.find(t=>t.id===id)).filter(t=>t&&!c.extras.some(e=>e.id===t.id))];
-  $('#reflection-section').innerHTML=type==='day'?'<section class="reflection-section" tabindex="0" data-journal-vim-block="review" aria-label="Рефлексия и задачи вне плана"><div><div class="reflection-title"><span>↳</span> Вне плана <span class="count">'+dayExtras.length+'</span></div>'+(dayExtras.length?'<div class="extra-items" tabindex="0" data-vim-list="planner-extras" data-task-list="journal-extras" aria-label="Задачи вне плана">'+taskListHTML(state,dayExtras,taskInteraction(),task=>({action:`<span class="muted-tag">${task.done?(task.completedAt?dateFormat(task.completedAt):'Выполнена без даты'):task.skipped?'Пропущена':task.cancelled?'Отменена':'Не выполнена'}</span>`}))+'</div>':'<div class="no-extras">Здесь появятся задачи, выполненные в этом периоде<br>и не включённые в исходный план.</div>')+'</div><div class="day-reflection"><div class="reflection-title"><span>✎</span> Что беру с собой дальше</div><textarea id="reflection" aria-label="Что беру с собой дальше" maxlength="20000" placeholder="Что получилось? Что перенести? Что изменить?">'+esc(plan.reflection)+'</textarea>'+plannerDiaryHTML(state,anchor,timeFormat)+'</div></section>':'';
+  $('#reflection-section').innerHTML=type==='day'?'<section class="reflection-section" tabindex="0" data-journal-vim-block="review" aria-label="Рефлексия и задачи вне плана"><div><div class="reflection-title"><span>↳</span> Вне плана <span class="count">'+dayExtras.length+'</span></div>'+(dayExtras.length?'<div class="extra-items" tabindex="0" data-vim-list="planner-extras" data-task-list="journal-extras" aria-label="Задачи вне плана">'+taskListHTML(state,dayExtras,taskInteraction(),task=>({action:`<span class="muted-tag">${task.done?(task.completedAt?dateFormat(task.completedAt):'Выполнена без даты'):task.skipped?'Пропущена':task.cancelled?'Отменена':'Не выполнена'}</span>`}))+'</div>':'<div class="no-extras">Здесь появятся задачи, выполненные в этом периоде<br>и не включённые в исходный план.</div>')+'</div><div class="day-reflection"><div class="reflection-title"><span>✎</span> Что беру с собой дальше</div><textarea id="reflection" aria-label="Что беру с собой дальше" maxlength="20000" placeholder="Что получилось? Что перенести? Что изменить?">'+esc(dayReflection(state,anchor))+'</textarea>'+plannerDiaryHTML(state,anchor,timeFormat)+'</div></section>':'';
   updateMarkup($('#period-chart'),periodReviewHTML(review,p,frozen)+'<details class="period-review-chart" data-collapse-key="period-chart:'+p.key+'"><summary>График выполнения</summary>'+taskChartHTML(c,frozen)+'</details>');
   $('.journal-stats-heading h2').textContent=type==='day'?'Итоги дня':type==='week'?'Итоги недели':'Итоги квартала';
   $('.journal-stats-heading>span').textContent=frozen?'По зафиксированному плану':'По текущему черновику';
@@ -893,7 +892,7 @@ document.addEventListener('input',event=>{const {id,value}=event.target;
   else if(id==='task-search'){search=value;refreshTaskSources();}
   else if(id==='edit-estimate'&&event.target.hasAttribute('aria-invalid')){event.target.removeAttribute('aria-invalid');$('#form-error').textContent='';}
   else if(id==='plan-goal'){getPlan(state,current()).goal=value;persist();}
-  else if(id==='reflection'){const p=current();editDayField(p.key+':reflection',next=>{getPlan(next,p).reflection=value;});}
+  else if(id==='reflection'){const p=current();editDayField(p.key+':reflection',next=>setDayReflection(next,p,value));}
 });
 document.addEventListener('change',event=>{const {id,value}=event.target;
   if(id==='vim-help-button'){

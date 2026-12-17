@@ -4,7 +4,7 @@ import {nextRepeat} from '../dist/recurrence.js';
 import {setTaskStatus,normalizeState} from '../dist/domain.js';
 import {seedState,clone,period,getPlan,freezePlan,validateBackup,tasksMarkdown,parseMarkdown,mergeTasks} from '../dist/model.js';
 import {defaultBoard,applyBoard,moveKanbanTask,taskColumn} from '../dist/kanban.js';
-import {addDayTask,unifyDayReflection} from '../dist/journal.js';
+import {addDayTask,dayReflection,setDayReflection} from '../dist/journal.js';
 const space=()=>{const s=seedState();s.plans={};s.tasks.forEach(t=>{t.done=false;t.completedAt='';});return s;};
 
 test('weekdays, yearly and custom recurrences handle weekends, leap years and intervals',()=>{
@@ -54,7 +54,7 @@ test('custom recurrence options and calendar anchor round-trip through Markdown'
 test('day drop is idempotent, restricted to the same week and respects fixation',()=>{
  const s=space(),day='2026-10-30',week=period('week',day),p=period('day',day);getPlan(s,week).selected=[s.tasks[0].id];assert.equal(addDayTask(s,day,s.tasks[0].id),true);assert.equal(addDayTask(s,day,s.tasks[0].id),false);assert.throws(()=>addDayTask(s,day,s.tasks[1].id));freezePlan(s,p);assert.equal(addDayTask(s,day,s.tasks[1].id),false);assert.equal(getPlan(s,p).snapshot.items.length,1);
 });
-test('old day note merges with reflection once and does not return after editing the unified text',()=>{
+test('old day note is displayed without changing the plan and does not return after editing the text',()=>{
  const s=space(),day='2026-10-30',p=period('day',day);getPlan(s,p).reflection='Выводы';s.dayLogs[day]={bedDate:'',bedTime:'',wakeTime:'',wellbeing:null,note:'Старая заметка'};
- assert.equal(unifyDayReflection(s,day),'Выводы\n\nСтарая заметка');assert.equal(unifyDayReflection(s,day),'Выводы\n\nСтарая заметка');getPlan(s,p).reflection='Новая запись';assert.equal(unifyDayReflection(s,day),'Новая запись');assert.equal(s.dayLogs[day].note,'Старая заметка');assert.deepEqual(validateBackup(clone(s)),s);
+ const before=clone(s);assert.equal(dayReflection(s,day),'Выводы\n\nСтарая заметка');assert.deepEqual(s,before);setDayReflection(s,p,'Новая запись');assert.equal(dayReflection(s,day),'Новая запись');assert.equal(s.dayLogs[day].note,'Старая заметка');assert.deepEqual(validateBackup(clone(s)),s);
 });

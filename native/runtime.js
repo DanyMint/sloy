@@ -1,3 +1,4 @@
+import {monthlyHistoryHTML} from './monthly-history-ui.js';
 import {startupScreen} from './startup-screen.js';
 import {applyMcpTool,isMcpWrite} from './mcp-actions.js';
 import {installMcpPanel,isDesktopMcp,readMcpPrefs,saveMcpPrefs} from './mcp-settings.js';
@@ -7,6 +8,7 @@ import {SNAPSHOT_BUTTON,snapshotSettingsHTML,withSnapshotPreview} from './snapsh
 import {connectCandidateVault} from './vault-connection.js';
 import {vaultProgressHTML,paintVaultProgress} from './vault-progress-ui.js';
 import {showVaultSetup} from './vault-setup.js';
+import {MANIFEST_BUTTON,manifestSettingsHTML,exportSavedVaultLayout} from './vault-manifest-ui.js';
 import {defaults} from './codec.js';
 import {knowledgeSettingsHTML,updateKnowledgeMode,knowledgeRulesFromForm,knowledgeStatisticsHTML} from './knowledge-ui.js';
 import {registerWindowClose} from './window-close.js';
@@ -119,6 +121,8 @@ function paint(){
  const syncReport=$('[data-native-sync-status]');
  if(syncReport)syncReport.textContent=syncStatus||(!settings.syncthing.enabled?'Синхронизация выключена':!connected?'Сначала подключите хранилище':lastSyncAt?'Последняя синхронизация · '+lastSyncAt.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'Синхронизация ещё не завершалась в этом сеансе');
  const popup=$('#native-sync-popup');if(popup)popup.textContent=(synced?'Синхронизировано · ':'')+status+'\nСохранить, синхронизировать и сверить · Ctrl+S';
+ const manifestButton=$(MANIFEST_BUTTON);
+ if(manifestButton)manifestButton.disabled=busy||!connected;
  const snapshotButton=$(SNAPSHOT_BUTTON);
  if(snapshotButton)snapshotButton.disabled=busy||!connected;
  const connection=$('[data-native-connection]');if(connection){connection.textContent=connected?'Подключено':'Не подключено';connection.dataset.connected=String(connected);}
@@ -140,6 +144,7 @@ function fields(){const f=settings.folders,s=settings.syncthing;return `<form id
 <section class="settings-section" aria-labelledby="native-storage-title"><header class="settings-section-heading"><h2 id="native-storage-title">Хранилище Obsidian</h2><span class="settings-connection" data-native-connection></span></header>
 <label class="form-label" for="native-vault">Папка хранилища</label><div class="vault-path-row"><input id="native-vault" class="field" name="vaultPath" value="${esc(settings.vaultPath)}" placeholder="Выберите папку хранилища" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="native-vault-help" required><button type="button" class="secondary-button" data-native-browse>Обзор</button></div><p class="form-note" id="native-vault-help">Выберите папку с заметками. Изменения будут сохраняться в ней как Markdown-файлы.</p>
 <details class="native-folders"><summary>Папки и даты</summary><p class="form-note">Пути внутри хранилища и правила чтения заметок.</p><div class="native-grid">${Object.entries({areas:'Зоны',projects:'Проекты',attachments:'Папка вложений задач',habits:'Определения привычек',habitRecords:'Записи привычек',journals:'Journal',createdProperty:'Свойство даты создания',timezone:'Часовой пояс'}).map(([k,l])=>`<label>${l}<input class="field" name="${k}" value="${esc(f[k])}" required></label>`).join('')}</div>${knowledgeSettingsHTML(f)}</details><div class="native-settings-actions"><button class="primary-button" type="submit">Сохранить и подключить</button><p class="form-note" data-native-vault-status role="status"></p>${vaultProgressHTML('settings')}</div></section></form>
+${android?'':manifestSettingsHTML()}
 ${snapshotSettingsHTML()}
 <section class="settings-section" aria-labelledby="native-sync-title"><form id="native-sync-form"><div class="settings-row"><div class="settings-row-copy"><h2 id="native-sync-title">Syncthing</h2><p id="native-sync-help">Дождаться обмена с другими устройствами перед чтением хранилища.</p></div><label class="settings-switch"><input type="checkbox" name="syncEnabled" aria-labelledby="native-sync-title" aria-describedby="native-sync-help" aria-controls="native-sync-options" ${s.enabled?'checked':''}><span class="settings-switch-track" aria-hidden="true"></span></label></div>
 <div id="native-sync-options" ${s.enabled?'':'hidden'}><p class="form-note">Syncthing должен синхронизировать ту же папку хранилища.</p><div class="native-grid"><label>Адрес Syncthing<input class="field" name="syncUrl" value="${esc(s.url||'http://127.0.0.1:8384')}" placeholder="http://127.0.0.1:8384" spellcheck="false" autocapitalize="off"></label><label>Идентификатор папки (Folder ID)<input class="field" name="folderId" value="${esc(s.folderId)}" spellcheck="false" autocapitalize="off"></label><label>Ключ API<input class="field" name="apiKey" type="password" autocomplete="off" placeholder="${settings.apiKeyConfigured?'Настроен · оставьте пустым, чтобы сохранить':'Из настроек Syncthing'}"></label><label>Ожидание, секунд<input class="field" type="number" min="5" max="300" name="timeout" value="${s.timeoutSeconds||60}"></label></div>
@@ -180,7 +185,17 @@ function installSettingsTabs(){
  updateSyncSettings($('#native-sync-form'));
  showSettingsTab(connected?settingsTab:'storage');
 }
-function decorate(){updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
+let lastMonthHistory='';
+function decorateMonthHistory(state){
+ const markup=monthlyHistoryHTML(state),current=$('#native-month-history');
+ if(!markup)current?.remove();
+ else if(!current||markup!==lastMonthHistory){
+  if(current)current.outerHTML=markup;
+  else $('#journal-focus').insertAdjacentHTML('beforebegin',markup);
+ }
+ lastMonthHistory=markup;
+}
+function decorate(){updateWorkspaceAvailability(document,lastContext?.page,workspaceStatus());installButtons();const original=$('#obsidian-settings-form');if(original)original.closest('section').hidden=true;if(lastContext?.page==='settings')installSettingsTabs();$('#native-period-statistics')?.remove();if(lastContext?.page==='planner'){const {type,anchor,state}=lastContext;decorateMonthHistory(state);const y=anchor.slice(0,4),m=+anchor.slice(5,7),start=type==='year'?y+'-01-01':type==='quarter'?y+'-'+String(Math.floor((m-1)/3)*3+1).padStart(2,'0')+'-01':type==='week'?new Date(Date.parse(anchor+'T12:00:00Z')-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):anchor;const end=type==='year'?y+'-12-31':type==='quarter'?new Date(Date.UTC(+y,Math.floor((m-1)/3)*3+3,0,12)).toISOString().slice(0,10):type==='week'?new Date(Date.parse(start+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):anchor;$('#planner-view').insertAdjacentHTML('beforeend',knowledgeStatisticsHTML(state.knowledgeFacts,start,end));}paint();}
 async function recovery(){
  const rows=await invoke('vault_recovery'),draft=engine.recoveryDraft,modal=$('#modal');
  const copies=rows.map(row=>`<details><summary>${esc(row.name)}</summary><textarea class="field" rows="7" readonly>${esc(row.text)}</textarea></details>`).join('');
@@ -295,6 +310,16 @@ async function browseVault(){
   const message=$('[data-native-vault-status]');
   if(message)message.textContent=String(error.message||error);
  }finally{busy=false;saveDayEdits();decorate();}
+}
+async function exportVaultManifest(){
+ if(busy||!connected)return;
+ const message=$('[data-native-manifest-status]');
+ busy=true;paint();
+ message.textContent='Создаём sloy.json…';
+ try{
+  message.textContent=await exportSavedVaultLayout(invoke,settings.vaultPath);
+ }catch(error){message.textContent=String(error.message||error);}
+ finally{busy=false;saveDayEdits();decorate();}
 }
 async function exportVaultSnapshot(){
  if(busy||!connected)return;
@@ -420,6 +445,7 @@ async function resumeStartupVault(pending){
 document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-native-settings-tab]');
  if(tab)showSettingsTab(tab.dataset.nativeSettingsTab);
+ if(event.target.closest(MANIFEST_BUTTON))exportVaultManifest();
  if(event.target.closest(SNAPSHOT_BUTTON))exportVaultSnapshot();
  if(event.target.closest('[data-native-sync-now]')&&settings.syncthing.enabled)check({force:true});
 });
@@ -457,7 +483,7 @@ try{
   if($('#modal').open||editingDayField()||pointerEditing)return false;
   applyDayEdits(state);
   binding.set(state,{reset:!saved,externalIds});
- },onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;paint();}});
+ },onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;if(kind==='error'&&data.code==='UnsupportedEdit')binding?.toast(status);paint();}});
  if(settings.vaultPath.trim()){
   try{await engine.reconcile({force:true});connected=true;}
   catch(e){status=String(e.message||e);}

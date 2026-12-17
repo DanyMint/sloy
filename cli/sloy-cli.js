@@ -202,8 +202,7 @@ function run(argv){
     if(sleepFields.some(key=>existing[key]!==null&&existing[key]!==fields[key]))
      fail('SLEEP_EXISTS','Different sleep values are already saved. This client cannot replace them.',{existing});
     const previous=state.dayLogs[date];
-    const saved=saveDayLog(state,date,{...previous,...fields});
-    state.dayLogs[date]={...previous,...saved};
+    saveDayLog(state,date,{...previous,...fields});
     return {...sleepRecord(state,date),alreadyApplied:false};
    });
   }else fail('USAGE','Use sleep show or sleep set.');

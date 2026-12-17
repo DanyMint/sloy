@@ -14,7 +14,7 @@ export function sleepMinutes(day,log){
 export function durationLabel(minutes){return minutes===null?'—':Math.floor(minutes/60)+' ч '+String(Math.round(minutes%60)).padStart(2,'0')+' мин';}
 export function saveDayLog(state,day,fields){
   if(!validDay(day))throw new Error('Выберите корректную дату.');
-  const log={bedDate:fields.bedDate||'',bedTime:fields.bedTime||'',wakeTime:fields.wakeTime||'',wellbeing:fields.wellbeing===''||fields.wellbeing==null?null:Number(fields.wellbeing),note:String(fields.note||'').slice(0,3000)};
+  const log={...state.dayLogs[day],bedDate:fields.bedDate||'',bedTime:fields.bedTime||'',wakeTime:fields.wakeTime||'',wellbeing:fields.wellbeing===''||fields.wellbeing==null?null:Number(fields.wellbeing),note:String(fields.note||'').slice(0,3000)};
   if(log.bedDate&&!validDay(log.bedDate)||log.bedTime&&!validTime(log.bedTime)||log.wakeTime&&!validTime(log.wakeTime))throw new Error('Проверьте дату и время сна.');
   if(log.wellbeing!==null&&(!Number.isInteger(log.wellbeing)||!finite(log.wellbeing,1,10)))throw new Error('Самочувствие оценивается от 1 до 10.');
   if(log.bedTime&&log.wakeTime&&(!log.bedDate||sleepMinutes(day,log)===null))throw new Error('Пробуждение должно быть позже отхода ко сну. Проверьте дату: длительность — от 1 минуты до 24 часов.');

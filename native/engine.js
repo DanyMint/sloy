@@ -96,6 +96,12 @@ export class VaultEngine {
     this.inFlight=true;
     const state=validateBackup(mergeState(base,draft,this.state));
     const changes=encodeVault(state,this.decoded,this.settings);
+    // Like CLI changesFor, discard incidental canonicalization present on
+    // both sides. A journal edit must not rewrite an unrelated legacy note.
+    if(changes.writes.length){
+     const baseline=new Map(encodeVault(this.state,this.decoded,this.settings).writes.map(write=>[write.path,write.text]));
+     changes.writes=changes.writes.filter(write=>baseline.get(write.path)!==write.text);
+    }
     // An unknown/custom Property or prose can have changed without showing
     // up in the parsed state. Never trash a note based on that stale view.
     for(const {path} of changes.deletes)

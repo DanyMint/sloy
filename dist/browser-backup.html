@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'">
+ <title>Резервная копия Sloy в браузере</title>
+</head>
+<body>
+ <main>
+  <h1>Резервная копия Sloy в браузере</h1>
+  <p>Откройте страницу на том же сайте и в том же профиле, где работал Sloy. Здесь планировщик не запускается. Данные не меняются и никуда не отправляются.</p>
+  <p><label>Метка источника <input id="source" maxlength="120" placeholder="Например, браузер на ноутбуке"></label></p>
+  <p><label>Версия планировщика <input id="client" maxlength="120" placeholder="Версия или хеш сборки"></label></p>
+  <p><label><input id="quiescent" type="checkbox"> Все изменения сохранены. Другие окна и вкладки Sloy в этом профиле закрыты.</label></p>
+  <p><button type="button" id="prepare">Подготовить копию</button></p>
+  <p id="status" role="status"></p>
+  <ul id="files"></ul>
+  <p>Скачайте исходный файл и настройки, а также файл контрольных сумм. Храните их в закрытой папке вне рабочего хранилища и синхронизации.</p>
+ </main>
+ <script type="module" src="browser-backup-page.js"></script>
+</body>
+</html>

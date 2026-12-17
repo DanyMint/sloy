@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod day;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod mcp;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

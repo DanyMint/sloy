@@ -147,8 +147,13 @@ export function addJournalTask(state,p,id){
  if(plan.snapshot||plan.selected.includes(id))return false;
  return selectJournalTask(state,p,id);
 }
-export function unifyDayReflection(state,day){
- const plan=journalPlan(state,period('day',day));
- if(!plan.reflectionUnified){const note=state.dayLogs[day]?.note?.trim()||'';if(note&&note!==plan.reflection.trim())plan.reflection=[plan.reflection,note].filter(Boolean).join('\n\n');plan.reflectionUnified=true;}
- return plan.reflection;
+export function dayReflection(state,day){
+ const plan=state.plans['day:'+day],reflection=plan?.reflection||'';
+ const note=plan?.reflectionUnified?'':state.dayLogs[day]?.note?.trim()||'';
+ return note&&note!==reflection.trim()?[reflection,note].filter(Boolean).join('\n\n'):reflection;
+}
+export function setDayReflection(state,p,value){
+ const plan=journalPlan(state,p);
+ plan.reflection=value;
+ plan.reflectionUnified=true;
 }

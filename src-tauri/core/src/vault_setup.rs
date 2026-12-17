@@ -601,11 +601,13 @@ fn manifest_bytes(folders: Folders) -> Result<Vec<u8>> {
 pub fn save_missing_manifest(fs: &dyn SetupFs, folders: Folders) -> Result<()> {
     let data = manifest_bytes(folders)?;
     let root = fs.children("", DIR_LIMIT + 1)?;
-    if root.len() > DIR_LIMIT
-        || root
-            .iter()
-            .any(|entry| entry.name.eq_ignore_ascii_case(MANIFEST))
+    if root
+        .iter()
+        .any(|entry| entry.name.eq_ignore_ascii_case(MANIFEST))
     {
+        return Err("Имя sloy.json уже занято в корне. Существующий файл не изменён.".into());
+    }
+    if root.len() > DIR_LIMIT {
         return Err(
             "Отсутствие sloy.json не подтверждено. Файл не изменён; перечитайте папку.".into(),
         );

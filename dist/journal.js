@@ -1,8 +1,9 @@
+import {formatDate} from './date-format.js';
 import {isProjectArchived,isProjectAvailable,isTaskPlannable,isWeeklyFocusEligible,isRecurringTask} from './domain.js';
 import {isDayEligible,isDayRecommendation} from './day-flow.js';
 import {recordPlannedDay,rescheduledTo} from './planning-history.js';
 import {focusParentIds,addFocusChoice} from './task-hierarchy.js';
-import {getPlan,emptyPlan,period,clone,freezePlan,dateOf} from './model.js';
+import {getPlan,emptyPlan,period,clone,freezePlan} from './model.js';
 
 // Earlier task-based horizons remain in legacyPlan when their focus model changes.
 export function journalPlan(state,p){
@@ -45,8 +46,7 @@ export function removeFromWeeklyDrafts(state,task){
  return removed.size;
 }
 export function openPlanLabel(p){
- const date=(day,year)=>dateOf(day).toLocaleDateString('ru-RU',{day:'numeric',month:'short',...(year?{year:'numeric'}:{}),timeZone:'UTC'}).replace(/ г\.$/u,'');
- const range=p.type==='day'?date(p.start,true):date(p.start,p.start.slice(0,4)!==p.end.slice(0,4))+' — '+date(p.end,true);
+ const range=p.type==='day'?formatDate(p.start):formatDate(p.start)+' — '+formatDate(p.end);
  return 'Добавить в открытый план · '+range;
 }
 

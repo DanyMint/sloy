@@ -1,6 +1,7 @@
+import {displayDate} from './date-format.js';
 import {entityIcon} from './entity-icons.js';
 import {habitGoalMet,habitStreaks} from './habit-streaks.js';
-import {period,addDays,today,dateOf} from './model.js';
+import {period,addDays,today} from './model.js';
 import {projectLabel,projectArea,projectAncestors,isRecurringTask,isProjectArchived,isProjectCompleted,isTaskPlannable,compareTaskListOrder} from './domain.js';
 import {overdueTasks} from './day-flow.js';
 import {focusParentIds,taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
@@ -10,7 +11,7 @@ import {taskRowRenderer,taskBranches,taskListHTML,tasksInScopeOrder,completedTas
 import {kanbanHTML,taskViewToggle} from './kanban.js';
 import {todayEntries,todayCandidateTasks,todayGroups,todayViews,todayView} from './today-worklist.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=(s,o={day:'numeric',month:'short'})=>dateOf(s).toLocaleDateString('ru-RU',{...o,timeZone:'UTC'});
+const fmt=displayDate;
 const num=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
 const attrs=(action,id)=>`data-action="${action}" data-id="${esc(id)}"`;
 export function sidebarTreeHTML(state,{page,entityId,expanded,drag=false,projectMenu=false}){

@@ -137,8 +137,8 @@ test('adding to the open plan targets the viewed draft, not today, and does not 
  assert.equal(openTaskPlanOption(s,period('quarter',nextDay),[task.id]),null);
  const option=openTaskPlanOption(s,week,[task.id,'missing']);
  assert.deepEqual(option,{id:'week',period:week,ids:[task.id]});
- assert.match(openPlanLabel(week),/28 дек\. 2026 — 3 янв\. 2027/u);
- assert.match(openPlanLabel(daily),/1 янв\. 2027/u);
+ assert.match(openPlanLabel(week),/28\.12\.2026 — 03\.01\.2027/u);
+ assert.match(openPlanLabel(daily),/01\.01\.2027/u);
  const withWeek=planTasks(s,option);
  assert.deepEqual(s.plans,{});
  assert.deepEqual(Object.keys(withWeek.plans),[week.key]);

@@ -33,7 +33,7 @@ test('day outcome preserves the original plan and lists only completions on that
  assert.deepEqual(review.done.map(row=>row.title),['Исходное <название>']);
  assert.deepEqual(review.unfinished.map(row=>row.id),[moved.id,removed.id,noDate.id]);
  assert.deepEqual(review.unfinished[0].transfer,{from:day,to:'2026-12-05'});
- assert.match(review.unfinished[0].note,/Перенесена на 5 дек/);
+ assert.match(review.unfinished[0].note,/Перенесена на 05\.12\.2026/);
  assert.equal(review.unfinished[1].note,'Исходная задача удалена');
  assert.equal(review.unfinished[2].note,'Завершена без даты');
  assert.deepEqual(review.outside.map(row=>row.id),[extra.id]);
@@ -62,7 +62,7 @@ test('week reports one completed task despite a transfer inside the week, and on
  assert.deepEqual(review.done.map(row=>row.id),[inside.id]);
  assert.deepEqual(review.moved.map(row=>row.id),[leaves.id]);
  assert.deepEqual(review.outside.map(row=>row.id),[extra.id]);
- assert.match(review.moved[0].note,/6 дек.*→ 7 дек/);
+ assert.match(review.moved[0].note,/06\.12\.2026 → 07\.12\.2026/);
  assert.match(periodReviewHTML(review,p,true),/Перенесено за пределы недели/);
 });
 

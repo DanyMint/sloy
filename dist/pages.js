@@ -1,3 +1,4 @@
+import {formatDate} from './date-format.js';
 import {taskSwipeAttrs} from './task-swipe.js';
 import {taskAncestors,taskEstimateTotals} from './task-hierarchy.js';
 import {DEFAULT_ESTIMATE_MINIMUMS,estimateInputValue,estimateMinimum,taskEstimateHint} from './planning-preferences.js';
@@ -6,7 +7,7 @@ import {kanbanHTML,taskViewToggle} from './kanban.js';
 import {recurrenceLabel,repeatForm} from './recurrence.js';
 import {projectLabel,projectArea,projectTasks,projectAncestors,projectBranchIds,areaTasks,taskArea,taskStatus,isProjectAvailable,isTaskActive} from './domain.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const date=s=>s?new Date(s+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}):'Без срока';
+const date=s=>formatDate(s)||'Без срока';
 const statusNames={todo:'К выполнению',done:'Выполнена',cancelled:'Отменена',someday:'Когда-нибудь'};
 export function statusBadge(t){return `<span class="task-status ${taskStatus(t)}">${statusNames[taskStatus(t)]}</span>`;}
 export function areaOptions(state,selected){return '<option value="">Inbox</option>'+state.areas.map(a=>`<option value="${esc(a.id)}" ${selected===a.id?'selected':''}>${esc(a.name)}</option>`).join('');}

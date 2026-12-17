@@ -75,7 +75,7 @@ test('the default view shows one ordered task list with independent day and week
 
 test('one-line heading keeps a machine-readable date and the journal action',()=>{
  const html=todayHTML(fixture(),{},day);
- assert.match(html,/<header class="today-heading">.*<h1>Сегодня<\/h1>.*<time datetime="2026-12-05">.*суббота, 5 декабря.*сб, 5 дек\..*data-action="open-day-journal"/u);
+ assert.match(html,/<header class="today-heading">.*<h1>Сегодня<\/h1>.*<time datetime="2026-12-05">.*суббота, 05\.12\.2026.*сб, 05\.12\.2026.*data-action="open-day-journal"/u);
  assert.match(html,/<h2>Задачи<\/h2>/u);
 });
 

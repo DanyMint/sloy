@@ -1,8 +1,10 @@
+import {formatDate} from './date-format.js';
+import {reportDateField,syncDateField} from './date-fields.js';
 import {entityFormCommand,initEntityFormShortcuts} from './entity-form-shortcuts.js';
 import {initTaskMaterials} from './task-materials.js';
 import {recurrenceLabel} from './recurrence.js';
 
-const completeLabel=value=>value?new Date(value+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}):'';
+const completeLabel=formatDate;
 
 export function handleTaskEditorSaveShortcut(form,event){
  if(entityFormCommand(event)!=='submit')return;
@@ -88,9 +90,9 @@ export function initTaskEditor(form,attachments){
   show(panel);
  }
  function back(){
-  if(current==='status'&&priorDate!==undefined)completed.value=priorDate;
+  if(current==='status'&&priorDate!==undefined){completed.value=priorDate;syncDateField(completed);}
   if(current==='repeat'&&priorRepeat){
-   repeatFields.forEach((field,index)=>field.value=priorRepeat[index]);
+   repeatFields.forEach((field,index)=>{field.value=priorRepeat[index];syncDateField(field);});
    get('#edit-recurrence').dispatchEvent(new Event('change',{bubbles:true}));
   }
   show(current==='file'?'actions':'main');
@@ -107,10 +109,11 @@ export function initTaskEditor(form,attachments){
    parent.dispatchEvent(new Event('change',{bubbles:true}));
   }else if(current==='status'){
    const choice=get('[name="task-status-choice"]:checked');
+   if(choice.value==='done'&&!reportDateField(completed))return;
    status.value=choice.value;
    get('#task-status-value').textContent=choice.nextElementSibling.textContent+(status.value==='done'&&completed.value?' · '+completeLabel(completed.value):'');
   }else if(current==='repeat'){
-   if(!repeatFields.every(field=>field.reportValidity()))return;
+   if(!repeatFields.every(reportDateField))return;
    const recurrence=get('#edit-recurrence').value,repeatEvery=get('#edit-repeat-every').value,repeatUnit=get('#edit-repeat-unit').value;
    get('#task-repeat-value').textContent=recurrence==='none'?'Нет':recurrenceLabel({recurrence,repeatEvery,repeatUnit});
   }

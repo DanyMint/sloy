@@ -47,7 +47,13 @@ function saveDayEdits(){
  engine.save(state);
  dayEdits.clear();
 }
+let readSleep;
+const visibleDay=()=>connected&&lastContext?.page==='planner'&&lastContext.type==='day'?lastContext.anchor:null;
+function verifyVisibleDay(force=false){
+ if(engine?.sleepBindings)engine.selectVisibleSleep(visibleDay(),{force});
+}
 const native={editDayField,
+ savedSleep:(date,draft)=>connected?(engine.sleepBindings?engine.presentedSleep(date,draft):readSleep?.(date,draft)):undefined,
  archiveList:request=>invoke('vault_archive_list',{vaultPath:settings.vaultPath,request}),
  archiveRead:path=>invoke('vault_archive_read',{vaultPath:settings.vaultPath,path}),
  flush:()=>engine.flush(),
@@ -55,7 +61,7 @@ const native={editDayField,
  openAttachment:path=>invoke('open_task_attachment',{vaultPath:settings.vaultPath,path}),
  openLink:url=>invoke('open_task_link',{url}),
  linkHtml:url=>invoke('task_link_html',{url}),
- get canWrite(){return connected&&!busy;},get state(){return structuredClone(engine.state);},get settings(){return settings;},save:state=>{if(vaultIndexState){binding?.toast('Изменения доступны после подключения папки');return false;}if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();scheduleViewRefresh();}};window.nativeSloy=native;
+ get canWrite(){return connected&&!busy;},get state(){readSleep=engine.sleepReader();return structuredClone(engine.state);},get settings(){return settings;},save:state=>{if(vaultIndexState){binding?.toast('Изменения доступны после подключения папки');return false;}if(mcpWriting){binding?.toast('Sloy сохраняет изменение из MCP');return false;}if(!connected){binding?.toast('Сначала подключите хранилище');return false;}engine.save(state);return true;},bind:value=>binding=value,rendered:context=>{lastContext=context;decorate();scheduleViewRefresh();verifyVisibleDay();}};window.nativeSloy=native;
 const desktopMcp=isDesktopMcp(navigator),android=/Android/i.test(navigator.userAgent);
 let mcpSettings,mcpToken,mcpTickRunning=false,mcpWriting=false,mcpConfigureQueue=Promise.resolve();
 let mcpStatus={enabled:false,active:{},events:[]},mcpError='';
@@ -245,6 +251,7 @@ async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}
    engine=candidate;
    engine.onState=previous.onState;
    engine.onStatus=previous.onStatus;
+   engine.onVisibleSleep=previous.onVisibleSleep;
    connected=true;
    status='Хранилище подключено';
    lastReport=report;
@@ -264,6 +271,7 @@ async function openVault(nextSettings,{force=true,resuming=false,setup=false}={}
  connected=false;
  engine.settings={...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()};
  engine.requiresFull=true;
+ engine.selectVisibleSleep(null);
  engine.documents.clear();
  await engine.reconcile({force});
  connected=true;
@@ -476,12 +484,13 @@ const startup=startupScreen(document,()=>location.reload());
 let pendingPreview;
 try{
  settings=await invoke('settings_get');settings.folders={...defaults,...settings.folders};settings.syncthing??={};
- engine=new VaultEngine({commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath,writtenPaths)=>{startup.stage('scan');const report=await invoke('vault_scan',{rebuild,initial,vaultPath,writtenPaths});report.knowledge[date()]??=0;return report;},sync:()=>{if(settings.syncthing.enabled)startup.stage('sync');return invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}));}},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onState:(state,{saved,externalIds})=>{
+ engine=new VaultEngine({verifySleep:request=>invoke('vault_visible_sleep',{request}),commit:(changes,vaultPath)=>invoke('vault_commit',{changes,vaultPath}),scan:async(rebuild,initial,vaultPath,writtenPaths)=>{startup.stage('scan');const report=await invoke('vault_scan',{rebuild,initial,vaultPath,writtenPaths});report.knowledge[date()]??=0;return report;},sync:()=>{if(settings.syncthing.enabled)startup.stage('sync');return invoke('syncthing_sync').catch(e=>({status:'error',message:String(e)}));}},{settings:{...settings.folders,vaultPath:settings.vaultPath,vaultName:settings.vaultPath.split(/[\\/]/).pop()},today:date,onVisibleSleep:source=>{if(source===engine)binding?.refreshVisibleSleep();},onState:(state,{saved,externalIds,readSleep:nextReadSleep})=>{
   if(!binding)return;
   // While the editor is open the displayed fields still describe the previous
   // view. Keep that merge base until the form has been saved or dismissed.
   if($('#modal').open||editingDayField()||pointerEditing)return false;
   applyDayEdits(state);
+  readSleep=nextReadSleep;
   binding.set(state,{reset:!saved,externalIds});
  },onStatus:(kind,data)=>{if(kind==='ready'&&data.sync){synced=data.sync.status==='complete'&&!data.report.conflicts?.length;if(data.sync.status==='complete')lastSyncAt=new Date();syncStatus=data.sync.status==='complete'?(data.report.conflicts?.length?'Обмен завершён · есть конфликтные копии':''):data.sync.status==='disabled'?'':data.sync.message||'';}else if(kind==='ready'){if(data.report.conflicts?.length)synced=false;}else if(kind!=='checking')synced=false;if(kind==='ready')lastReport=data.report;status=kind==='error'?String(data.message||data):kind==='ready'?data.sync?.message||`Сверено файлов: ${data.report.filesChecked}; перечитано: ${data.report.filesRead}`:kind==='saving'?'Сохранение…':kind==='saved'?'Изменения записаны':kind==='checking'?'Синхронизация и сверка…':kind;if(kind==='ready'&&data.report.conflicts?.length)status+=' · Конфликтных копий: '+data.report.conflicts.length;if(kind==='error'&&data.code==='UnsupportedEdit')binding?.toast(status);paint();}});
  if(settings.vaultPath.trim()){
@@ -514,16 +523,26 @@ document.addEventListener('pointerdown',()=>{pointerEditing=true;},true);
 for(const event of ['pointerup','pointercancel'])document.addEventListener(event,()=>{pointerEditing=false;scheduleViewRefresh();},true);
 window.addEventListener('blur',()=>{pointerEditing=false;});
 document.addEventListener('focusout',event=>{if(event.target.matches('#reflection')||event.target.closest('#sleep-editor'))scheduleViewRefresh();});
-document.addEventListener('click',event=>{if(event.target.closest('[data-sleep-save],[data-sleep-cancel],[data-sleep-clear]'))scheduleViewRefresh();});
+document.addEventListener('click',event=>{
+ if(event.target.closest('[data-sleep-verify]'))verifyVisibleDay(true);
+ if(event.target.closest('[data-sleep-save],[data-sleep-cancel],[data-sleep-clear]')){
+  scheduleViewRefresh();
+  if(engine.sleepBindings)setTimeout(()=>binding?.refreshVisibleSleep(),0);
+ }
+});
 if(desktopMcp){await configureMcp();setInterval(tickMcp,400);}
 function checkWhenIdle(){
  if(vaultPickerOpen)return;
  if(connected&&!document.hidden&&!editingDayField()&&!$('#modal').open&&!document.activeElement?.matches('input,textarea,select'))check();
 }
-window.addEventListener('focus',()=>checkWhenIdle());
+function onForeground(){
+ if(!document.hidden&&visibleDay()&&engine.sleepBindings&&!vaultPickerOpen){verifyVisibleDay(true);return;}
+ checkWhenIdle();
+}
+window.addEventListener('focus',onForeground);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)engine.flush().catch(()=>{});
- else checkWhenIdle();
+ else onForeground();
 });
 setInterval(checkWhenIdle,60000);
 if(window.__TAURI__.window){try{await registerWindowClose(window.__TAURI__.window.getCurrentWindow(),{dirtyModal,flush:()=>engine.flush(),toast:message=>binding?.toast(message)});}catch{}}

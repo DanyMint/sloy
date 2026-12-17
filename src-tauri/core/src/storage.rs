@@ -12,6 +12,7 @@ use std::{
 };
 use walkdir::WalkDir;
 type Result<T> = std::result::Result<T, String>;
+pub const MAX_MANAGED_BYTES: usize = 32 * 1024 * 1024;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum KnowledgeMode {
@@ -210,9 +211,39 @@ pub trait VaultFs {
         Err("Этот тип хранилища не поддерживает отдельный архив".into())
     }
     fn read(&self, path: &str, limit: Option<usize>) -> Result<Vec<u8>>;
+    /// Capture a provider locator from the scan without performing any additional I/O.
+    fn visible_identity(&self, _path: &str) -> Option<String> {
+        None
+    }
+    /// Read one explicitly selected document without using the index or a directory scan.
+    fn read_visible_document(&self, _path: &str, _identity: Option<&str>) -> Result<Vec<u8>> {
+        Err("Хранилище не может подтвердить полноту чтения".into())
+    }
+    /// The index consumes complete managed Markdown, never a plausible prefix.
+    fn read_verified_managed(&self, entry: &Entry) -> Result<Vec<u8>> {
+        let bytes = self.read(&entry.path, Some(entry.size as usize + 1))?;
+        if bytes.len() as u64 != entry.size {
+            return Err(format!(
+                "Размер заметки изменился или данные прочитаны не полностью: {}. Повторите чтение.",
+                entry.path
+            ));
+        }
+        Ok(bytes)
+    }
     fn write(&self, path: &str, data: &[u8]) -> Result<()>;
     fn trash(&self, path: &str) -> Result<()>;
 }
+fn cli_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
 pub struct DiskFs {
     pub root: PathBuf,
     skip_archive: bool,
@@ -244,6 +275,81 @@ impl DiskFs {
         self.skip_archive = folders.cold_archive_available();
         self
     }
+    /// Enumerate the CLI-managed directories only. Unlike the desktop scan,
+    /// a visible link in those directories is an error.
+    pub(crate) fn managed_entries(&self, folders: &Folders) -> Result<Vec<Entry>> {
+        folders.validate()?;
+        let mut files = Vec::new();
+        for folder in [
+            "Tasks",
+            "Ideas",
+            &folders.areas,
+            &folders.projects,
+            &folders.habits,
+            &folders.habit_records,
+            &folders.journals,
+        ] {
+            let mut root = self.root.clone();
+            let mut missing = false;
+            for component in safe_relative(folder)?.components() {
+                root.push(component);
+                match fs::symlink_metadata(&root) {
+                    Ok(meta) if cli_link(&meta) || !meta.is_dir() => {
+                        return Err(format!("Unsafe managed directory: {folder}"));
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        missing = true;
+                        break;
+                    }
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            if missing {
+                continue;
+            }
+            for entry in WalkDir::new(root)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(|e| {
+                    e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')
+                })
+            {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let meta = fs::symlink_metadata(entry.path()).map_err(|e| e.to_string())?;
+                if cli_link(&meta) {
+                    return Err(format!("Unsafe link: {}", entry.path().display()));
+                }
+                if !meta.is_file()
+                    || entry.path().extension().and_then(|e| e.to_str()) != Some("md")
+                {
+                    continue;
+                }
+                let relative = entry
+                    .path()
+                    .strip_prefix(&self.root)
+                    .map_err(|e| e.to_string())?;
+                let mut parts = Vec::new();
+                for part in relative.components() {
+                    let part = part.as_os_str().to_str().ok_or("Invalid UTF-8 path.")?;
+                    if part.contains([':', '\\']) || part.chars().any(char::is_control) {
+                        return Err(format!("Unsafe path: {}", relative.display()));
+                    }
+                    parts.push(part);
+                }
+                let path = parts.join("/");
+                files.push(Entry {
+                    path,
+                    modified: 0,
+                    size: meta.len(),
+                    created: None,
+                });
+            }
+        }
+        files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
     pub fn resolve(&self, path: &str) -> Result<PathBuf> {
         let rel = safe_relative(path)?;
         let mut current = self.root.clone();
@@ -336,6 +442,66 @@ impl VaultFs for DiskFs {
             .read_to_end(&mut b)
             .map_err(|e| e.to_string())?;
         Ok(b)
+    }
+    fn read_visible_document(&self, path: &str, _identity: Option<&str>) -> Result<Vec<u8>> {
+        let visible_path = || {
+            let mut current = self.root.clone();
+            for part in safe_relative(path)?.components() {
+                current.push(part);
+                let meta = fs::symlink_metadata(&current).map_err(|e| e.to_string())?;
+                if cli_link(&meta) {
+                    return Err("Ссылки в пути видимой заметки не поддерживаются".into());
+                }
+            }
+            Ok::<_, String>(current)
+        };
+        let resolved = visible_path()?;
+        let mut file = fs::File::open(&resolved).map_err(|e| e.to_string())?;
+        let before = file.metadata().map_err(|e| e.to_string())?;
+        if !before.is_file() || before.len() >= MAX_MANAGED_BYTES as u64 {
+            return Err("Некорректный размер заметки".into());
+        }
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(before.len() + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        let after = file.metadata().map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        let open_id = same_file::Handle::from_file(file).map_err(|e| e.to_string())?;
+        let current_path = visible_path()?;
+        let current = fs::symlink_metadata(&current_path).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        if open_id != same_file::Handle::from_path(&current_path).map_err(|e| e.to_string())? {
+            return Err("Видимая заметка заменена во время чтения".into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if (after.dev(), after.ino()) != (current.dev(), current.ino()) {
+                return Err("Видимая заметка заменена во время чтения".into());
+            }
+        }
+        if !current.is_file()
+            || bytes.len() as u64 != before.len()
+            || current.len() != before.len()
+            || after.len() != before.len()
+            || after.modified().ok() != before.modified().ok()
+            || current.modified().ok() != before.modified().ok()
+        {
+            return Err("Видимая заметка изменилась или прочитана не полностью".into());
+        }
+        Ok(bytes)
+    }
+    fn read_verified_managed(&self, entry: &Entry) -> Result<Vec<u8>> {
+        let bytes = self.read_visible_document(&entry.path, None)?;
+        if bytes.len() as u64 != entry.size {
+            return Err(format!(
+                "Размер заметки изменился после перечисления файлов: {}",
+                entry.path
+            ));
+        }
+        Ok(bytes)
     }
     fn write(&self, path: &str, data: &[u8]) -> Result<()> {
         let path = self.resolve(path)?;
@@ -527,10 +693,19 @@ fn read_indexed(
     verify_length: bool,
 ) -> Result<IndexedNote> {
     let is_knowledge = cfg.knowledge(&entry.path);
-    let bytes = fs.read(
-        &entry.path,
-        if is_knowledge { Some(256 * 1024) } else { None },
-    )?;
+    let managed_integrity =
+        cfg!(feature = "managed-read-integrity") && cfg.managed(&entry.path) && !is_knowledge;
+    if managed_integrity && entry.size >= MAX_MANAGED_BYTES as u64 {
+        return Err(format!("Слишком большая заметка: {}", entry.path));
+    }
+    let bytes = if managed_integrity {
+        fs.read_verified_managed(entry)?
+    } else {
+        fs.read(
+            &entry.path,
+            if is_knowledge { Some(256 * 1024) } else { None },
+        )?
+    };
     let expected = if is_knowledge {
         entry.size.min(256 * 1024)
     } else {

@@ -20,3 +20,9 @@ tempfile = "3"
 jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 tempfile = "3"
 toml_edit = "0.25"
+
+[features]
+managed-read-integrity = []
+
+[target.'cfg(windows)'.dependencies]
+same-file = "1"

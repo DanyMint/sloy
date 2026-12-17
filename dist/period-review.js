@@ -1,9 +1,8 @@
-import {dateOf} from './model.js';
+import {formatDate} from './date-format.js';
 import {rescheduleDates} from './planning-history.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const shortDate=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-const fmt=day=>shortDate.format(dateOf(day));
+const fmt=formatDate;
 function relevantTransfer(task,p){
  if(!Array.isArray(task.rescheduled))return;
  for(let i=task.rescheduled.length-1;i>=0;i--){

@@ -1,12 +1,13 @@
+import {displayDate} from './date-format.js';
 import {entityIcon,entityIconPicker} from './entity-icons.js';
 import {correlationOverlayHTML} from './correlation-overlay.js';
-import {period,shiftPeriod,addDays,today,dateOf} from './model.js';
+import {period,shiftPeriod,addDays,today} from './model.js';
 import {durationLabel,sleepMinutes} from './wellness.js';
 import {sleepFieldsHTML} from './sleep-picker.js';
 import {analyticsRows,analyticsSummary,metricOptions,correlation} from './analytics.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(n,d=1)=>n===null||n===undefined?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:d});
-const date=(s,opts={day:'numeric',month:'short'})=>dateOf(s).toLocaleDateString('ru-RU',{...opts,timeZone:'UTC'});
+const date=displayDate;
 const value=(state,day,id)=>state.habitEntries[day]?.[id];
 function heading(eyebrow,title,subtitle,actions=''){return `<div class="well-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1>${subtitle?`<p class="subtitle">${subtitle}</p>`:''}</div>${actions}</div>`;}
 function weekStrip(state,day,kind,currentDay=today()){const start=period('week',day).start;return `<div class="well-week" aria-label="Дни недели">${Array.from({length:7},(_,i)=>{const d=addDays(start,i),entries=Object.values(state.habitEntries[d]||{}),log=state.dayLogs[d],has=kind==='habits'?entries.length:log&&(sleepMinutes(d,log)!==null||log.wellbeing!==null),met=entries.filter(e=>e.value>=e.target).length;return `<button class="well-week-day ${d===day?'selected':''} ${d===currentDay?'is-today':''} ${has?'has-entry':''}" data-action="well-day" data-date="${d}" aria-label="${date(d,{day:'numeric',month:'long'})}${d===currentDay?', сегодня':''}${has?', есть запись':''}" ${d===currentDay?'aria-current="date"':''} aria-pressed="${d===day}"><span>${date(d,{weekday:'short'})}</span><strong>${date(d,{day:'numeric'})}</strong><small>${kind==='habits'?(entries.length?met+' / '+entries.length:'·'):(log?.wellbeing!=null?log.wellbeing+' / 10':has?'◷':'·')}</small></button>`;}).join('')}</div>`;}

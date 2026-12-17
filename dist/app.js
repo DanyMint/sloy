@@ -1,3 +1,5 @@
+import {displayDate,formatDate,readDateFormat,saveDateFormat} from './date-format.js';
+import {initDateFields} from './date-fields.js';
 import {mountColdArchive} from './cold-archive.js';
 import {parseProjectPlanTitle,addProjectToPlan} from './project-plan-shortcuts.js';
 import {initEntityFormShortcuts} from './entity-form-shortcuts.js';
@@ -53,6 +55,7 @@ function updateMarkup(element,html){
  renderedMarkup.set(element,html);
 }
 initSelectMenus();
+initDateFields();
 initNestedScroll();
 initIdeaMenus($('#ideas-view'));
 const mobileShell=initMobileShell();
@@ -120,7 +123,7 @@ function render(){
   $('#today-view').innerHTML=todayHTML(state,taskInteraction(),todayScreenDay,{view:todayGrouping,order:readTodayOrder(todayScreenDay)});
  }
  else if(page==='planner')renderPlanner();
- else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();}
+ else if(page==='settings'){$('#obsidian-vault-path').value=state.vaultPath||'';renderEstimateMinimums();renderTimeFormat();renderDateFormat();}
  else if(page==='ideas')$('#ideas-view').innerHTML=ideasHTML(state);
  else if(wellnessPage())renderWellness();
  else if(['projects','areas'].includes(page)){
@@ -138,6 +141,7 @@ function render(){
  pruneTaskSelection();
  vim.refresh(vimBefore);
 }
+function renderDateFormat(){const format=readDateFormat();$('#date-format').value=format;$('#date-format-preview').textContent=formatDate(today(),format);}
 function renderTimeFormat(){document.querySelectorAll('input[name="time-format"]').forEach(input=>input.checked=input.value===timeFormat);}
 function renderEstimateMinimums(){
  for(const input of document.querySelectorAll('[data-estimate-minimum]')){
@@ -305,7 +309,7 @@ function confirmProjectAction(id,remove=false){
  openModal(`<h2>${remove?'Удалить':'Архивировать'} проект?</h2><p class="modal-description">${esc(project.name)}</p><div class="hint-box">${description}</div><div class="modal-actions"><button class="secondary-button" data-action="close-modal">Отмена</button><button class="${remove?'danger-button':'primary-button'}" data-action="confirm-${remove?'delete':'archive'}-project" data-id="${esc(id)}">${remove?'Удалить проект':'Архивировать'}</button></div>`);
 }
 const modal=$('#modal');
-const dateFormat=(date,options={day:'numeric',month:'short'})=>dateOf(date).toLocaleDateString('ru-RU',{...options,timeZone:'UTC'}).replace(/ г\.$/,'');
+const dateFormat=displayDate;
 const number=n=>Number(n||0).toLocaleString('ru-RU');
 function persist(options) {
  if(!saveState())return false;
@@ -922,6 +926,7 @@ document.addEventListener('change',event=>{const {id,value}=event.target;
    if(saveVimHelpButton(event.target.checked))vimHelpButton=event.target.checked;else toast('Не удалось сохранить настройку кнопки справки.');
    renderVimHelpButton();
   }else if(event.target.name==='time-format'){if(saveTimeFormat(value))timeFormat=value;else toast('Не удалось сохранить формат времени.');renderTimeFormat();}
+  else if(id==='date-format'){if(!saveDateFormat(value))toast('Не удалось сохранить формат даты.');renderDateFormat();}
   else if(event.target.dataset.estimateMinimum)changeEstimateMinimum(event.target);
   else if(id==='edit-task-parent'){
    const input=$('#edit-estimate');

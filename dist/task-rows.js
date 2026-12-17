@@ -1,12 +1,12 @@
+import {formatDate} from './date-format.js';
 import {taskSwipeAttrs} from './task-swipe.js';
 import {today,dateOf} from './model.js';
 import {compareTaskListOrder,isTaskActive,projectLabel} from './domain.js';
 import {plannedDatesByTask} from './day-flow.js';
 import {recurrenceLabel} from './recurrence.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const shortDate=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
 const weekday=new Intl.DateTimeFormat('ru-RU',{weekday:'short',timeZone:'UTC'});
-const fmt=day=>shortDate.format(dateOf(day));
+const fmt=formatDate;
 const num=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 const attrs=(action,id)=>`data-action="${action}" data-id="${esc(id)}"`;
 const isHistoricalTask=task=>task.skipped||task.recurrence!=='none'&&(task.done||task.cancelled);

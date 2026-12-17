@@ -80,6 +80,50 @@ impl AndroidVault {
             .open_file(&uri)
             .map_err(|e| e.to_string())
     }
+    #[cfg(all(target_os = "android", feature = "core-sleep-read"))]
+    fn read_complete(&self, uri: &FsUri, path: &str, expected: Option<u64>) -> Result<Vec<u8>> {
+        use sloy_core::storage::MAX_MANAGED_BYTES;
+        let fs = self.app.android_fs();
+        let before = fs.get_metadata(uri).map_err(|e| e.to_string())?;
+        let name = path.rsplit('/').next().ok_or("Нет имени заметки")?;
+        let reported = before
+            .file_len()
+            .ok_or("Провайдер не сообщил размер заметки")?;
+        if before.is_dir() || before.name() != name || reported >= MAX_MANAGED_BYTES as u64 {
+            return Err("Заметка перемещена или превышает допустимый размер".into());
+        }
+        let mut file = fs.open_file_readable(uri).map_err(|e| e.to_string())?;
+        // The plugin maps a null COLUMN_SIZE to 0. For zero, require proof from
+        // the open regular file descriptor; never equate unknown stream size with empty.
+        let size = if reported > 0 {
+            reported
+        } else {
+            file.metadata()
+                .ok()
+                .filter(|metadata| metadata.is_file() && metadata.len() == 0)
+                .map(|metadata| metadata.len())
+                .ok_or("Провайдер не подтвердил размер заметки")?
+        };
+        if expected.is_some_and(|bytes| bytes != size) {
+            return Err("Размер заметки изменился после перечисления файлов".into());
+        }
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(size + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        let after = fs.get_metadata(uri).map_err(|e| e.to_string())?;
+        if after.name() != name
+            || after.is_dir()
+            || after.file_len() != Some(reported)
+            || after.last_modified() != before.last_modified()
+            || bytes.len() as u64 != size
+        {
+            return Err("Заметка изменилась или прочитана не полностью".into());
+        }
+        Ok(bytes)
+    }
+
     fn walk(
         &self,
         uri: &FsUri,
@@ -192,6 +236,38 @@ impl VaultFs for AndroidVault {
             .map_err(|e| e.to_string())?;
         Ok(b)
     }
+    #[cfg(all(target_os = "android", feature = "core-sleep-read"))]
+    fn visible_identity(&self, path: &str) -> Option<String> {
+        self.cache
+            .borrow()
+            .get(path)
+            .and_then(|uri| uri.to_json_string().ok())
+    }
+
+    #[cfg(all(target_os = "android", feature = "core-sleep-read"))]
+    fn read_visible_document(&self, path: &str, identity: Option<&str>) -> Result<Vec<u8>> {
+        use tauri_plugin_android_fs::UriPermission;
+        let fs = self.app.android_fs();
+        if !fs
+            .picker()
+            .check_persisted_uri_permission(&self.root, UriPermission::Read)
+            .map_err(|e| e.to_string())?
+        {
+            return Err("Доступ к папке отозван. Выберите её снова.".into());
+        }
+        let uri = FsUri::from_json_str(identity.ok_or("Нет принятой SAF-привязки")?)
+            .map_err(|e| e.to_string())?;
+        if !local_tree_document(&self.root, &uri, path) {
+            return Err("Провайдер не подтверждает расположение заметки без сверки папки.".into());
+        }
+        self.read_complete(&uri, path, None)
+    }
+
+    #[cfg(all(target_os = "android", feature = "core-sleep-read"))]
+    fn read_verified_managed(&self, entry: &Entry) -> Result<Vec<u8>> {
+        self.read_complete(&self.resolve(&entry.path)?, &entry.path, Some(entry.size))
+    }
+
     fn write(&self, path: &str, data: &[u8]) -> Result<()> {
         safe_relative(path)?;
         let fs = self.app.android_fs();
@@ -354,4 +430,37 @@ pub fn pick(app: &tauri::AppHandle) -> Result<Option<serde_json::Value>> {
     } else {
         Ok(None)
     }
+}
+
+// ExternalStorageProvider uses volume-relative paths as document IDs. For
+// other providers, IDs may survive a move and need not describe ancestry.
+// Do not enumerate the tree, guess, or claim freshness for opaque providers.
+#[cfg(all(target_os = "android", feature = "core-sleep-read"))]
+fn local_tree_document(root: &FsUri, entry: &FsUri, path: &str) -> bool {
+    use percent_encoding::percent_decode_str;
+    const PREFIX: &str = "content://com.android.externalstorage.documents/tree/";
+    let Some(tree) = root.document_top_tree_uri.as_deref() else {
+        return false;
+    };
+    if entry.document_top_tree_uri.as_deref() != Some(tree) {
+        return false;
+    }
+    let Some(root_id) = tree.strip_prefix(PREFIX).filter(|id| !id.contains('/')) else {
+        return false;
+    };
+    let Some(entry_id) = entry
+        .uri
+        .strip_prefix(tree)
+        .and_then(|suffix| suffix.strip_prefix("/document/"))
+    else {
+        return false;
+    };
+    let Ok(root_id) = percent_decode_str(root_id).decode_utf8() else {
+        return false;
+    };
+    let Ok(entry_id) = percent_decode_str(entry_id).decode_utf8() else {
+        return false;
+    };
+    let join = if root_id.ends_with(':') { "" } else { "/" };
+    entry_id == format!("{root_id}{join}{path}")
 }

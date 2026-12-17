@@ -26,12 +26,12 @@ const usage='sloy-cli --vault PATH [--settings FILE] [--json] <command>\n'+
  '  task complete|add-overplan ID [--date DATE]\n'+
  '  task reschedule ID --from DATE --to DATE (next day only)\n'+
  '  sleep show --date DATE\n'+
- '  sleep set --date DATE --bed YYYY-MM-DDTHH:MM --wake HH:MM [--replace]\n'+
+ '  sleep set --date DATE --bed YYYY-MM-DDTHH:MM --wake HH:MM\n'+
  '  recovery status|resume\n'+
  'PERIOD: day, week, quarter, year. DATE: YYYY-MM-DD.';
 
 const strings=['vault','settings','input','proposal-id','description','project-id','request-id','date','from','to','area-id','parent-task-id','parent-project-id','suggest-on','due','recurrence','estimate','limit','bed','wake'];
-const options=Object.fromEntries([...strings.map(name=>[name,{type:'string'}]),['json',{type:'boolean'}],['replace',{type:'boolean'}],['help',{type:'boolean',short:'h'}],['version',{type:'boolean',short:'v'}]]);
+const options=Object.fromEntries([...strings.map(name=>[name,{type:'string'}]),['json',{type:'boolean'}],['help',{type:'boolean',short:'h'}],['version',{type:'boolean',short:'v'}]]);
 const formatDate=(value)=>{
  const d=new Date(value+'T12:00:00Z');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(value||'')||value<'0100-01-01'||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value)
@@ -119,11 +119,19 @@ function sleepRecord(state,date){
  const log=state.dayLogs[date];
  return {date,bedDate:log?.bedDate||null,bedTime:log?.bedTime||null,wakeTime:log?.wakeTime||null,durationMinutes:sleepMinutes(date,log)};
 }
+const legacyReplaceDisabled='Unsafe --replace disabled. Prepare and approve a new replacement with a supported client.';
+const isLegacyReplace=arg=>arg==='--replace'||arg.startsWith('--replace=');
 function run(argv){
+ // Check raw option tokens before parseArgs can reject or reinterpret a legacy form.
+ // After -- it is a positional; keep valid literal titles/queries on other commands.
+ const terminator=argv.indexOf('--');
+ const optionArgs=terminator<0?argv:argv.slice(0,terminator);
+ if(optionArgs.some(isLegacyReplace))fail('USAGE',legacyReplaceDisabled);
  let flags,args;
  try{({values:flags,positionals:args}=parseArgs({args:argv,options,allowPositionals:true}));}
  catch(error){fail('USAGE',error.message);}
- if(flags.help||flags.version)return {flags,info:flags.version?'sloy-cli 0.1.0 (schema 1)':usage};
+ if(args[0]==='sleep'&&args.slice(1).some(isLegacyReplace))fail('USAGE',legacyReplaceDisabled);
+ if(flags.help||flags.version)return {flags,info:flags.version?'sloy-cli 0.1.1 (schema 1)':usage};
  if(!flags.vault)fail('USAGE','Supply --vault PATH. See --help.');
  const [cmd,action,first,second]=args;
  const requireShape=(min,max,keys=[])=>{
@@ -180,7 +188,7 @@ function run(argv){
    if(!flags.date)fail('USAGE','Supply --date YYYY-MM-DD.');
    data=sleepRecord(read().state,formatDate(flags.date));
   }else if(action==='set'){
-   requireShape(2,2,['date','bed','wake','replace']);
+   requireShape(2,2,['date','bed','wake']);
    if(!flags.date||!flags.bed||!flags.wake)
     fail('USAGE','Supply --date YYYY-MM-DD --bed YYYY-MM-DDTHH:MM --wake HH:MM.');
    const date=formatDate(flags.date),match=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(flags.bed);
@@ -191,11 +199,10 @@ function run(argv){
    data=write(state=>{
     const existing=sleepRecord(state,date);
     if(sleepFields.every(key=>existing[key]===fields[key]))return {...existing,alreadyApplied:true};
-    if(!flags.replace&&sleepFields.some(key=>existing[key]!==null&&existing[key]!==fields[key]))
-     fail('SLEEP_EXISTS','Different sleep values are already saved. Review the existing values before using --replace.',{existing});
+    if(sleepFields.some(key=>existing[key]!==null&&existing[key]!==fields[key]))
+     fail('SLEEP_EXISTS','Different sleep values are already saved. This client cannot replace them.',{existing});
     const previous=state.dayLogs[date];
-    const saved=saveDayLog(state,date,{...previous,...fields});
-    state.dayLogs[date]={...previous,...saved};
+    saveDayLog(state,date,{...previous,...fields});
     return {...sleepRecord(state,date),alreadyApplied:false};
    });
   }else fail('USAGE','Use sleep show or sleep set.');

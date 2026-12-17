@@ -12,3 +12,4 @@ packaging/arch/*.pkg.tar.*
 __pycache__/
 *.jks
 *.keystore
+cli-rs/target/

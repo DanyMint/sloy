@@ -10,18 +10,21 @@ import {applyMcpTool} from '../native/mcp-actions.js';
 import {digest} from '../cli/vault.js';
 
 const bin=process.env.SLOY_CLI_TEST_BIN||fileURLToPath(new URL('../cli/sloy-cli.js',import.meta.url));
+const legacyBin=process.env.SLOY_CLI_LEGACY_TEST_BIN;
 const A='2026-12-08', B='2026-12-09';
-function fixture(t){
+function fixture(t,binary=bin){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'sloy-cli-'));
  const vault=path.join(root,'vault'),privateState=path.join(root,'state');
  fs.mkdirSync(vault);
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const raw=(...args)=>spawnSync(process.execPath,[binary,...args],{encoding:'utf8',env:{...process.env,SLOY_STATE_DIR:privateState}});
+ const invoke=(...args)=>raw('--vault',vault,'--json',...args);
  const run=(...args)=>{
-  const out=spawnSync(process.execPath,[bin,'--vault',vault,'--json',...args],{encoding:'utf8',env:{...process.env,SLOY_STATE_DIR:privateState}});
+  const out=invoke(...args);
   assert.equal(out.signal,null,out.stderr);
   assert.equal(out.stderr,'');
   const result=JSON.parse(out.stdout);
-  assert.equal(out.status===0,result.ok);
+  assert.equal(out.status,result.ok?0:result.error.code==='USAGE'?2:1);
   return result;
  };
  const ok=(...args)=>{const value=run(...args);assert.ok(value.ok,JSON.stringify(value));return value.data;};
@@ -52,7 +55,7 @@ function fixture(t){
   for(const row of encodeVault(state,decoded).writes)write(row.path,row.text);
   return {area,project,child,task,subtask,extra,recurring,scheduled};
  };
- return {root,vault,privateState,run,ok,bad,seed,write,draft,propose,freeze};
+ return {root,vault,privateState,raw,invoke,run,ok,bad,seed,write,draft,propose,freeze};
 }
 test('agent plans year, quarter, week and day with the real vault codec',t=>{
  const f=fixture(t),{project,child,task,scheduled,recurring}=f.seed();
@@ -237,7 +240,7 @@ test('sleep fills an agreeing partial day, protects saved fields, and preserves 
  const saved=f.ok('sleep','show','--date',A);
  assert.equal(f.run('sleep','set','--date',A,'--bed',A+'T00:15','--wake','07:30').error.code,'SLEEP_EXISTS');
  assert.deepEqual(f.ok('sleep','show','--date',A),saved);
- assert.equal(f.ok('sleep','set','--date',A,'--bed',A+'T00:15','--wake','07:30','--replace').durationMinutes,435);
+ f.bad('USAGE','sleep','set','--date',A,'--bed',A+'T00:15','--wake','07:30','--replace');
  const after=fs.readFileSync(file,'utf8'),meta=parseNote({path:source,text:after}).meta;
  assert.equal(meta.custom_field,'untouched');
  assert.equal(meta.sloy_day.extra_field,'preserved');
@@ -245,7 +248,7 @@ test('sleep fills an agreeing partial day, protects saved fields, and preserves 
  assert.equal(meta.sloy_day.note,'Мой дневник');
  assert.match(after,/Мой свободный текст/);
  assert.deepEqual(meta.sloy_plan.snapshot,frozen);
- assert.equal(meta.sloy_statistics.sleepMinutes,435);
+ assert.equal(meta.sloy_statistics.sleepMinutes,425);
 });
 
 test('sleep checks CLI syntax and invalid sleep intervals without writing to the vault',t=>{
@@ -262,4 +265,128 @@ test('sleep checks CLI syntax and invalid sleep intervals without writing to the
  assert.deepEqual(fs.readdirSync(f.vault),[]);
  assert.equal(fs.existsSync(f.privateState),false);
  assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T09:00','--wake','09:00').durationMinutes,1440);
+});
+
+test('sleep set exits 1 and leaves every journal byte, mtime and inode unchanged on unsupported YAML',t=>{
+ const snapshot=fixture=>Object.fromEntries(fs.readdirSync(fixture.vault,{recursive:true}).sort().map(relative=>{
+  const file=path.join(fixture.vault,relative),stat=fs.statSync(file,{bigint:true});
+  return [relative,stat.isFile()?{hash:digest(fs.readFileSync(file)),mtime:stat.mtimeNs,ino:stat.ino}:'folder'];
+ }));
+ const journal=(period,properties)=>'---\nsloy_type: journal\nperiod: '+period+'\nsloy_plan:\n  selected: []\n  goal: ""\n  capacity: 8\n  reflection: ""\n'+properties+'---\n# journal\n';
+ for(const fixtureName of ['alias on the day','alias in last weekly rollup','BOM in the day','CRLF in the day','unclosed day candidate']){
+  const f=fixture(t);
+  const dailyLocation='Journals/Daily/'+B+'.md',weeklyLocation='Journals/Weekly/rollup.md';
+  let daily=journal('day:'+B,'sloy_day:\n  wakeTime: '+(fixtureName==='alias on the day'?'&r ':'')+'"07:15"\n'+(fixtureName==='alias on the day'?'  extra: *r\n':''));
+  if(fixtureName==='BOM in the day')daily='\uFEFF'+daily;
+  if(fixtureName==='CRLF in the day')daily=daily.replaceAll('\n','\r\n');
+  if(fixtureName==='unclosed day candidate')daily=daily.replace('\n---\n','\n--- \n');
+  f.write(dailyLocation,daily);
+  f.write('Journals/Quarterly/rollup.md',journal('quarter:2026-Q4','sloy_statistics:\n  sleepMinutes: null\n'));
+  f.write(weeklyLocation,journal('week:2026-12-07','sloy_statistics:\n  sleepMinutes: '+(fixtureName==='alias in last weekly rollup'?'&r null\n  custom: *r\n':'null\n')));
+  const before=snapshot(f),input=f.ok('sleep','show','--date',B);
+  const result=spawnSync(process.execPath,[bin,'--vault',f.vault,'--json','sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15'],{
+   encoding:'utf8',env:{...process.env,SLOY_STATE_DIR:f.privateState}
+  });
+  assert.equal(result.status,1,fixtureName+': '+result.stdout+result.stderr);
+  const error=JSON.parse(result.stdout).error;
+  assert.equal(error.code,'OPERATION_FAILED',fixtureName);
+  assert.ok(error.message.includes('UnsupportedEdit: '+(fixtureName==='alias in last weekly rollup'?weeklyLocation:dailyLocation)),error.message);
+  assert.deepEqual(snapshot(f),before,fixtureName);
+  assert.deepEqual(f.ok('sleep','show','--date',B),input);
+  assert.equal(f.ok('recovery','status').pending,false);
+ }
+});
+
+test('CLI fills a partial day, preserves comments and a literal alias-shaped string, and repeats without any write',t=>{
+ const f=fixture(t),location='Journals/Daily/'+B+'.md';
+ const text='---\nsloy_type: journal\nperiod: day:'+B+'\nsloy_day:\n  wakeTime: "07:15" # keep\n  extra:    "*r" # literal\nsloy_statistics:\n  sleepMinutes: null # summary\n---\n# journal\n\nCustom prose.  \n';
+ const file=f.write(location,text);
+ const unrelatedText='---\nsloy_type: journal\nperiod: week:2026-01-26\nsloy_plan:\n  selected: []\n  goal: ""\n  capacity: 8\n  reflection: ""\ncustom: &r "example"\nextra: *r\n---\n';
+ const unrelated=f.write('Journals/Weekly/other.md',unrelatedText);
+ assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15').durationMinutes,465);
+ const written=fs.readFileSync(file,'utf8');
+ assert.equal(parseNote({path:location,text:written}).frontmatter.source,parseNote({path:location,text}).frontmatter.source
+  .replace('  extra:    "*r" # literal\n','  extra:    "*r" # literal\n  bedDate: '+A+'\n  bedTime: 23:30\n')
+  .replace('sleepMinutes: null','sleepMinutes: 465'));
+ assert.equal(fs.readFileSync(unrelated,'utf8'),unrelatedText);
+ const before=fs.statSync(file,{bigint:true});
+ assert.equal(f.ok('sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:15').alreadyApplied,true);
+ const after=fs.statSync(file,{bigint:true});
+ assert.equal(after.mtimeNs,before.mtimeNs);
+ assert.equal(after.ino,before.ino);
+ assert.equal(fs.readFileSync(file,'utf8'),written);
+});
+
+const replacementDenied={ok:false,error:{code:'USAGE',message:'Unsafe --replace disabled. Prepare and approve a new replacement with a supported client.'}};
+function assertReplacementDenied(out){
+ assert.equal(out.signal,null,out.stderr);
+ assert.equal(out.status,2,out.stderr);
+ assert.equal(out.stderr,'');
+ assert.equal(out.stdout,JSON.stringify(replacementDenied)+'\n');
+}
+
+test('fixed Node CLI rejects legacy replacement forms before opening the vault or state',t=>{
+ const f=fixture(t),set=['sleep','set','--date',B,'--bed',A+'T23:30','--wake','07:45'];
+ const nonexistent=path.join(f.root,'missing');
+ for(const args of [
+  [...set,'--replace'],['--replace',...set],['sleep','--replace',...set.slice(1)],
+  [...set,'--replace','--replace'],[...set,'--replace='],[...set,'--replace=true'],
+  [...set,'--replace=false'],[...set,'--replace','false'],[...set,'--','--replace'],
+  [...set,'--','--replace=0'],[...set,'--','--replace','--replace'],
+  ['sleep','--','set','--replace'],['--','sleep','set','--replace'],
+  ['--version','--replace'],['--help','--replace'],
+ ]){
+  assertReplacementDenied(f.invoke(...args));
+  assertReplacementDenied(f.raw('--json','--vault',nonexistent,'--settings',nonexistent,...args));
+ }
+ assert.deepEqual(fs.readdirSync(f.vault),[]);
+ assert.equal(fs.existsSync(f.privateState),false);
+ assert.equal(f.ok('--version').text,'sloy-cli 0.1.1 (schema 1)');
+ assert.doesNotMatch(f.ok('--help').text,/--replace/);
+ // A valid positional or inline string on other commands is not an option.
+ assert.equal(f.ok('task','create','--','--replace').title,'--replace');
+ assert.equal(f.ok('search','--','--replace').items[0].title,'--replace');
+ const task=f.ok('task','create','Another task','--description=--replace');
+ assert.equal(f.ok('get','task',task.id).description,'--replace');
+});
+
+test('a stale legacy approval cannot overwrite a later edit, even when bytes are the same length and mtime matches',t=>{
+ const f=fixture(t),set=['sleep','set','--date',B,'--bed',A+'T23:30','--wake'];
+ f.ok(...set,'07:15');
+ assert.equal(f.ok('sleep','show','--date',B).wakeTime,'07:15');
+ const source=f.ok('plan','show','day',B).source,file=path.join(f.vault,source);
+ const earlier=fs.readFileSync(file,'utf8'),fixedTime=new Date('2026-12-10T00:00:00Z');
+ fs.utimesSync(file,fixedTime,fixedTime);
+ const earlierStat=fs.statSync(file);
+ const later=earlier.replace(/(wakeTime: ["']?)07:15/,(_,key)=>key+'07:30');
+ assert.notEqual(later,earlier);
+ fs.writeFileSync(file,later);
+ fs.utimesSync(file,fixedTime,fixedTime);
+ const laterStat=fs.statSync(file);
+ assert.equal(laterStat.size,earlierStat.size);
+ assert.equal(laterStat.mtimeMs,earlierStat.mtimeMs);
+ const manifest=root=>fs.readdirSync(root,{recursive:true}).sort().map(relative=>{
+  const name=path.join(root,relative),stat=fs.statSync(name);
+  return [relative,stat.mtimeMs,stat.isFile()?digest(fs.readFileSync(name)):null];
+ });
+ const before=manifest(f.vault),state=manifest(f.privateState);
+ assertReplacementDenied(f.invoke(...set,'07:45','--replace'));
+ assertReplacementDenied(f.invoke(...set,'07:30','--replace'));
+ assert.deepEqual(manifest(f.vault),before);
+ assert.deepEqual(manifest(f.privateState),state);
+ assert.deepEqual(f.ok('sleep','show','--date',B),{date:B,bedDate:A,bedTime:'23:30',wakeTime:'07:30',durationMinutes:480});
+ const out=f.invoke(...set,'07:45');
+ assert.equal(out.status,1);
+ assert.equal(out.stderr,'');
+ assert.equal(JSON.parse(out.stdout).error.code,'SLEEP_EXISTS');
+ assert.ok(f.ok(...set,'07:30').alreadyApplied);
+});
+
+test('historical CLI 0.1.0 accepted the stale replacement on a synthetic vault',{skip:!legacyBin},t=>{
+ const f=fixture(t,legacyBin),set=['sleep','set','--date',B,'--bed',A+'T23:30','--wake'];
+ assert.equal(f.ok('--version').text,'sloy-cli 0.1.0 (schema 1)');
+ f.ok(...set,'07:15');
+ assert.equal(f.ok('sleep','show','--date',B).wakeTime,'07:15');
+ f.ok(...set,'07:30','--replace');
+ assert.equal(f.ok(...set,'07:45','--replace').wakeTime,'07:45');
 });

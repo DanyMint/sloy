@@ -2,6 +2,8 @@ mod android_fs;
 mod attachments;
 #[cfg(desktop)]
 mod desktop_mcp;
+#[cfg(feature = "core-sleep-read")]
+mod fresh_sleep;
 use serde::{Deserialize, Serialize};
 use sloy_core::{
     snapshot,
@@ -31,6 +33,8 @@ struct Native {
     io: Mutex<()>,
     preview: Mutex<()>,
     preview_progress: Mutex<Option<storage::IndexProgress>>,
+    #[cfg(feature = "core-sleep-read")]
+    sleep_registry: Mutex<fresh_sleep::Registry>,
     data: PathBuf,
 }
 fn error(e: impl std::fmt::Display) -> String {
@@ -73,6 +77,8 @@ fn settings_save(n: State<Native>, mut settings: Settings) -> Result<serde_json:
     }
     settings_write(&n.data, &settings)?;
     *current = settings.clone();
+    #[cfg(feature = "core-sleep-read")]
+    n.sleep_registry.lock().map_err(error)?.activate(&settings);
     Ok(redact(settings))
 }
 fn file_system(app: &tauri::AppHandle, s: &Settings) -> Result<Box<dyn VaultFs>, String> {
@@ -134,6 +140,21 @@ async fn vault_setup_inspect(
     .await
     .map_err(error)?
 }
+#[cfg(desktop)]
+#[tauri::command]
+async fn vault_manifest_export(app: tauri::AppHandle, vault_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Native>();
+        let _io = n.io.lock().map_err(error)?;
+        let s = n.settings.lock().map_err(error)?.clone();
+        same_vault(&s, &vault_path)?;
+        let fs = setup_files(&app, &s.vault_path, None)?;
+        vault_setup::save_missing_manifest(fs.as_ref(), s.folders)
+    })
+    .await
+    .map_err(error)?
+}
+
 #[tauri::command]
 async fn vault_setup_apply(
     app: tauri::AppHandle,
@@ -209,6 +230,36 @@ async fn vault_snapshot_preview(
     .map_err(error)?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JournalScan {
+    #[serde(flatten)]
+    scan: storage::Scan,
+    #[cfg(feature = "core-sleep-read")]
+    sleep_by_path: std::collections::BTreeMap<String, sloy_core::day::BoundSleep>,
+    #[cfg(feature = "core-sleep-read")]
+    sleep_bindings: std::collections::BTreeMap<String, String>,
+}
+
+fn journal_scan(scan: storage::Scan, _folders: &storage::Folders) -> Result<JournalScan, String> {
+    #[cfg(feature = "core-sleep-read")]
+    {
+        let mut sleep_by_path = std::collections::BTreeMap::new();
+        for document in &scan.documents {
+            if let Some(sleep) = sloy_core::day::project_sleep(document, _folders)? {
+                sleep_by_path.insert(document.path.clone(), sleep);
+            }
+        }
+        Ok(JournalScan {
+            scan,
+            sleep_by_path,
+            sleep_bindings: Default::default(),
+        })
+    }
+    #[cfg(not(feature = "core-sleep-read"))]
+    Ok(JournalScan { scan })
+}
+
 #[tauri::command]
 async fn vault_scan(
     app: tauri::AppHandle,
@@ -216,7 +267,7 @@ async fn vault_scan(
     initial: bool,
     vault_path: String,
     written_paths: Option<Vec<String>>,
-) -> Result<storage::Scan, String> {
+) -> Result<JournalScan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
         let _io = n.io.lock().map_err(error)?;
@@ -224,14 +275,32 @@ async fn vault_scan(
         same_vault(&s, &vault_path)?;
         let fs = file_system(&app, &s)?;
         let mut db = storage::database(&db_path(&n, &s))?;
-        storage::scan_with_written_paths(
+        let written_paths = written_paths.unwrap_or_default();
+        #[cfg(feature = "core-sleep-read")]
+        let written_paths = {
+            let mut paths = written_paths;
+            paths.extend(n.sleep_registry.lock().map_err(error)?.dirty_paths(&s));
+            paths
+        };
+        let report = storage::scan_with_written_paths(
             fs.as_ref(),
             &mut db,
             &s.folders,
             rebuild,
             initial,
-            written_paths.as_deref().unwrap_or_default(),
-        )
+            &written_paths,
+        )?;
+        let report = journal_scan(report, &s.folders)?;
+        #[cfg(feature = "core-sleep-read")]
+        let report = {
+            let mut report = report;
+            n.sleep_registry
+                .lock()
+                .map_err(error)?
+                .bind_scan(&s, fs.as_ref(), &mut report, false);
+            report
+        };
+        Ok(report)
     })
     .await
     .map_err(error)?
@@ -311,6 +380,8 @@ fn vault_preview_clear(n: State<Native>) -> Result<(), String> {
         .preview
         .try_lock()
         .map_err(|_| "Индексация ещё выполняется.")?;
+    #[cfg(feature = "core-sleep-read")]
+    n.sleep_registry.lock().map_err(error)?.discard_candidate();
     match fs::remove_file(pending_path(&n)) {
         Ok(()) => {
             #[cfg(unix)]
@@ -326,7 +397,7 @@ fn vault_preview_clear(n: State<Native>) -> Result<(), String> {
 
 // Read and validate a candidate vault without changing the active vault.
 #[tauri::command]
-async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<storage::Scan, String> {
+async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<JournalScan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Native>();
         // When Android recreates the WebView before the native worker finishes,
@@ -349,18 +420,32 @@ async fn vault_preview(app: tauri::AppHandle, settings: Settings) -> Result<stor
         };
         let fs = file_system(&app, &settings)?;
         let mut db = storage::database(&db_path(&n, &settings))?;
-        if !resumable {
-            return storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true);
-        }
-        let report = storage::scan_resumable(fs.as_ref(), &mut db, &settings.folders, |p| {
+        let scan = if !resumable {
+            storage::scan(fs.as_ref(), &mut db, &settings.folders, false, true)
+        } else {
+            let report = storage::scan_resumable(fs.as_ref(), &mut db, &settings.folders, |p| {
+                if let Ok(mut current) = n.preview_progress.lock() {
+                    *current = Some(p);
+                }
+            });
             if let Ok(mut current) = n.preview_progress.lock() {
-                *current = Some(p);
+                *current = None;
             }
-        });
-        if let Ok(mut current) = n.preview_progress.lock() {
-            *current = None;
-        }
-        report
+            report
+        };
+        let report = journal_scan(scan?, &settings.folders)?;
+        #[cfg(feature = "core-sleep-read")]
+        let report = {
+            let mut report = report;
+            n.sleep_registry.lock().map_err(error)?.bind_scan(
+                &settings,
+                fs.as_ref(),
+                &mut report,
+                true,
+            );
+            report
+        };
+        Ok(report)
     })
     .await
     .map_err(error)?
@@ -564,6 +649,8 @@ pub fn run() {
                 io: Mutex::new(()),
                 preview: Mutex::new(()),
                 preview_progress: Mutex::new(None),
+                #[cfg(feature = "core-sleep-read")]
+                sleep_registry: Mutex::new(Default::default()),
                 data,
             });
             Ok(())
@@ -574,6 +661,8 @@ pub fn run() {
             vault_pick,
             vault_default,
             vault_scan,
+            #[cfg(feature = "core-sleep-read")]
+            fresh_sleep::vault_visible_sleep,
             vault_snapshot_export,
             vault_snapshot_preview,
             vault_preview,
@@ -582,6 +671,8 @@ pub fn run() {
             vault_preview_clear,
             vault_setup_inspect,
             vault_setup_apply,
+            #[cfg(desktop)]
+            vault_manifest_export,
             vault_commit,
             vault_archive_list,
             vault_archive_read,

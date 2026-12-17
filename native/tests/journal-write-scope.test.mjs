@@ -264,3 +264,15 @@ test('adding a key to a block map with a final bare null preserves both followin
  assert.equal(parsed.meta.sloy_day.bedTime,'23:30');
  assert.match(parsed.frontmatter.source,/extra: # keep null\n  bedDate: 2026-12-09\n  bedTime: 23:30\n  # keep last comment/);
 });
+
+test('an unclosed journal from another date does not block creating the current day',()=>{
+ const source=note('Journals/Daily/yesterday.md','day:2026-12-09');
+ const unclosed={...source,text:source.text.replace('\n---\n','\n--- \n')};
+ const decoded=decodeVault([unclosed]);
+ decoded.state.dayLogs[day]={wellbeing:8};
+ const result=encodeVault(decoded.state,decoded);
+ assert.equal(result.writes.length,1);
+ assert.notEqual(result.writes[0].path,source.path);
+ assert.equal(parseNote(result.writes[0]).meta.period,'day:'+day);
+ assert.deepEqual(result.deletes,[]);
+});

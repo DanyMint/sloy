@@ -1061,6 +1061,7 @@ dependencies = [
  "jsonc-parser",
  "reqwest",
  "rusqlite",
+ "rustix",
  "same-file",
  "serde",
  "serde_json",

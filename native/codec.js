@@ -308,7 +308,10 @@ export function encodeVault(state,decoded,settings={},options={}){
   if(!bound){
    const part=key.slice(key.indexOf(':')+1);
    const candidate=byPath.get(note.path)||decoded.notes.find(n=>n.kind==='journal'&&inFolder(n.path,cfg.journals)&&
-    (n.unclosedFrontmatter&&(inFolder(n.path,folder)||n.text.includes('period: '+key))||
+    (n.unclosedFrontmatter&&n.text.split(/\r?\n/).some(line=>{
+      const match=/^period:[ \t]*(?:"([^"]+)"|'([^']+)'|([^ \t#]+))[ \t]*(?:#.*)?$/.exec(line);
+      return !!match&&(match[1]??match[2]??match[3])===key;
+     })||
      !n.meta.period&&inFolder(n.path,folder)&&n.path.split('/').at(-1).includes(part)));
    if(candidate)throw unsupportedEdit(candidate.path,'нельзя надёжно определить границы журнала '+key);
   }

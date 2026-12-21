@@ -224,7 +224,7 @@ export class VaultEngine {
     const report=await this.io.scan(rebuild,this.requiresFull,this.settings.vaultPath);
     if(report.full||report.documents.length||report.deletedPaths?.length||!this.documents.size)this.accept(report);
     const state=structuredClone(this.state),day=this.today();
-    finalizeKnowledge(state,report.knowledge,day,undefined,report.knowledgeByType);
+    finalizeKnowledge(state,report.knowledge,day,report.knowledgeByType);
     let needsSync=false;
     for(const task of state.tasks){
      const binding=this.decoded.bindings.get(task.id);

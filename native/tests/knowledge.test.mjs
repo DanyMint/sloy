@@ -7,19 +7,19 @@ import {knowledgeSettingsHTML,knowledgeRulesFromForm,knowledgeStatisticsHTML} fr
 const types=(quotes=0,reflections=0,thoughts=0,other=0)=>({quotes,reflections,thoughts,other});
 test('type changes update an open day even if its total is unchanged, then freeze with the total',()=>{
  const state=emptyState();
- finalizeKnowledge(state,{'2026-10-31':3},'2026-10-31','first',{'2026-10-31':types(1,1,1)});
- finalizeKnowledge(state,{'2026-10-31':3},'2026-10-31','second',{'2026-10-31':types(0,1,2)});
- assert.equal(state.knowledgeFacts['2026-10-31'].updatedAt,'second');
- finalizeKnowledge(state,{'2026-10-31':3},'2026-10-31','third',{'2026-10-31':{thoughts:2,reflections:1}});
- assert.equal(state.knowledgeFacts['2026-10-31'].updatedAt,'second');
- finalizeKnowledge(state,{'2026-10-31':99},'2026-11-01','fourth',{'2026-10-31':types(99)});
- assert.deepEqual(state.knowledgeFacts['2026-10-31'],{count:3,byType:types(0,1,2),closed:true,updatedAt:'fourth'});
- finalizeKnowledge(state,{'2026-10-31':100},'2026-11-02','fifth',{'2026-10-31':types(100)});
- assert.equal(state.knowledgeFacts['2026-10-31'].updatedAt,'fourth');
+ finalizeKnowledge(state,{'2026-10-31':3},'2026-10-31',{'2026-10-31':types(1,1,1)});
+ finalizeKnowledge(state,{'2026-10-31':3},'2026-10-31',{'2026-10-31':types(0,1,2)});
+ assert.equal(state.knowledgeFacts['2026-10-31'].updatedAt,undefined);
+ finalizeKnowledge(state,{'2026-10-31':3},'2026-10-31',{'2026-10-31':{thoughts:2,reflections:1}});
+ assert.equal(state.knowledgeFacts['2026-10-31'].updatedAt,undefined);
+ finalizeKnowledge(state,{'2026-10-31':99},'2026-11-01',{'2026-10-31':types(99)});
+ assert.deepEqual(state.knowledgeFacts['2026-10-31'],{count:3,byType:types(0,1,2),closed:true});
+ finalizeKnowledge(state,{'2026-10-31':100},'2026-11-02',{'2026-10-31':types(100)});
+ assert.equal(state.knowledgeFacts['2026-10-31'].updatedAt,undefined);
 });
 test('legacy closed facts survive, and a first scan can classify historical dates without saved facts',()=>{
  const state=emptyState();state.knowledgeFacts={'2026-10-30':{count:5,closed:true},'2026-10-31':{count:2,closed:false}};
- finalizeKnowledge(state,{'2026-10-29':1,'2026-10-30':20,'2026-10-31':30,'2026-11-01':0,'2026-11-02':10},'2026-11-01','now',{'2026-10-29':types(1),'2026-10-30':types(20),'2026-10-31':types(30)});
+ finalizeKnowledge(state,{'2026-10-29':1,'2026-10-30':20,'2026-10-31':30,'2026-11-01':0,'2026-11-02':10},'2026-11-01',{'2026-10-29':types(1),'2026-10-30':types(20),'2026-10-31':types(30)});
  assert.deepEqual(state.knowledgeFacts['2026-10-30'],{count:5,closed:true});
  assert.equal(state.knowledgeFacts['2026-10-31'].count,2);assert.equal(state.knowledgeFacts['2026-10-31'].byType,undefined);
  assert.deepEqual(state.knowledgeFacts['2026-10-29'].byType,types(1));

@@ -18,13 +18,13 @@ const docs=()=>[
  note(daily,'day:'+day,'sloy_day:\n  wellbeing: 7\nsloy_knowledge:\n  count: 0\n  closed: false\n','\nManual day note.\n'),
  {path:'Tasks/task-a.md',hash:'a',text:'---\nsloy_type: task\nsloy_id: a\ntitle: First\nstatus: todo\n---\n'}
 ];
-function setup(initial=docs(),knowledge={}){
+function setup(initial=docs(),knowledge={},knowledgeByType,today=day){
  const files=new Map(initial.map(d=>[d.path,d])),batches=[];
- const makeReport=()=>({full:true,documents:[...files.values()],knowledge});
+ const makeReport=()=>({full:true,documents:[...files.values()],knowledge,knowledgeByType});
  const engine=new VaultEngine({
   scan:async()=>makeReport(),
   commit:async changes=>{batches.push(changes);for(const w of changes.writes)files.set(w.path,{...w,hash:'new-'+w.path});}
- },{today:()=>day});
+ },{today:()=>today});
  return {engine,files,batches};
 }
 const paths=changes=>changes.writes.map(w=>w.path).sort();
@@ -41,6 +41,36 @@ test('startup can update knowledge without normalizing unrelated old Markdown',a
  assert.equal(parseNote(files.get(daily)).meta.sloy_knowledge.count,1);
  await engine.reconcile();
  assert.equal(batches.length,1);
+});
+test('same counts with an explicit zero breakdown leave the journal byte-for-byte unchanged',async()=>{
+ const original=docs();
+ original[2].text=original[2].text.replace('  closed: false','  closed: false\n  updatedAt: 2026-12-10T01:00:00.000Z # keep');
+ const {engine,files,batches}=setup(original,{[day]:0},{[day]:{quotes:0,reflections:0,thoughts:0,other:0}});
+ await engine.reconcile();
+ await engine.reconcile({rebuild:true});
+ assert.equal(batches.length,0);
+ assert.equal(files.get(daily).text,original[2].text);
+});
+test('automatic close keeps the existing timestamp and is stable after reopening',async()=>{
+ const original=docs();
+ original[2].text=original[2].text.replace('  closed: false','  closed: false\n  updatedAt: 2026-12-10T01:00:00.000Z # keep');
+ const {engine,files,batches}=setup(original,{[day]:99},undefined,'2026-12-11');
+ await engine.reconcile();
+ assert.deepEqual(journalPaths(batches[0]),[daily]);
+ assert.equal(files.get(daily).text,original[2].text.replace('  closed: false','  closed: true'));
+ const restarted=setup([...files.values()],{[day]:99},undefined,'2026-12-11');
+ await restarted.engine.reconcile();
+ assert.equal(restarted.batches.length,0);
+});
+test('changed counts get written without an automatic device timestamp',async()=>{
+ const one=setup(docs(),{[day]:2},{[day]:{quotes:2}});
+ const two=setup(docs(),{[day]:2},{[day]:{quotes:2}});
+ await one.engine.reconcile();
+ await two.engine.reconcile();
+ assert.equal(one.files.get(daily).text,two.files.get(daily).text);
+ assert.deepEqual(parseNote(one.files.get(daily)).meta.sloy_knowledge,{
+  count:2,closed:false,byType:{quotes:2,reflections:0,thoughts:0,other:0}
+ });
 });
 test('changing daily wellbeing updates that day and its existing rollups only',async()=>{
  const {engine,files,batches}=setup();

@@ -226,13 +226,27 @@ function journalView(state,key,plan,paths){
   }
  };
 }
-export function finalizeKnowledge(state,counts,today,at=new Date().toISOString(),byType){
- state.knowledgeFacts??={};for(const day of new Set([...Object.keys(counts),...Object.keys(state.knowledgeFacts)])){
-  if(day>today)continue;const old=state.knowledgeFacts[day];if(old?.closed)continue;
-  const closingSaved=day<today&&old,count=closingSaved?old.count:counts[day]||0,closed=day<today;
-  const types=closingSaved?old.byType:byType?knowledgeCounts({count,byType:byType[day]}):undefined;
-  if(old&&old.count===count&&old.closed===closed&&JSON.stringify(old.byType)===JSON.stringify(types))continue;
-  state.knowledgeFacts[day]={count,...(types?{byType:types}:{}),closed,updatedAt:at};
+export function finalizeKnowledge(state,counts,today,byType){
+ state.knowledgeFacts??={};
+ for(const day of new Set([...Object.keys(counts),...Object.keys(state.knowledgeFacts)])){
+  if(day>today)continue;
+  const old=state.knowledgeFacts[day],closed=day<today;
+  if(old?.closed)continue;
+  // Closing a day freezes the last observed counts; it must not restamp them.
+  if(closed&&old){
+   state.knowledgeFacts[day]={...old,closed:true};
+   continue;
+  }
+  const count=counts[day]||0;
+  const types=byType?knowledgeCounts({count,byType:byType[day]}):undefined;
+  // Missing or differently ordered category metadata is not itself a change.
+  if(old&&old.count===count&&(!types||sameJournalValue(knowledgeCounts(old),types)))continue;
+  const next={...old,count,closed};
+  if(types)next.byType=types;
+  else delete next.byType;
+  // Do not copy the device clock into derived data. Identical scans on two
+  // devices should yield identical bytes. Preserve legacy updatedAt as-is.
+  state.knowledgeFacts[day]=next;
  }
 }
 // Explicit staging option is used only by the isolated browser import proof.

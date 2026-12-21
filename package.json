@@ -22,10 +22,10 @@
     "cli:build": "node scripts/build-cli.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "esbuild": "^0.28.2",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "yaml": "^2.8.0"
   }
 }

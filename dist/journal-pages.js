@@ -1,10 +1,11 @@
+import {formatDate} from './date-format.js';
 import {entityIcon} from './entity-icons.js';
 import {focusParentIds} from './task-hierarchy.js';
 import {journalPlan,focusEntities,quarterYearProjects,quarterProjects,openPlanLabel} from './journal.js';
 import {period} from './model.js';
 import {projectArea,projectLabel,isProjectArchived,isProjectAvailable} from './domain.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const date=s=>new Date(s+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const date=formatDate;
 export function focusCount(state,p){return ['year','quarter'].includes(p.type)?focusEntities(state,p,'project').length:0;}
 function entityChoice(state,plan,e,kind,frozen=false,{showPath=true}={}){
   const key=kind==='area'?'focusAreas':'focusProjects',selected=frozen||(plan[key]||[]).includes(e.id),label=kind==='project'?projectLabel(state,e.id)||e.name:e.name,area=kind==='project'?(e.areaName||state.areas.find(a=>a.id===projectArea(state,e))?.name||'Inbox'):'';

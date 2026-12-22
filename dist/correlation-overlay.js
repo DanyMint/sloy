@@ -1,8 +1,8 @@
+import {formatDate} from './date-format.js';
 import {normalizeMetric} from './analytics.js';
-import {dateOf} from './model.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=n=>n===null||n===undefined?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:3});
-const date=s=>dateOf(s).toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
+const date=formatDate;
 
 export function correlationOverlayHTML(rows,mx,my){
  const series=[mx,my].map((metric,index)=>({metric,key:index?'b':'a',...normalizeMetric(rows.map(row=>row[metric.id]))}));

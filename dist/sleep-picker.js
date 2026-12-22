@@ -1,3 +1,5 @@
+import {formatDate} from './date-format.js';
+import {reportDateField} from './date-fields.js';
 import {addDays,today} from './model.js';
 import {durationLabel,sleepMinutes} from './wellness.js';
 
@@ -19,7 +21,7 @@ export function formatSleepTime(value,format){
 function dateLabel(value){
  if(!value)return 'Выберите дату';
  const day=today();
- const label=new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'));
+ const label=formatDate(value);
  return (value===day?'Сегодня, ':value===addDays(day,-1)?'Вчера, ':'')+label;
 }
 const labels={bed:'Отход ко сну',wake:'Подъём'};
@@ -36,7 +38,7 @@ export function openSleepEditor(button,{day,log,format,save}){
  const hours=sequence(twelve?12:24,twelve?1:0).map(pad);
  form.querySelectorAll('[data-sleep-time]').forEach(card=>card.setAttribute('aria-expanded',String(card===button)));
  editor.hidden=false;
- editor.innerHTML=`<div class="sleep-editor-heading"><strong>${labels[field]}</strong>${bed?`<input type="date" class="field" aria-label="Дата отхода ко сну" max="${day}" value="${log.bedDate||addDays(day,-1)}">`:`<small>${dateLabel(day)}</small>`}</div><div class="sleep-wheels">${wheel('Часы',hours)}${wheel('Минуты',sequence(60).map(pad))}${twelve?wheel('Период',['AM','PM']):''}</div><div class="sleep-editor-actions"><button class="secondary-button" type="button" data-sleep-cancel>Отмена</button>${log[field+'Time']?'<button class="text-button" type="button" data-sleep-clear>Очистить</button>':''}<button class="primary-button" type="button" data-sleep-save>Сохранить</button></div>`;
+ editor.innerHTML=`<div class="sleep-editor-heading"><strong>${labels[field]}</strong>${bed?`<input type="date" required class="field" aria-label="Дата отхода ко сну" max="${day}" value="${log.bedDate||addDays(day,-1)}">`:`<small>${dateLabel(day)}</small>`}</div><div class="sleep-wheels">${wheel('Часы',hours)}${wheel('Минуты',sequence(60).map(pad))}${twelve?wheel('Период',['AM','PM']):''}</div><div class="sleep-editor-actions"><button class="secondary-button" type="button" data-sleep-cancel>Отмена</button>${log[field+'Time']?'<button class="text-button" type="button" data-sleep-clear>Очистить</button>':''}<button class="primary-button" type="button" data-sleep-save>Сохранить</button></div>`;
  const wheels=[...editor.querySelectorAll('.sleep-wheel')],date=editor.querySelector('input');
  const duration=form.querySelector('#sleep-duration');
  const original=durationLabel(sleepMinutes(day,log));
@@ -82,7 +84,7 @@ export function openSleepEditor(button,{day,log,format,save}){
   button.focus();
  }
  function commit(clear){
-  if(!clear&&date&&(!date.value||!date.reportValidity())){date.focus();return;}
+  if(!clear&&date&&!reportDateField(date))return;
   try{save(values(clear));}catch(e){error.textContent=e.message;}
  }
  error.textContent='';

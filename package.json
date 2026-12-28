@@ -24,8 +24,8 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
     "esbuild": "^0.28.2",
-    "oxfmt": "0.83.0",
-    "oxlint": "1.98.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "yaml": "^2.8.0"
   }
 }
